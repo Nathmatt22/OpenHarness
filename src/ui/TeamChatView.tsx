@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { PapIcon } from './icons';
+import { renderMarkdown } from './markdown';
 import { Agent, ChatMessage, Conversation, Team, Vme, api } from './types';
 import { parseFolderFlags } from '../../shared/workspace-flags';
 import type { Activity } from './hooks';
@@ -200,7 +201,7 @@ export function TeamChatView({ teams, agents, vmes, teamConversations, activeId,
                     </div>
                     <div className="message-body">
                       <div className="message-author">{speaker(m)}</div>
-                      <p className="message-text">{m.content}</p>
+                      <div className="message-text markdown" dangerouslySetInnerHTML={{ __html: renderMarkdown(m.content) }} />
                     </div>
                   </article>
                 ))}
@@ -212,7 +213,7 @@ export function TeamChatView({ teams, agents, vmes, teamConversations, activeId,
                         {agentBy(streamingAgent)?.name || t('team.orchestrator')}
                         {activity && <ActivityBadge activity={activity.activity} agent={agentBy(activity.agentId)} t={t} />}
                       </div>
-                      <p className="message-text">{streaming}</p>
+                      <div className="message-text markdown" dangerouslySetInnerHTML={{ __html: renderMarkdown(streaming) }} />
                     </div>
                   </article>
                 )}

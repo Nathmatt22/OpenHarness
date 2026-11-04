@@ -405,8 +405,9 @@ export interface ParsedRequest {
 
 /** Full-line action markers, in document order (first occurrence first).
  *  The `VM_*` family targets the team's virtual environment (electron/vm.ts).
- *  `MTOOL` calls a connected MCP server tool, `MSKILL` loads an agent skill. */
-const REQUEST_LINE = /^[ \t]*(MTOOL|MSKILL|VM_RUN_WAIT|VM_RUN|VM_DELETE|VM_MKDIR|VM_WRITE|VM_READ|VM_LS|READ|WRITE|DELETE|MKDIR|RUN_WAIT|RUN):[ \t]+(.+?)[ \t]*$/gim;
+ *  `MTOOL` calls a connected MCP server tool, `MSKILL` loads an agent skill,
+ *  `WEB_READ` fetches a web page through the constrained main-process fetch. */
+const REQUEST_LINE = /^[ \t]*(WEB_READ|MTOOL|MSKILL|VM_RUN_WAIT|VM_RUN|VM_DELETE|VM_MKDIR|VM_WRITE|VM_READ|VM_LS|READ|WRITE|DELETE|MKDIR|RUN_WAIT|RUN):[ \t]+(.+?)[ \t]*$/gim;
 const TRAILING_TAG = /^(.*?)\s*\|\s*([A-Za-z0-9-]{1,64})$/;
 
 /** Strip the decorations models like to wrap markers in (quotes, backticks, list bullets, bold). */
@@ -471,9 +472,9 @@ export function parseWorkspaceRequests(content: string, limit = 8): ParsedReques
   // because it pretty-printed the marker.
   const seen = new Set(requests.map((r) => `${r.action}:${r.path}`));
   if (requests.length < limit) {
-    for (const match of content.matchAll(/(?:^|\n)[^\n]*?\b(MTOOL|MSKILL|VM_RUN_WAIT|VM_RUN|VM_DELETE|VM_MKDIR|VM_WRITE|VM_READ|VM_LS|READ|WRITE|DELETE|MKDIR|RUN_WAIT|RUN)[`*_~'"]*[:：][ \t]+([^\n]+)/g)) {
+    for (const match of content.matchAll(/(?:^|\n)[^\n]*?\b(WEB_READ|MTOOL|MSKILL|VM_RUN_WAIT|VM_RUN|VM_DELETE|VM_MKDIR|VM_WRITE|VM_READ|VM_LS|READ|WRITE|DELETE|MKDIR|RUN_WAIT|RUN)[`*_~'"]*[:：][ \t]+([^\n]+)/g)) {
       // Decorations are judged outside the keyword itself (RUN_WAIT contains `_`).
-      const decorated = /[`*_~"'«»“”]|\d+\.\s/.test(match[0].replace(/(MTOOL|MSKILL|VM_RUN_WAIT|VM_RUN|VM_DELETE|VM_MKDIR|VM_WRITE|VM_READ|VM_LS|READ|WRITE|DELETE|MKDIR|RUN_WAIT|RUN)[`*_~'"]*[:：]/i, ''));
+      const decorated = /[`*_~"'«»“”]|\d+\.\s/.test(match[0].replace(/(WEB_READ|MTOOL|MSKILL|VM_RUN_WAIT|VM_RUN|VM_DELETE|VM_MKDIR|VM_WRITE|VM_READ|VM_LS|READ|WRITE|DELETE|MKDIR|RUN_WAIT|RUN)[`*_~'"]*[:：]/i, ''));
       if (!decorated) continue; // plain full-line markers are handled above
       const rest = match[2].trim();
       if (!rest) continue;

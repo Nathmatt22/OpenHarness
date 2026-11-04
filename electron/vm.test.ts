@@ -97,8 +97,21 @@ beforeAll(async () => {
   mockDataDir.current = dataDir;
   mockHomeDir.current = path.join(base, 'home');
   fs.mkdirSync(mockHomeDir.current);
+  // Test seam: the fake provider + web fixture live on 127.0.0.1, so the web
+  // module's SSRF guard must allow loopback for this process only.
+  process.env.OPENHARNESS_TEST_ALLOW_LOOPBACK = '1';
 
   server = http.createServer((req, res) => {
+    // Fixture page for the WEB_READ (constrained web access) loop.
+    if (req.method === 'GET' && (req.url ?? '/') === '/webpage') {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      res.end('<!doctype html><html><head><title>Titre du site</title></head><body>'
+        + '<h1>Bonjour page</h1>'
+        + '<p>Un paragraphe avec un <a href="https://exemple.org/guide">lien</a>.</p>'
+        + "<script>alert('ne doit jamais apparaître')</script>"
+        + '</body></html>');
+      return;
+    }
     let body = '';
     req.on('data', (chunk) => { body += chunk; });
     req.on('end', () => {
@@ -351,5 +364,43 @@ describe('solo chat: skills catalog (regression)', () => {
     turnScripts.push('FIN');
     await invoke('chat:send', { conversationId: conv.id, agentId: agent.id, content: 'Encore' });
     expect(capturedBodies[2].split('Skills disponibles')).toHaveLength(2);
+  }, 30000);
+
+  it('reads a web page on demand via the WEB_READ marker', async () => {
+    await invoke('connection:save', { name: 'fake3', type: 'custom', baseUrl: serverUrl, model: 'fake-model' });
+    const agent = await invoke('agent:save', { name: 'WebSolo', instructions: 'Tu réponds.' }) as { id: string };
+    const conv = await invoke('conversation:create', { agentId: agent.id }) as { id: string };
+
+    turnScripts.length = 0;
+    turnIndex = 0;
+    turnScripts.push(`WEB_READ: ${serverUrl}/webpage`, 'Page lue.');
+    capturedBodies.length = 0;
+
+    // Turn 1: the intro announces WEB_READ, the model asks for the page.
+    const intro = await invoke('chat:send', { conversationId: conv.id, agentId: agent.id, content: 'Lis cette page' }) as unknown;
+    expect(String(intro)).toBe('Page lue.');
+    expect(capturedBodies[0]).toContain('WEB_READ');
+    // Turn 2: the fetched page is injected as a WEB_CONTENT message.
+    expect(capturedBodies[1]).toContain('WEB_CONTENT');
+    expect(capturedBodies[1]).toContain('Titre du site');
+    expect(capturedBodies[1]).toContain('Bonjour page');
+    expect(capturedBodies[1]).toContain('https://exemple.org/guide');
+    expect(capturedBodies[1]).not.toContain('alert(');
+    expect(capturedBodies[1]).toContain(`${serverUrl}/webpage`);
+  }, 30000);
+
+  it('refuses WEB_READ on private targets without touching the model twice', async () => {
+    await invoke('connection:save', { name: 'fake4', type: 'custom', baseUrl: serverUrl, model: 'fake-model' });
+    const agent = await invoke('agent:save', { name: 'WebRefus', instructions: 'Tu réponds.' }) as { id: string };
+    const conv = await invoke('conversation:create', { agentId: agent.id }) as { id: string };
+
+    turnScripts.length = 0;
+    turnIndex = 0;
+    turnScripts.push('WEB_READ: http://127.0.0.1:1/secret', 'Constaté.');
+    capturedBodies.length = 0;
+
+    await invoke('chat:send', { conversationId: conv.id, agentId: agent.id, content: 'Tente' });
+    expect(capturedBodies[1]).toContain('WEB_CONTENT');
+    expect(capturedBodies[1]).toMatch(/impossible/);
   }, 30000);
 });

@@ -23,6 +23,7 @@ import {
 import {
   listSkills, loadSkill, skillCatalogSummary, sourcePaths, type SkillMeta
 } from './skills';
+import { readWebPage, WebPolicyError, MAX_PAGE_BYTES, WEB_TIMEOUT_MS } from './web';
 
 let win: BrowserWindow;
 const controllers = new Map<string, AbortController>();
@@ -347,6 +348,37 @@ function buildSkillsContext(): string {
   ].join('\n');
 }
 
+/**
+ * Injected into every conversation intro: announces the constrained web access
+ * (`WEB_READ: <url>` full-line marker). Always available — the fetch runs in
+ * the main process with SSRF guards, size and time caps.
+ */
+function buildWebContext(): string {
+  return [
+    '',
+    'Accès web contraint disponible : pour lire une page web, écris une ligne complète "WEB_READ: https://…" (http/https uniquement, ports 80 et 443).',
+    '- Le contenu textuel de la page (titres, paragraphes, liens en markdown) t est renvoyé dans un message étiqueté WEB_CONTENT dans la même conversation.',
+    `- Limites : ${Math.round(MAX_PAGE_BYTES / 1024)} Ko par page, ${Math.round(WEB_TIMEOUT_MS / 1000)} s maximum, réseaux privés refusés. N’invente jamais le contenu d’une page que tu n’as pas réellement lue.`
+  ].map((l) => `- ${l}`).join('\n').replace(/^- Accès web/, 'Accès web');
+}
+
+/** Execute one WEB_READ action (constrained fetch + text extraction). */
+async function performWebAction(request: ParsedRequest): Promise<string> {
+  const tag = request.tag ? ` [${request.tag}]` : '';
+  const url = String(request.path || '').trim();
+  try {
+    if (!/^https?:\/\//i.test(url)) {
+      return `WEB_CONTENT${tag} impossible : URL http(s) attendue (reçu : « ${url.slice(0, 100)} »).`;
+    }
+    const page = await readWebPage(url);
+    return `WEB_CONTENT${tag} ${url}\n${page}`;
+  } catch (e) {
+    const reason = e instanceof WebPolicyError ? e.message
+      : e instanceof Error ? `impossible : ${e.message}` : String(e);
+    return `WEB_CONTENT${tag} impossible : ${reason}`;
+  }
+}
+
 /** Parse and dispatch one MTOOL / MSKILL action (MCP + skills). */
 async function performHarnessAction(request: ParsedRequest, signal: AbortSignal): Promise<string> {
   const tag = request.tag ? ` [${request.tag}]` : '';
@@ -531,10 +563,14 @@ async function runAgentTurn(
       if (!requests.length || round >= maxRounds) return content;
       const results: string[] = [];
       for (const request of requests) {
-        // MCP tools and skills ride the same marker loop as workspace actions.
-        if (request.action === 'MTOOL' || request.action === 'MSKILL') {
+        // MCP tools, skills and web reads ride the same marker loop.
+        if (request.action === 'MTOOL' || request.action === 'MSKILL' || request.action === 'WEB_READ') {
           setActivity(conversationId, 'thinking', opts?.agentId, opts?.missionId);
-          results.push(await performHarnessAction(request, signal));
+          if (request.action === 'WEB_READ') {
+            results.push(await performWebAction(request));
+          } else {
+            results.push(await performHarnessAction(request, signal));
+          }
           continue;
         }
         const isVm = request.action.startsWith('VM');
@@ -714,7 +750,7 @@ app.whenReady().then(() => {
     if (!a) fail('Agent inconnu.');
     // MCP tools and skills ride with the first message of a solo conversation.
     const fresh = !d.prepare('SELECT id FROM messages WHERE conversation_id=?').get(p.conversationId);
-    const intro = fresh ? `${buildMcpContext()}${skillsEnabled() ? buildSkillsContext() : ''}` : '';
+    const intro = fresh ? `${buildMcpContext()}${skillsEnabled() ? buildSkillsContext() : ''}${buildWebContext()}` : '';
     saveMessage(p.conversationId, 'user', p.content.trim() + intro);
     // Solo chats share the action-marker loop (MTOOL / MSKILL / workspace and
     // VM refusals) and the stop button with team conversations.
@@ -1011,7 +1047,7 @@ app.whenReady().then(() => {
       const fresh = !d.prepare('SELECT id FROM messages WHERE conversation_id=?').get(p.conversationId);
       if (fresh) {
         // MCP tools and (optionally) skills ride along with the workspace intro.
-        const harnessIntro = `${buildMcpContext()}${buildSkillsContext()}`;
+        const harnessIntro = `${buildMcpContext()}${buildSkillsContext()}${buildWebContext()}`;
         if (intro || harnessIntro) {
           saveTeamMessage(p.conversationId, 'user',
             `${p.content.trim()}${intro}${harnessIntro}\n\nPour obtenir le contenu d'un fichier ou exécuter une action, utilise les lignes actions décrites ci-dessus dans ta réponse.`);
@@ -1090,7 +1126,7 @@ app.whenReady().then(() => {
           `Mission globale: ${p.task}\n\nContexte et résultats des agents précédents:\n${context}` +
           (workspaceContext || vmContext
             ? `\n${[workspaceContext, vmContext].filter(Boolean).join('')}\n\nPour obtenir le contenu d'un fichier ou exécuter une action, utilise les lignes actions décrites ci-dessus dans ta réponse.`
-            : '') + `${buildMcpContext()}${buildSkillsContext()}`);
+            : '') + `${buildMcpContext()}${buildSkillsContext()}${buildWebContext()}`);
         const result = await runMissionTurn(conv, a.instructions, a.id);
         context += `\n\n${a.name}: ${result}`;
         record(a.id, result);

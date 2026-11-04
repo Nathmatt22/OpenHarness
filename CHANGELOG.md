@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.0 - Accès web contraint et rendu markdown
+
+- **Accès web pour tous les agents** : nouveau marqueur `WEB_READ: <url>` (tchat individuel, tchat d'équipe, missions). La page est récupérée par le processus principal, convertie en texte markdown (titres, liens, listes) et injectée sous forme de message `WEB_CONTENT`.
+  - Politique de confinement stricte : http/https uniquement, DNS résolu puis vérifié **avant** connexion (localhost, réseaux privés, métadonnées cloud et plages de test refusés — anti DNS-rebinding), 256 Ko / 20 s par page, 3 redirections, types textuels seulement, GET en lecture seule. Erreurs remontées à l'agent (`WEB_CONTENT impossible : …`) au lieu d'être inventées.
+  - Test de bout en bout : lecture d'une page du serveur de test, injection du contenu, refus des cibles privées.
+- **Rendu markdown dans les conversations** : titres, gras/italique, listes, citations, blocs de code (avec langage), liens cliquables — dans les tchats individuels et d'équipe, y compris pendant le streaming.
+  - Moteur maison sans dépendance, sûr par construction : échappement du HTML **avant** toute interprétation, liste fermée de balises, liens limités à http/https/mailto avec `rel="noopener noreferrer"`, `javascript:` et `data:` affichés comme texte brut.
+- Carte « Accès web » dans Paramètres → Skills (rappel de la politique).
+- Nouveaux tests : `electron/web.test.ts` (SSRF, extraction HTML→markdown, fetch de bout en bout), `src/ui/markdown.test.ts` (sécurité XSS, rendu), + 2 scénarios `WEB_READ` e2e — **92 tests** au total.
+
 ## 0.5.1 - Correction du plantage SQL au premier message (chat solo)
 
 - **Corrigé** : « no such column: a.connection_id » — l'injection du catalogue de skills interrogeait une colonne inexistante (`agents.connection_id`) et faisait échouer `chat:send`. La bascule est désormais un réglage global (`skills.enabled`, activé par défaut) avec une case « Proposer les skills aux agents » dans Paramètres → Skills.

@@ -692,6 +692,14 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
                 />
                 {t('set.skillsToggle')}
               </label>
+              <div className="connection-row" style={{ alignItems: 'flex-start' }}>
+                <PapIcon name="globe" size={16} />
+                <div style={{ flex: 1 }}>
+                  <div style={{ font: '600 12.5px var(--font-sans)' }}>{t('set.webTitle')}</div>
+                  <div style={{ fontSize: 11.5, color: 'var(--text-2)', marginTop: 3 }}>{t('set.webSub')}</div>
+                </div>
+                <span className={`dot ok`} />
+              </div>
               <div className="connection-list">
                 {skills.map((s) => (
                   <div className="connection-row" key={s.id}>

@@ -290,6 +290,48 @@ button { font-family: inherit; }
   margin: 5px 0 0; font-size: 14px; line-height: 1.7;
   white-space: pre-wrap; word-break: break-word; color: var(--text);
 }
+.message-text.markdown { white-space: normal; }
+.message-text.markdown > :first-child { margin-top: 0; }
+.message-text.markdown > :last-child { margin-bottom: 0; }
+.message-text.markdown p { margin: 0 0 10px; }
+.message-text.markdown h1, .message-text.markdown h2,
+.message-text.markdown h3, .message-text.markdown h4 {
+  margin: 14px 0 6px; line-height: 1.35; color: var(--text);
+}
+.message-text.markdown h1 { font: 600 17px var(--font-display); }
+.message-text.markdown h2 { font: 600 15.5px var(--font-display); }
+.message-text.markdown h3 { font: 600 14px var(--font-display); }
+.message-text.markdown h4 { font: 600 13.5px var(--font-sans); }
+.message-text.markdown ul, .message-text.markdown ol { margin: 4px 0 10px; padding-left: 22px; }
+.message-text.markdown li { margin: 3px 0; }
+.message-text.markdown li::marker { color: var(--accent); }
+.message-text.markdown blockquote {
+  margin: 6px 0 10px; padding: 6px 12px; border-left: 3px solid var(--accent-soft);
+  color: var(--text-2); background: var(--surface-2); border-radius: 0 8px 8px 0;
+}
+.message-text.markdown blockquote p { margin: 0; }
+.message-text.markdown hr { border: none; border-top: 1px solid var(--line); margin: 12px 0; }
+.message-text.markdown a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+.message-text.markdown a:hover { opacity: .85; }
+.message-text.markdown code {
+  font: 12.5px/1.5 var(--font-mono, ui-monospace, Consolas, monospace);
+  background: var(--surface-3); padding: 1px 5px; border-radius: 5px; word-break: break-word;
+}
+.message-text.markdown pre {
+  background: var(--surface-3); border: 1px solid var(--line); border-radius: 10px;
+  padding: 10px 12px; margin: 8px 0 12px; overflow-x: auto; position: relative;
+}
+.message-text.markdown pre::before {
+  content: attr(data-lang); position: absolute; top: 6px; right: 10px;
+  font: 600 9.5px var(--font-sans); letter-spacing: .4px; text-transform: uppercase;
+  color: var(--text-3); opacity: .8;
+}
+.message-text.markdown pre code {
+  background: none; padding: 0; font-size: 12.5px; line-height: 1.55;
+  white-space: pre; display: block;
+}
+.message-text.markdown strong { font-weight: 650; }
+.message-text.markdown em { font-style: italic; }
 .message.user .message-text { color: var(--text); }
 .message-error { color: var(--danger); font-size: 13px; margin-top: 6px; }
 .typing { display: inline-flex; gap: 4px; padding: 6px 0; }

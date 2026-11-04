@@ -1,4 +1,5 @@
 import { PapIcon } from './icons';
+import { renderMarkdown } from './markdown';
 import { Agent, ChatMessage, Connection, Conversation } from './types';
 import type { TFunction } from './i18n';
 
@@ -147,7 +148,9 @@ export function ChatView({ agent, messages, streaming, busy, error, text, setTex
                 <div className="message-body">
                   <div className="message-author">{m.role === 'user' ? t('chat.you') : agent?.name}</div>
                   {m.content ? (
-                    <p className="message-text">{m.content}</p>
+                    // Model output is markdown; the renderer is injection-safe
+                    // (escape-first, whitelist of tags, no dangerous URLs).
+                    <div className="message-text markdown" dangerouslySetInnerHTML={{ __html: renderMarkdown(m.content) }} />
                   ) : busy && i === visible.length - 1 ? (
                     <div className="typing"><span /><span /><span /></div>
                   ) : null}

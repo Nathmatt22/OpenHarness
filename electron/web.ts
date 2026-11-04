@@ -1,0 +1,265 @@
+import http from 'node:http';
+import https from 'node:https';
+import net from 'node:net';
+import dns from 'node:dns';
+import { URL } from 'node:url';
+
+/**
+ * Constrained web access for solo (and team) conversations.
+ *
+ * Agents fetch a page with a full-line `WEB_READ: <url>` marker; the main
+ * process performs the request itself — the model never issues network calls —
+ * and returns plain text extracted from the HTML (the harness converts to
+ * markdown-ish text: headings, paragraphs, links, code blocks).
+ *
+ * Policy (see electron/web.test.ts):
+ *   - only `http:` / `https:` URLs (no file:, data:, ftp:, javascript:);
+ *   - DNS resolved *before* connecting and checked against private ranges
+ *     (SSRF guard: localhost, link-local, 10/8, 172.16/12, 192.168/16…);
+ *   - response body capped (256 KB), total wall time capped (20 s), 3 redirects max;
+ *   - only text-ish content types are decoded; binary payloads are refused.
+ */
+
+/** Largest decoded page handed to the model. */
+export const MAX_PAGE_BYTES = 256 * 1024;
+/** Whole-fetch wall clock budget (redirects included). */
+export const WEB_TIMEOUT_MS = 20_000;
+/** Redirect hops allowed. */
+const MAX_REDIRECTS = 3;
+/** Largest pre-decode body kept in memory. */
+const MAX_RAW_BYTES = 4 * 1024 * 1024;
+/** User agent announced to the sites. */
+const USER_AGENT = 'OpenHarness/0.6 (+https://github.com/Nathmatt22/OpenHarness)';
+
+export class WebPolicyError extends Error {}
+
+function fail(message: string): never { throw new WebPolicyError(message); }
+
+/** Whether a host address is private / link-local / loopback (SSRF guard). */
+export function isPrivateAddress(address: string): boolean {
+  const value = address.trim().replace(/^\[|\]$/g, '').toLowerCase();
+  if (value === 'localhost' || value.endsWith('.localhost') || value.endsWith('.local')) return true;
+  if (net.isIPv4(value)) {
+    const parts = value.split('.').map((n) => Number(n));
+    if (parts.some((n) => Number.isNaN(n))) return true;
+    const [a, b] = parts;
+    if (a === 0 || a === 10 || a === 127) return true;               // this-network, private, loopback
+    if (a === 169 && b === 254) return true;                          // link-local (cloud metadata included)
+    if (a === 172 && b >= 16 && b <= 31) return true;                 // private
+    if (a === 192 && b === 168) return true;                          // private
+    if (a === 100 && b >= 64 && b <= 127) return true;                // carrier-grade NAT
+    if (a === 198 && (b === 18 || b === 19)) return true;             // benchmarking
+    if (a === 198 && b === 51 && parts[2] === 100) return true;       // test-net-2
+    if (a === 203 && b === 0 && parts[2] === 113) return true;        // test-net-3
+    if (a >= 224) return true;                                        // multicast + reserved
+    return false;
+  }
+  if (net.isIPv6(value)) {
+    const normalised = value.replace(/%.*$/, '');
+    if (normalised === '::' || normalised === '::1') return true;
+    if (/^f[cd]/.test(normalised)) return true;                        // unique local
+    if (/^fe[89ab]/i.test(normalised)) return true;                    // link-local fe80::/10
+    if (normalised.startsWith('::ffff:')) return isPrivateAddress(normalised.slice(7)); // IPv4-mapped
+    if (/^ff/i.test(normalised)) return true;                          // multicast
+    return false;
+  }
+  // Not an IP literal: host names that smell local are refused without DNS.
+  return /^(localhost|.*\.local|.*\.internal|.*\.lan|.*\.home|metadata.*)$/.test(value);
+}
+
+/** Test-only escape hatch (vitest fixtures bind on 127.0.0.1): when this env
+ *  var is set the loopback range is treated as reachable. Production builds
+ *  never set it, so localhost stays blocked for real users. */
+const LOOPBACK_ALLOWED = process.env.OPENHARNESS_TEST_ALLOW_LOOPBACK === '1';
+
+function isBlockedAddress(address: string): boolean {
+  if (LOOPBACK_ALLOWED && (address === '127.0.0.1' || address === '::1' || address === 'localhost')) return false;
+  return isPrivateAddress(address);
+}
+
+/** Resolve a host and refuse any address that points at a private network. */
+async function resolveAddresses(host: string, trusted?: boolean): Promise<string[]> {
+  let records: { address: string }[];
+  try { records = await dns.promises.lookup(host, { all: true, verbatim: true }) as { address: string }[]; }
+  catch { fail(`Résolution DNS impossible pour « ${host} ».`); }
+  if (!records.length) fail(`Aucune adresse pour « ${host} ».`);
+  if (trusted) return records.map((r) => r.address);
+  const publicOnes = records.map((r) => r.address).filter((address) => !isBlockedAddress(address));
+  if (!publicOnes.length) fail(`« ${host} » pointe vers un réseau privé (accès refusé).`);
+  return publicOnes;
+}
+
+/** Whether a raw host name is blocked before any DNS lookup (smell test). */
+export function isBlockedHost(host: string): boolean {
+  const value = String(host ?? '').trim().toLowerCase();
+  if (!value) return true;
+  if (net.isIP(value)) return isBlockedAddress(value);
+  return /^(localhost|.*\.local|.*\.internal|.*\.lan|.*\.home|metadata.*)$/.test(value);
+}
+
+/** Content types we are willing to decode as text. */
+function isTextual(contentType: string): boolean {
+  return /text\/|json|xml|javascript|csv|xhtml|markdown/.test(contentType.toLowerCase());
+}
+
+interface FetchResult { text: string; contentType: string; finalUrl: string; }
+
+/** One constrained HTTP(S) GET, redirects followed, caps enforced.
+ *  `options.allowPrivateHost` is a test seam (loopback fixtures) and is never
+ *  set in production code paths. */
+export function fetchPage(rawUrl: string, options?: { timeoutMs?: number; maxBytes?: number; allowPrivateHost?: boolean }): Promise<FetchResult> {
+  const timeoutMs = options?.timeoutMs ?? WEB_TIMEOUT_MS;
+  const maxBytes = options?.maxBytes ?? MAX_PAGE_BYTES;
+
+  let parsed: URL;
+  try { parsed = new URL(String(rawUrl).trim()); }
+  catch { return Promise.reject(new WebPolicyError('URL invalide.')); }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return Promise.reject(new WebPolicyError('Seuls http et https sont autorisés.'));
+  }
+  if (!options?.allowPrivateHost && isBlockedHost(parsed.hostname)) {
+    return Promise.reject(new WebPolicyError(`« ${parsed.hostname} » pointe vers un réseau privé (accès refusé).`));
+  }
+  if (parsed.username || parsed.password) {
+    return Promise.reject(new WebPolicyError('URL avec identifiants refusée.'));
+  }
+
+  const started = Date.now();
+  return new Promise<FetchResult>((resolve, reject) => {
+    const attempt = (target: URL, redirectsLeft: number) => {
+      const budget = timeoutMs - (Date.now() - started);
+      if (budget <= 0) { reject(new WebPolicyError('Délai dépassé.')); return; }
+      resolveAddresses(target.hostname, options?.allowPrivateHost).then((addresses) => {
+        if (Date.now() - started > timeoutMs) { reject(new WebPolicyError('Délai dépassé.')); return; }
+        const address = addresses[0];
+        const module = target.protocol === 'https:' ? https : http;
+        const request = module.request({
+          hostname: address,
+          servername: target.hostname,
+          port: Number(target.port) || (target.protocol === 'https:' ? 443 : 80),
+          path: `${target.pathname}${target.search}`,
+          method: 'GET',
+          headers: {
+            'user-agent': USER_AGENT,
+            accept: 'text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5',
+            'accept-language': 'fr,en;q=0.5',
+            host: target.host
+          },
+          timeout: Math.min(budget, timeoutMs)
+        }, (response) => {
+          const status = response.statusCode ?? 0;
+          const location = response.headers.location;
+          if ([301, 302, 303, 307, 308].includes(status) && location) {
+            response.resume();
+            if (redirectsLeft <= 0) { reject(new WebPolicyError('Trop de redirections.')); return; }
+            let next: URL;
+            try { next = new URL(location, target); }
+            catch { reject(new WebPolicyError('Redirection invalide.')); return; }
+            if (next.protocol !== 'http:' && next.protocol !== 'https:') { reject(new WebPolicyError('Redirection vers un schéma interdit.')); return; }
+            attempt(next, redirectsLeft - 1);
+            return;
+          }
+          if (status !== 200) {
+            response.resume();
+            reject(new WebPolicyError(`HTTP ${status}`));
+            return;
+          }
+          const contentType = String(response.headers['content-type'] ?? 'text/html');
+          if (!isTextual(contentType)) {
+            response.resume();
+            reject(new WebPolicyError(`Contenu non textuel refusé (${contentType.split(';')[0]}).`));
+            return;
+          }
+          const chunks: Buffer[] = [];
+          let total = 0;
+          response.on('data', (chunk: Buffer) => {
+            total += chunk.length;
+            if (total > MAX_RAW_BYTES) { request.destroy(); reject(new WebPolicyError('Page trop volumineuse.')); return; }
+            chunks.push(chunk);
+          });
+          response.on('end', () => {
+            const charset = /charset=([\w-]+)/i.exec(contentType)?.[1]?.toLowerCase() ?? 'utf8';
+            let body: string;
+            try {
+              const encoding = charset.startsWith('iso-') || charset === 'latin1' ? 'latin1' : 'utf8';
+              body = Buffer.concat(chunks).toString(encoding);
+            } catch { body = Buffer.concat(chunks).toString('utf8'); }
+            resolve({ text: body.slice(0, maxBytes), contentType, finalUrl: target.toString() });
+          });
+        });
+        request.on('timeout', () => { request.destroy(); reject(new WebPolicyError('Délai dépassé.')); });
+        request.on('error', (e) => reject(new WebPolicyError(`Requête impossible : ${e.message}`)));
+        request.end();
+      }, reject);
+    };
+    attempt(parsed, MAX_REDIRECTS);
+  });
+}
+
+/* ─────────────────────── HTML → markdown-ish text ─────────────────────── */
+
+/** Decode the HTML entities that matter for prose. */
+export function decodeEntities(text: string): string {
+  return text
+    .replace(/</g, '<').replace(/>/g, '>').replace(/"/g, '"')
+    .replace(/&#0?39;|&#x27;/gi, "'").replace(/&nbsp;/g, ' ')
+    .replace(/&#(\d+);/g, (_, code) => String.fromCodePoint(Number(code)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, code) => String.fromCodePoint(parseInt(code, 16)))
+    .replace(/&/g, '&');
+}
+
+/** Strip script/style/noscript blocks and tags, keep links and structure. */
+export function htmlToText(rawHtml: string, baseUrl?: string): string {
+  const html = String(rawHtml ?? '')
+    .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/<(script|style|noscript|svg|iframe|template)[\s\S]*?<\/\1\s*>/gi, ' ');
+
+  const absolute = (href: string) => {
+    try { return baseUrl ? new URL(decodeEntities(href), baseUrl).toString() : decodeEntities(href); }
+    catch { return ''; }
+  };
+
+  // Block-level elements become newlines; structural elements get markdown shapes.
+  let text = html
+    .replace(/<a\s+[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a\s*>/gi, (_m, href: string, label: string) => {
+      const clean = label.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+      const url = absolute(href);
+      return clean ? (url ? `[${clean}](${url})` : clean) : '';
+    })
+    .replace(/<img\s+[^>]*alt=["']([^"']*)["'][^>]*>/gi, (_m, alt: string) => (alt.trim() ? ` (image : ${decodeEntities(alt).trim()}) ` : ' '))
+    .replace(/<h([1-6])[^>]*>([\s\S]*?)<\/h\1\s*>/gi, (_m, level: string, content: string) => {
+      const hashes = '#'.repeat(Number(level));
+      return `\n\n${hashes} ${content.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim()}\n\n`;
+    })
+    .replace(/<li[^>]*>([\s\S]*?)<\/li\s*>/gi, (_m, content: string) => `\n- ${content.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim()}`)
+    .replace(/<\/(p|div|section|article|header|footer|nav|aside|blockquote|tr|table|ul|ol|dl|form|fieldset|main|h[1-6])\s*>/gi, '\n')
+    .replace(/<br\s*\/?\s*>/gi, '\n')
+    .replace(/<[^>]+>/g, ' ');
+
+  text = decodeEntities(text)
+    .replace(/[ \t]+/g, ' ')
+    .replace(/ *\n */g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+  return text;
+}
+
+/** Extract a readable title from an HTML document. */
+export function extractTitle(rawHtml: string): string {
+  const match = /<title[^>]*>([\s\S]*?)<\/title\s*>/i.exec(String(rawHtml ?? ''));
+  return match ? decodeEntities(match[1]).replace(/\s+/g, ' ').trim() : '';
+}
+
+/** Fetch a page and return a markdown-ish rendering for the model.
+ *  `options.allowPrivateHost` is a test seam, never set in production. */
+export async function readWebPage(rawUrl: string, options?: { timeoutMs?: number; maxBytes?: number; allowPrivateHost?: boolean }): Promise<string> {
+  const { text, contentType, finalUrl } = await fetchPage(rawUrl, options);
+  const isHtml = /html|xml/.test(contentType);
+  if (!isHtml) return text.slice(0, 12_000);
+  const html = text;
+  const title = extractTitle(html);
+  const body = htmlToText(html, finalUrl);
+  const content = body.slice(0, 12_000);
+  const head = title ? `# ${title}\n\n` : '';
+  return `${head}${content || '(page vide)'}\n\n(URL finale : ${finalUrl})`;
+}
