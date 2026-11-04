@@ -37,6 +37,80 @@
   --accent-soft: #6f5bd814;
 }
 
+/* ── Claude theme (reproduction of the Claude interface) ──────────── */
+/* Palettes pulled from claude.ai: warm dark “charcoal” and its oat-light
+   counterpart, with the signature coral/terracotta accent (#da7756). */
+.app.claude {
+  --font-sans: ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif;
+  --font-display: ui-serif, Georgia, 'Times New Roman', serif;
+  --radius-s: 10px;
+  --radius-m: 14px;
+  --radius-l: 18px;
+}
+.app.claude:not(.light) {
+  --bg: #262624;
+  --surface: #1f1e1d;
+  --surface-2: #30302e;
+  --surface-3: #3a3a37;
+  --line: #3b3a38;
+  --line-strong: #4d4c49;
+  --text: #f5f4ef;
+  --text-2: #c2c1bc;
+  --text-3: #91908a;
+  --accent: #d97757;
+  --accent-soft: #d977571f;
+  --danger: #e2604c;
+  --ok: #7fb069;
+}
+.app.claude.light {
+  --bg: #f5f4ee;
+  --surface: #faf9f5;
+  --surface-2: #f0eee6;
+  --surface-3: #e6e3da;
+  --line: #e5e2d9;
+  --line-strong: #d3d0c4;
+  --text: #3d3929;
+  --text-2: #6e6d64;
+  --text-3: #a8a698;
+  --accent: #d97757;
+  --accent-soft: #d9775717;
+}
+
+/* Claude: the sidebar is the darker canvas, messages sit on the oat paper. */
+.app.claude .sidebar { background: var(--surface); border-right-color: var(--line); }
+.app.claude .brand-mark,
+.app.claude .welcome-mark {
+  background: var(--accent);
+  box-shadow: 0 4px 14px #d9775733;
+}
+.app.claude .btn-primary { background: var(--accent); color: #ffffff; }
+.app.claude .btn-primary:hover { background: #c4633f; }
+.app.claude .composer { background: var(--surface-2); border-radius: 14px; }
+.app.claude .composer-send { background: var(--accent); border-radius: 10px; }
+.app.claude .composer-send:hover { background: #c4633f; }
+.app.claude .composer:focus-within { border-color: #d9775788; box-shadow: 0 0 0 3px #d977571a; }
+.app.claude .agent-row.active { background: var(--accent-soft); color: var(--accent); }
+.app.claude .agent-row.active .pi { color: var(--accent); }
+.app.claude .eyebrow { color: var(--accent); }
+.app.claude .quick-card:hover { border-color: #d9775755; }
+.app.claude .quick-card .pi { color: var(--accent); }
+.app.claude .timeline-item::before { border-color: var(--accent); }
+.app.claude .field:focus { border-color: #d9775788; box-shadow: 0 0 0 3px #d977571a; }
+.app.claude .select:focus { outline: none; border-color: var(--accent); }
+.app.claude ::selection { background: #d9775744; }
+.app.claude .notice { background: var(--accent-soft); border-color: #d977573d; }
+.app.claude .check-item input { accent-color: var(--accent); }
+.app.claude .team-status .dot { background: var(--accent); }
+.app.claude .mode-switch button.active { background: var(--surface-3); }
+.app.claude .badge-custom { color: var(--accent); background: var(--accent-soft); }
+.app.claude .activity-badge .pulse { background: var(--accent); }
+.app.claude .skill-preview {
+  margin: 0; padding: 12px; max-height: 260px; overflow-y: auto;
+  background: var(--surface-2); border: 1px solid var(--line);
+  border-radius: 10px; font: 400 11.5px var(--font-mono);
+  white-space: pre-wrap; word-break: break-word; color: var(--text-2);
+}
+
 /* ── Base ──────────────────────────────────────────────────────── */
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; }

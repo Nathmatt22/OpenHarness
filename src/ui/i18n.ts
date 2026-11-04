@@ -155,6 +155,41 @@ const fr: Dict = {
   'set.languageSub': 'Appliqué immédiatement, mémorisé pour les prochaines sessions.',
   'set.languageInstall': 'Le choix effectué dans l’assistant d’installation est repris automatiquement.',
 
+  // MCP (Model Context Protocol)
+  'set.mcp': 'Serveurs MCP',
+  'set.mcpSub': 'Model Context Protocol : connecte des outils externes (fichiers, web, bases de données…) à tes agents.',
+  'set.mcpName': 'Nom du serveur',
+  'set.mcpConfig': 'Configuration JSON (commande, arguments, environnement)',
+  'set.mcpSave': 'Enregistrer le serveur',
+  'set.mcpConnect': 'Connecter',
+  'set.mcpConnecting': 'Connexion…',
+  'set.mcpDisconnect': 'Déconnecter',
+  'set.mcpReady': 'connecté',
+  'set.mcpStarting': 'démarrage…',
+  'set.mcpError': 'erreur',
+  'set.mcpStopped': 'arrêté',
+  'set.mcpTools': 'outils',
+  'set.noMcp': 'Aucun serveur MCP — ajoute-en un ci-dessus.',
+  'set.mcpSaved': '✓ Serveur MCP enregistré.',
+  'set.mcpConnected': '✓ Serveur MCP « {name} » connecté.',
+  'set.mcpHint': 'Les agents appellent ces outils avec une ligne « MTOOL: serveur::outil | {arguments JSON} ». La configuration vit dans ~/.openharness/mcp-servers.json — compatible avec celle de Claude Desktop / Cursor.',
+
+  // Skills
+  'set.skills': 'Skills (Claude, GPT/Codex…)',
+  'set.skillsSub': 'Les skills détectées sont proposées aux agents ; ils les invoquent avec « MSKILL: nom ».',
+  'set.skillsPreview': 'Aperçu',
+  'set.noSkills': 'Aucune skill détectée.',
+  'set.skillsAbsent': 'absent',
+  'set.skillsHint': 'Dossiers analysés : ~/.claude/skills (Claude Code), ~/.codex/skills (Codex CLI), ~/.openharness/skills et .claude/skills du projet. Format : SKILL.md avec frontmatter YAML (name, description).',
+
+  // Themes
+  'set.theme': 'Thème de l’interface',
+  'set.themeSub': 'Appliqué immédiatement, mémorisé pour les prochaines sessions.',
+  'set.themeDefaultDark': 'OpenHarness sombre',
+  'set.themeDefaultLight': 'OpenHarness clair',
+  'set.themeClaudeDark': 'Claude sombre',
+  'set.themeClaudeLight': 'Claude clair',
+
   // Misc
   'common.bespoke': 'PERSO'
 };
@@ -307,6 +342,41 @@ const en: Dict = {
   'set.language': 'Interface language',
   'set.languageSub': 'Applied immediately, remembered for future sessions.',
   'set.languageInstall': 'The choice made in the setup wizard is picked up automatically.',
+
+  // MCP (Model Context Protocol)
+  'set.mcp': 'MCP servers',
+  'set.mcpSub': 'Model Context Protocol: connect external tools (files, web, databases…) to your agents.',
+  'set.mcpName': 'Server name',
+  'set.mcpConfig': 'JSON configuration (command, args, env)',
+  'set.mcpSave': 'Save server',
+  'set.mcpConnect': 'Connect',
+  'set.mcpConnecting': 'Connecting…',
+  'set.mcpDisconnect': 'Disconnect',
+  'set.mcpReady': 'connected',
+  'set.mcpStarting': 'starting…',
+  'set.mcpError': 'error',
+  'set.mcpStopped': 'stopped',
+  'set.mcpTools': 'tools',
+  'set.noMcp': 'No MCP server — add one above.',
+  'set.mcpSaved': '✓ MCP server saved.',
+  'set.mcpConnected': '✓ MCP server “{name}” connected.',
+  'set.mcpHint': 'Agents call these tools with a “MTOOL: server::tool | {JSON arguments}” line. The configuration lives in ~/.openharness/mcp-servers.json — compatible with Claude Desktop / Cursor.',
+
+  // Skills
+  'set.skills': 'Skills (Claude, GPT/Codex…)',
+  'set.skillsSub': 'Detected skills are offered to agents; they invoke them with “MSKILL: name”.',
+  'set.skillsPreview': 'Preview',
+  'set.noSkills': 'No skill detected.',
+  'set.skillsAbsent': 'missing',
+  'set.skillsHint': 'Scanned folders: ~/.claude/skills (Claude Code), ~/.codex/skills (Codex CLI), ~/.openharness/skills and the project’s .claude/skills. Format: SKILL.md with YAML frontmatter (name, description).',
+
+  // Themes
+  'set.theme': 'Interface theme',
+  'set.themeSub': 'Applied immediately, remembered for future sessions.',
+  'set.themeDefaultDark': 'OpenHarness dark',
+  'set.themeDefaultLight': 'OpenHarness light',
+  'set.themeClaudeDark': 'Claude dark',
+  'set.themeClaudeLight': 'Claude light',
 
   'common.bespoke': 'CUSTOM'
 };

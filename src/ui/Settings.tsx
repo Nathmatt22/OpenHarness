@@ -1,12 +1,13 @@
 import { useRef, useState } from 'react';
 import { PapIcon } from './icons';
-import { Agent, Connection, Endpoints, Vme, api } from './types';
+import { Agent, Connection, Endpoints, Vme, McpStatus, SkillInfo, api } from './types';
 import { parseFolderFlags, encodeFolderFlags } from '../../shared/workspace-flags';
 import type { Lang, TFunction } from './i18n';
 
-export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangChange, t }: {
+export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangChange, t, theme, onThemeChange }: {
   data: any; refresh: () => Promise<void>; notice: string; setNotice: (n: string) => void;
   lang: Lang; onLangChange: (l: Lang) => void; t: TFunction;
+  theme?: string; onThemeChange?: (theme: 'dark' | 'light' | 'claude-dark' | 'claude-light') => void;
 }) {
   const [testing, setTesting] = useState('');
   const [testResult, setTestResult] = useState<Record<string, 'ok' | 'err'>>({});
@@ -15,11 +16,17 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
   const [teamAllowRun, setTeamAllowRun] = useState(false);
   const [teamVme, setTeamVme] = useState('');
   const [teamVmRun, setTeamVmRun] = useState(false);
+  const [mcpServers, setMcpServers] = useState<McpStatus[]>([]);
+  const [mcpBusy, setMcpBusy] = useState('');
+  const [skills, setSkills] = useState<SkillInfo[]>([]);
+  const [skillSources, setSkillSources] = useState<{ source: string; dir: string; exists: boolean }[]>([]);
+  const [skillPreview, setSkillPreview] = useState<{ name: string; body: string } | null>(null);
   const endpoints: Endpoints | undefined = data.endpoints;
   const connectionFormRef = useRef<HTMLFormElement>(null);
   const teamFormRef = useRef<HTMLFormElement>(null);
   const agentFormRef = useRef<HTMLFormElement>(null);
   const vmeFormRef = useRef<HTMLFormElement>(null);
+  const mcpFormRef = useRef<HTMLFormElement>(null);
   const noticeType = notice.startsWith('✓') ? '' : 'error';
 
   const save = async (e: React.FormEvent<HTMLFormElement>) => {
@@ -122,6 +129,66 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
     catch (err) { setNotice(String(err instanceof Error ? err.message : err)); }
   };
 
+  /** Refresh the MCP server list (statuses, tools, errors). */
+  const refreshMcp = async () => {
+    try { setMcpServers(await api()('mcp:list')); }
+    catch (err) { setNotice(String(err instanceof Error ? err.message : err)); }
+  };
+
+  const saveMcp = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const f = new FormData(form);
+    const name = String(f.get('name') || '').trim();
+    let config: any = {};
+    try { config = JSON.parse(String(f.get('config') || '{}')); }
+    catch { setNotice('Configuration MCP invalide (JSON attendu).'); return; }
+    try {
+      await api()('mcp:save', { name, config });
+      mcpFormRef.current?.reset();
+      setNotice(t('set.mcpSaved'));
+      await refreshMcp();
+    } catch (err) { setNotice(String(err instanceof Error ? err.message : err)); }
+  };
+
+  const connectMcp = async (name: string) => {
+    setMcpBusy(name); setNotice('');
+    try {
+      const status: McpStatus = await api()('mcp:connect', { name });
+      setNotice(t('set.mcpConnected').replace('{name}', status.name));
+      await refreshMcp();
+    } catch (err) {
+      setNotice(String(err instanceof Error ? err.message : err));
+      await refreshMcp();
+    } finally { setMcpBusy(''); }
+  };
+
+  const disconnectMcp = async (name: string) => {
+    try { await api()('mcp:disconnect', { name }); await refreshMcp(); }
+    catch (err) { setNotice(String(err instanceof Error ? err.message : err)); }
+  };
+
+  const deleteMcp = async (name: string) => {
+    try { await api()('mcp:delete', { name }); await refreshMcp(); }
+    catch (err) { setNotice(String(err instanceof Error ? err.message : err)); }
+  };
+
+  /** Refresh the skill catalog (Claude / Codex / OpenHarness / project). */
+  const refreshSkills = async () => {
+    try {
+      const listing = await api()('skills:list');
+      setSkills(listing.skills);
+      setSkillSources(listing.sources);
+    } catch (err) { setNotice(String(err instanceof Error ? err.message : err)); }
+  };
+
+  const previewSkill = async (id: string) => {
+    try {
+      const skill = await api()('skills:read', { id });
+      setSkillPreview({ name: skill.name, body: skill.body });
+    } catch (err) { setNotice(String(err instanceof Error ? err.message : err)); }
+  };
+
   const pickTeamFolder = async () => {
     try {
       const folder = await api()('team:pickFolder');
@@ -209,6 +276,19 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
           <div>
             <h1>{t('set.title')}</h1>
             <p className="settings-lede">{t('set.lede')}</p>
+          </div>
+          <div className="lang-picker" title={t('set.themeSub')}>
+            <span className="field-label">{t('set.theme')}</span>
+            <select
+              className="select mini"
+              value={theme}
+              onChange={(e) => onThemeChange?.(e.target.value as 'dark' | 'light' | 'claude-dark' | 'claude-light')}
+            >
+              <option value="dark">{t('set.themeDefaultDark')}</option>
+              <option value="light">{t('set.themeDefaultLight')}</option>
+              <option value="claude-dark">{t('set.themeClaudeDark')}</option>
+              <option value="claude-light">{t('set.themeClaudeLight')}</option>
+            </select>
           </div>
           <div className="lang-picker" title={t('set.languageSub')}>
             <span className="field-label">{t('set.language')}</span>
@@ -548,6 +628,80 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
                 ))}
               </div>
             </div>
+
+            <div className="card" onMouseEnter={() => { if (!mcpServers.length) void refreshMcp(); }}>
+              <h2>{t('set.mcp')}</h2>
+              <p className="card-sub">{t('set.mcpSub')}</p>
+              <form className="form" ref={mcpFormRef} onSubmit={saveMcp}>
+                <div className="form-row">
+                  <label>{t('set.mcpName')}
+                    <input className="field" name="name" required placeholder="filesystem" />
+                  </label>
+                </div>
+                <label>{t('set.mcpConfig')}
+                  <textarea className="field" name="config" rows={4} required
+                    placeholder={'{\n  "command": "npx",\n  "args": ["-y", "@modelcontextprotocol/server-filesystem", "C:\\\\projets"],\n  "env": { "MY_TOKEN": "..." }\n}'} />
+                </label>
+                <div className="form-actions">
+                  <button className="btn btn-primary">{t('set.mcpSave')}</button>
+                </div>
+              </form>
+              <div className="connection-list">
+                {mcpServers.map((s) => (
+                  <div className="connection-row" key={s.name}>
+                    <div className="meta">
+                      <div className="name">
+                        {s.name}
+                        <span className={`status-chip ${s.state === 'ready' ? 'ok' : s.state === 'error' ? 'err' : ''}`}>
+                          {s.state === 'ready' ? t('set.mcpReady') : s.state === 'starting' ? t('set.mcpStarting') : s.state === 'error' ? t('set.mcpError') : t('set.mcpStopped')}
+                        </span>
+                      </div>
+                      <div className="sub">
+                        {s.config.command}{(s.config.args ?? []).length ? ` ${s.config.args!.join(' ')}` : ''}
+                        {s.state === 'ready' && s.tools.length ? ` · ${s.tools.length} ${t('set.mcpTools')}` : ''}
+                        {s.error ? ` — ${s.error.slice(0, 120)}` : ''}
+                      </div>
+                    </div>
+                    {s.state === 'ready'
+                      ? <button className="text-btn" onClick={() => disconnectMcp(s.name)}>{t('set.mcpDisconnect')}</button>
+                      : <button className="text-btn" disabled={mcpBusy === s.name} onClick={() => connectMcp(s.name)}>{mcpBusy === s.name ? t('set.mcpConnecting') : t('set.mcpConnect')}</button>}
+                    <button className="text-btn danger" onClick={() => deleteMcp(s.name)}>{t('set.delete')}</button>
+                  </div>
+                ))}
+                {!mcpServers.length && <p className="card-sub">{t('set.noMcp')}</p>}
+              </div>
+              <p className="card-sub" style={{ marginTop: 14 }}>{t('set.mcpHint')}</p>
+            </div>
+
+            <div className="card" onMouseEnter={() => { if (!skills.length) void refreshSkills(); }}>
+              <h2>{t('set.skills')}</h2>
+              <p className="card-sub">{t('set.skillsSub')}</p>
+              <div className="connection-list">
+                {skills.map((s) => (
+                  <div className="connection-row" key={s.id}>
+                    <div className="meta">
+                      <div className="name">{s.name} <span className="status-chip">{s.source}</span></div>
+                      <div className="sub">{s.description || s.folder}</div>
+                    </div>
+                    <button className="text-btn" onClick={() => previewSkill(s.id)}>{t('set.skillsPreview')}</button>
+                  </div>
+                ))}
+                {!skills.length && <p className="card-sub">{t('set.noSkills')}</p>}
+              </div>
+              <p className="card-sub" style={{ marginTop: 10 }}>
+                {skillSources.map((src) => `${src.source} : ${src.dir}${src.exists ? '' : ` (${t('set.skillsAbsent')})`}`).join(' · ')}
+              </p>
+              <p className="card-sub" style={{ marginTop: 6 }}>{t('set.skillsHint')}</p>
+            </div>
+            {skillPreview && (
+              <div className="card">
+                <h2>{skillPreview.name}</h2>
+                <pre className="skill-preview">{skillPreview.body}</pre>
+                <div className="form-actions">
+                  <button className="btn btn-ghost" onClick={() => setSkillPreview(null)}>{t('set.close')}</button>
+                </div>
+              </div>
+            )}
           </section>
         </div>
       </div>

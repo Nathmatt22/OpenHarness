@@ -8,7 +8,7 @@ import { api, type Agent, type ChatMessage, type Connection } from './types';
 
 export default function App() {
   const { data, loadError, refresh } = useAppData();
-  const { light, toggle } = useTheme();
+  const { theme, setTheme, light } = useTheme(data);
   const { lang, setLang, t } = useLang(data);
   const [page, setPage] = useState<Page>('chat');
   const [mode, setMode] = useState<'solo' | 'team' | 'teamchat'>('solo');
@@ -157,7 +157,7 @@ export default function App() {
     : t('side.noConnection');
 
   return (
-    <div className={`app ${light ? 'light' : ''}`}>
+    <div className={`app ${light ? 'light' : ''} ${theme.startsWith('claude') ? 'claude' : ''}`}>
       <Sidebar
         data={data}
         agentId={agentId}
@@ -172,9 +172,8 @@ export default function App() {
         onDeleteConversation={deleteConversation}
         onMode={(m) => { setMode(m); setPage(m === 'team' ? 'team' : 'chat'); if (m === 'teamchat') { activeConversation.current = teamConvId; resetStream(); } }}
         onPage={(p) => setPage(p)}
-        onThemeToggle={toggle}
+        onThemeToggle={() => setTheme(light ? 'dark' : 'light')}
       />
-
       <main className="main">
         <Topbar agent={currentAgent} connection={currentConnection} page={page} mode={mode} t={t} />
 
@@ -185,7 +184,7 @@ export default function App() {
         )}
 
         {page === 'settings' && (
-          <SettingsPage data={data} refresh={refresh} notice={notice} setNotice={setNotice} lang={lang} onLangChange={setLang} t={t} />
+          <SettingsPage data={data} refresh={refresh} notice={notice} setNotice={setNotice} lang={lang} onLangChange={setLang} t={t} theme={theme} onThemeChange={setTheme} />
         )}
 
         {page === 'team' && (

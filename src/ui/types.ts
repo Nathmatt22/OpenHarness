@@ -11,6 +11,27 @@ export interface Vme { id: string; name: string; teamId: string | null; pages: V
 export interface MissionEvent { missionId: string; agentId: string; content: string; created_at?: string; }
 export interface Endpoints { claude: string; openai: string; }
 
+/** One MCP server exposed to agents (Model Context Protocol over stdio). */
+export interface McpStatus {
+  name: string;
+  config: { command: string; args?: string[]; env?: Record<string, string>; cwd?: string };
+  state: 'stopped' | 'starting' | 'ready' | 'error';
+  tools: { name: string; description?: string }[];
+  error?: string;
+}
+
+/** One skill discovered on disk (Claude, Codex/GPT, OpenHarness or project). */
+export interface SkillInfo {
+  id: string;
+  name: string;
+  description: string;
+  source: string;
+  folder: string;
+  files: number;
+}
+
+export interface SkillSource { source: string; dir: string; exists: boolean; }
+
 export interface AppData {
   agents: Agent[];
   connections: Connection[];
@@ -50,6 +71,15 @@ export interface Invoke {
   (channel: 'vme:delete', data: { id: string }): Promise<boolean>;
   (channel: 'vme:open', data: { id: string; page?: number }): Promise<string>;
   (channel: 'vme:files', data: { id: string; relative?: string }): Promise<WorkspaceEntry[]>;
+  (channel: 'mcp:list'): Promise<McpStatus[]>;
+  (channel: 'mcp:save', data: { name: string; config: { command: string; args?: string[]; env?: Record<string, string>; cwd?: string } }): Promise<{ name: string }>;
+  (channel: 'mcp:delete', data: { name: string }): Promise<Record<string, unknown>>;
+  (channel: 'mcp:connect', data: { name: string }): Promise<McpStatus>;
+  (channel: 'mcp:disconnect', data: { name: string }): Promise<boolean>;
+  (channel: 'mcp:status'): Promise<McpStatus[]>;
+  (channel: 'skills:list'): Promise<{ skills: SkillInfo[]; sources: SkillSource[] }>;
+  (channel: 'skills:reload'): Promise<{ count: number }>;
+  (channel: 'skills:read', data: { id: string }): Promise<{ id: string; name: string; source: string; body: string }>;
   (channel: 'teamchat:create', data: { teamId: string; title?: string }): Promise<{ id: string }>;
   (channel: 'teamchat:list'): Promise<Conversation[]>;
   (channel: 'teamchat:messages', data: { id: string }): Promise<ChatMessage[]>;

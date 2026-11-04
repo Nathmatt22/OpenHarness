@@ -5,7 +5,11 @@ import { makeT, type Lang, type TFunction } from './i18n';
 export type Page = 'chat' | 'team' | 'settings';
 export type Mode = 'solo' | 'team';
 
+/** Theme identifiers: OpenHarness dark/light plus the Claude reproductions. */
+export type ThemeId = 'dark' | 'light' | 'claude-dark' | 'claude-light';
+
 const LANG_KEY = 'ui.language';
+const THEME_KEY = 'ui.theme';
 
 export function useLang(data: any) {
   const [lang, setLangState] = useState<Lang>(() => {
@@ -13,6 +17,11 @@ export function useLang(data: any) {
     if (stored === 'en' || stored === 'fr') return stored;
     return navigator.language?.toLowerCase().startsWith('fr') ? 'fr' : 'en';
   });
+  // The settings store loads asynchronously: re-sync once it arrives.
+  useEffect(() => {
+    const stored = data?.settings?.[LANG_KEY];
+    if (stored === 'en' || stored === 'fr') setLangState(stored);
+  }, [data?.settings?.[LANG_KEY]]);
 
   useEffect(() => {
     document.documentElement.lang = lang;
@@ -39,12 +48,38 @@ export function useAppData() {
   return { data, loadError, refresh };
 }
 
-export function useTheme() {
-  const [light, setLight] = useState(false);
+/**
+ * Theme state: `dark` / `light` keep the OpenHarness look, `claude-dark` /
+ * `claude-light` reproduce the Claude interface (colors, fonts, radii).
+ * Persisted through the main-process settings store like the language.
+ */
+export function useTheme(data: any) {
+  const [theme, setThemeState] = useState<ThemeId>(() => {
+    const stored = data?.settings?.[THEME_KEY];
+    return stored === 'light' || stored === 'claude-dark' || stored === 'claude-light' ? stored : 'dark';
+  });
+  // The settings store loads asynchronously: re-sync once it arrives.
   useEffect(() => {
-    document.documentElement.classList.toggle('light-root', light);
-  }, [light]);
-  return { light, toggle: () => setLight(l => !l) };
+    const stored = data?.settings?.[THEME_KEY];
+    if (stored === 'light' || stored === 'claude-dark' || stored === 'claude-light') setThemeState(stored);
+  }, [data?.settings?.[THEME_KEY]]);
+  useEffect(() => {
+    const light = theme === 'light' || theme === 'claude-light';
+    const claude = theme === 'claude-dark' || theme === 'claude-light';
+    const root = document.documentElement;
+    root.classList.toggle('light-root', light);
+    root.classList.toggle('claude-root', claude);
+    const app = document.querySelector('.app');
+    if (app) {
+      app.classList.toggle('light', light);
+      app.classList.toggle('claude', claude);
+    }
+  }, [theme]);
+  const setTheme = async (next: ThemeId) => {
+    setThemeState(next);
+    try { await api()('settings:set', { key: THEME_KEY, value: next }); } catch { /* keep in-memory value */ }
+  };
+  return { theme, setTheme, light: theme === 'light' || theme === 'claude-light' };
 }
 
 export type Activity = 'thinking' | 'reading' | 'writing' | 'creating' | 'deleting' | 'running' | 'vm' | 'queued' | 'idle';

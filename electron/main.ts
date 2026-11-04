@@ -15,6 +15,14 @@ import {
   writeMachineFile, deleteMachineEntry, mkdirMachine, runInMachine, writeDesktopPage,
   parseMachinePages, realMachinesRoot, machineFolder, type MachineInfo
 } from './vm';
+import {
+  parseMcpConfig, readConfigFile, writeConfigFile, defaultConfigPath, connectionFor,
+  dropConnection, shutdownAll, toolCatalog, schemaHint, listConnections,
+  type McpServerConfig, type McpTool
+} from './mcp';
+import {
+  listSkills, loadSkill, skillCatalogSummary, sourcePaths, type SkillMeta
+} from './skills';
 
 let win: BrowserWindow;
 const controllers = new Map<string, AbortController>();
@@ -32,6 +40,8 @@ const allowed = new Set([
   'team:save', 'team:delete', 'team:pickFolder', 'workspace:list', 'workspace:read',
   'workspace:write', 'workspace:delete', 'workspace:mkdir', 'workspace:run',
   'vme:create', 'vme:list', 'vme:delete', 'vme:open', 'vme:files',
+  'mcp:list', 'mcp:save', 'mcp:delete', 'mcp:connect', 'mcp:disconnect', 'mcp:status',
+  'skills:list', 'skills:reload', 'skills:read',
   'teamchat:create', 'teamchat:list', 'teamchat:messages', 'teamchat:send', 'teamchat:stop',
   'mission:start', 'mission:stop', 'mission:events'
 ]);
@@ -131,6 +141,19 @@ function machineWorkspace(machineId: string): string {
 /** One-shot check: whether a team owns a machine at all. */
 function teamHasMachine(teamId: string): boolean {
   return !!teamMachineId(teamId);
+}
+
+/**
+ * Whether skills are enabled for the agent that owns the conversation. The
+ * toggle lives on the connection row (skills_enabled), so one switch gates the
+ * skill catalog per provider connection.
+ */
+function connectionSkillsEnabled(agentId?: string): boolean {
+  if (!agentId) return false;
+  const row = database().prepare(
+    'SELECT c.skills_enabled FROM agents a JOIN connections c ON c.id = a.connection_id WHERE a.id=?'
+  ).get(agentId) as any;
+  return row?.skills_enabled === 1;
 }
 
 /**
@@ -265,6 +288,98 @@ async function performVmAction(teamId: string, request: ParsedRequest): Promise<
     // Never throw: policy refusals and I/O errors come back as tagged text.
     const reason = e instanceof Error ? e.message : String(e);
     const label = request.action === 'VM_READ' ? 'VM_FILE_CONTENT' : `${request.action}_RESULT`;
+    return `${label}${tag} impossible : ${reason}`;
+  }
+}
+
+/* ─────────────────────────── MCP + Skills ─────────────────────────── */
+
+/** MCP config file location for this user. */
+function mcpConfigPath(): string {
+  return defaultConfigPath(app.getPath('home'));
+}
+
+/** Read the MCP server map (empty when no config exists yet). */
+function readMcpServers(): Record<string, McpServerConfig> {
+  return readConfigFile(mcpConfigPath()) ?? {};
+}
+
+/**
+ * Injected into every agent system prompt: the MCP tool catalog (one line per
+ * tool) and how to call it with a full-line `MTOOL:` marker. Empty when no
+ * MCP server is connected.
+ */
+function buildMcpContext(): string {
+  const catalog = toolCatalog();
+  if (!catalog.length) return '';
+  const connections = listConnections();
+  const lines = [
+    'Outils MCP disponibles (serveurs Model Context Protocol connectés) :',
+    ...catalog.slice(0, 48).map((t) => {
+      const schema = connections.find((c) => c.name === t.server)?.tools
+        .find((tool) => tool.name === t.name)?.inputSchema;
+      const hint = schemaHint(schema);
+      return `- ${t.server}::${t.name}${t.description ? ` — ${t.description.slice(0, 200)}` : ''}${hint ? ` (arguments : ${hint})` : ''}`;
+    }),
+    'Pour appeler un outil MCP, écris une ligne complète :',
+    '- "MTOOL: serveur::outil | {"clé":"valeur"}" — le JSON après | est passé tel quel à l’outil.',
+    'Le résultat arrive sous la forme d’un message étiqueté MCP_RESULT dans la même conversation. Si un outil échoue, dis-le : n’invente jamais un résultat.'
+  ];
+  return `\n\n${lines[0]}\n${lines.slice(1).map((l) => `- ${l}`).join('\n')}`;
+}
+
+/** Look up a skill catalog (fresh scan) for the prompt intro. */
+function currentSkills(): SkillMeta[] {
+  return listSkills(app.getPath('home'), process.cwd());
+}
+
+/**
+ * Injected into every agent system prompt: the available skills (Claude,
+ * Codex/GPT, OpenHarness and project folders) and how to load one with a
+ * full-line `MSKILL:` marker. Empty when no skill exists.
+ */
+function buildSkillsContext(): string {
+  const summary = skillCatalogSummary(currentSkills());
+  if (!summary) return '';
+  return [
+    '',
+    'Skills disponibles (procédures réutilisables issues de Claude Code, Codex, OpenHarness ou du projet) :',
+    ...summary.split('\n').map((l) => `- ${l}`),
+    '- Pour suivre une skill, écris une ligne complète "MSKILL: nom" : son contenu intégral t sera injecté dans la conversation, puis applique-le.',
+    '- Si la skill demandée n’apparaît pas dans la liste, dis-le : n’invente jamais son contenu.'
+  ].join('\n');
+}
+
+/** Parse and dispatch one MTOOL / MSKILL action (MCP + skills). */
+async function performHarnessAction(request: ParsedRequest, signal: AbortSignal): Promise<string> {
+  const tag = request.tag ? ` [${request.tag}]` : '';
+  try {
+    if (request.action === 'MTOOL') {
+      // `server::tool | {json arguments}` (the parser split on the first `|`).
+      const qualified = String(request.path || '').trim();
+      const separator = qualified.indexOf('::');
+      if (separator === -1) return `MCP_RESULT${tag} impossible : format attendu « serveur::outil | {arguments JSON} ».`;
+      const serverName = qualified.slice(0, separator).trim();
+      const toolName = qualified.slice(separator + 2).trim();
+      const connection = listConnections().find((c) => c.name === serverName);
+      if (!connection) return `MCP_RESULT${tag} impossible : serveur MCP « ${serverName} » inconnu (connectés : ${listConnections().filter((c) => c.state === 'ready').map((c) => c.name).join(', ') || 'aucun'}).`;
+      if (connection.state !== 'ready') {
+        await connection.start(signal);
+      }
+      const result = await connection.callTool(toolName, request.content || '', signal);
+      return `MCP_RESULT${tag} ${serverName}::${toolName}${result.isError ? ' (erreur outil)' : ''}\n${result.text}`;
+    }
+    if (request.action === 'MSKILL') {
+      const id = String(request.path || '').trim();
+      if (!id) return `SKILL_CONTENT${tag} impossible : nom de skill requis.`;
+      const skill = loadSkill(app.getPath('home'), id, process.cwd());
+      return `SKILL_CONTENT${tag} ${skill.name} (source : ${skill.source}${skill.files.length ? `, fichiers : ${skill.files.join(', ')}` : ''})\n${skill.body}`;
+    }
+    return `ACTION_RESULT${tag} action inconnue : ${request.action}.`;
+  } catch (e) {
+    // Never throw: refusals and transport errors come back as tagged text.
+    const reason = e instanceof Error ? e.message : String(e);
+    const label = request.action === 'MSKILL' ? 'SKILL_CONTENT' : 'MCP_RESULT';
     return `${label}${tag} impossible : ${reason}`;
   }
 }
@@ -419,6 +534,12 @@ async function runAgentTurn(
       if (!requests.length || round >= maxRounds) return content;
       const results: string[] = [];
       for (const request of requests) {
+        // MCP tools and skills ride the same marker loop as workspace actions.
+        if (request.action === 'MTOOL' || request.action === 'MSKILL') {
+          setActivity(conversationId, 'thinking', opts?.agentId, opts?.missionId);
+          results.push(await performHarnessAction(request, signal));
+          continue;
+        }
         const isVm = request.action.startsWith('VM');
         const phase: AgentActivity =
           isVm ? 'vm'
@@ -520,6 +641,15 @@ app.whenReady().then(() => {
     encryptionAvailable: safeStorage.isEncryptionAvailable()
   }));
 
+  // Best-effort auto-connect of the configured MCP servers (never blocks init).
+  for (const [name, config] of Object.entries(readMcpServers())) {
+    const connection = connectionFor(name, config);
+    void connection.start().catch(() => {
+      // Server absent or slow: the settings surface shows the error, agents
+      // transparently retry on first MTOOL use.
+    });
+  }
+
   register('settings:get', (p: any) => {
     const row = d.prepare('SELECT value FROM settings WHERE key=?').get(String(p?.key || '')) as any;
     return row ? row.value : null;
@@ -545,7 +675,7 @@ app.whenReady().then(() => {
         ? safeStorage.encryptString(String(p.apiKey)).toString('base64')
         : fail('Chiffrement système indisponible.'))
       : '';
-    d.prepare(`INSERT INTO connections VALUES(?,?,?,?,?,?,?)
+    d.prepare(`INSERT INTO connections(id,name,type,base_url,model,secret,created_at) VALUES(?,?,?,?,?,?,?)
       ON CONFLICT(id) DO UPDATE SET name=excluded.name,type=excluded.type,base_url=excluded.base_url,
       model=excluded.model,secret=CASE WHEN excluded.secret='' THEN connections.secret ELSE excluded.secret END`)
       .run(id, p.name.trim(), p.type, p.type === 'custom' ? String(p.baseUrl).trim() : '', p.model, secret, new Date().toISOString());
@@ -583,7 +713,12 @@ app.whenReady().then(() => {
 
   register('chat:send', async (p: any) => {
     if (!isString(p?.content) || !p.content.trim() || p.content.length > 50000) fail('Message invalide.');
-    saveMessage(p.conversationId, 'user', p.content);
+    // MCP tools and skills ride with the first message of a solo conversation.
+    const fresh = !d.prepare('SELECT id FROM messages WHERE conversation_id=?').get(p.conversationId);
+    const mcpContext = buildMcpContext();
+    const skillsContext = connectionSkillsEnabled(p.agentId) ? buildSkillsContext() : '';
+    const intro = fresh ? `${mcpContext}${skillsContext}` : '';
+    saveMessage(p.conversationId, 'user', p.content.trim() + intro);
     try {
       return await answer(p.conversationId, p.agentId, p.conversationId);
     } catch (e) {
@@ -741,6 +876,96 @@ app.whenReady().then(() => {
     return listMachineFiles(machineWorkspace(machineId), relative);
   });
 
+  /* ── MCP (Model Context Protocol) ──────────────────────────────────── */
+
+  /** Validate one MCP server entry coming from the renderer. */
+  const mcpConfigOf = (p: any): McpServerConfig => {
+    const parsed = parseMcpConfig(JSON.stringify({ mcpServers: { open: p?.config ?? p } }));
+    return parsed.open;
+  };
+
+  register('mcp:list', () => {
+    const servers = readMcpServers();
+    // Reconcile the config file with live connections (added/removed).
+    for (const name of Object.keys(servers)) {
+      if (!listConnections().some((c) => c.name === name)) connectionFor(name, servers[name]);
+    }
+    for (const connection of listConnections()) {
+      if (!servers[connection.name]) dropConnection(connection.name);
+    }
+    return listConnections().map((c) => c.status());
+  });
+
+  register('mcp:save', (p: any) => {
+    const config = mcpConfigOf(p);
+    const name = isString(p?.name) && p.name.trim() ? p.name.trim().slice(0, 64) : '';
+    if (!name) fail('Le nom du serveur MCP est requis.');
+    const servers = readMcpServers();
+    servers[name] = config;
+    writeConfigFile(mcpConfigPath(), servers);
+    dropConnection(name); // next mcp:list / connect will pick up the new config
+    return { name, servers: readMcpServers() };
+  });
+
+  register('mcp:delete', (p: any) => {
+    const name = isString(p?.name) ? p.name.trim() : '';
+    if (!name || !readMcpServers()[name]) fail('Serveur MCP inconnu.');
+    const servers = readMcpServers();
+    delete servers[name];
+    writeConfigFile(mcpConfigPath(), servers);
+    dropConnection(name);
+    return readMcpServers();
+  });
+
+  register('mcp:connect', async (p: any) => {
+    const name = isString(p?.name) ? p.name.trim() : '';
+    const config = readMcpServers()[name];
+    if (!config) fail('Serveur MCP inconnu.');
+    const connection = connectionFor(name, config);
+    if (connection.state === 'ready') return connection.status();
+    dropConnection(name);
+    const fresh = connectionFor(name, config);
+    try {
+      await fresh.start();
+      return fresh.status();
+    } catch (e) {
+      dropConnection(name);
+      fail(`Connexion MCP impossible : ${e instanceof Error ? e.message : e}`);
+    }
+  });
+
+  register('mcp:disconnect', (p: any) => {
+    const name = isString(p?.name) ? p.name.trim() : '';
+    dropConnection(name);
+    return true;
+  });
+
+  register('mcp:status', () => listConnections().map((c) => c.status()));
+
+  /* ── Skills (Claude / Codex / OpenHarness / project SKILL.md) ──────── */
+
+  register('skills:list', () => {
+    const skills = listSkills(app.getPath('home'), process.cwd());
+    return {
+      skills: skills.slice(0, 64).map((s) => ({
+        id: s.id, name: s.name, description: s.description, source: s.source,
+        files: s.files.length, folder: s.folder
+      })),
+      sources: sourcePaths(app.getPath('home'))
+    };
+  });
+
+  register('skills:reload', () => {
+    const skills = listSkills(app.getPath('home'), process.cwd());
+    return { count: skills.length };
+  });
+
+  register('skills:read', (p: any) => {
+    const id = isString(p?.id) ? p.id : '';
+    const skill = loadSkill(app.getPath('home'), id, process.cwd());
+    return { id: skill.id, name: skill.name, source: skill.source, body: skill.body.slice(0, 8192) };
+  });
+
   register('teamchat:create', (p: any) => {
     const team = d.prepare('SELECT id,name FROM teams WHERE id=?').get(p?.teamId) as any;
     if (!team) fail('Équipe inconnue.');
@@ -774,14 +999,16 @@ app.whenReady().then(() => {
     const mention = isString(p?.mention) && roster.includes(p.mention) ? p.mention : null;
     // Workspace and virtual-machine intros ride with the very first user
     // message of the conversation.
-    const fresh = !d.prepare('SELECT id FROM messages WHERE conversation_id=?').get(p.conversationId);
     try {
       const vmContext = buildVmContext(conversation.team_id);
+      const intro = [buildWorkspaceContext(ws), vmContext].filter(Boolean).join('');
+      const fresh = !d.prepare('SELECT id FROM messages WHERE conversation_id=?').get(p.conversationId);
       if (fresh) {
-        const intro = [buildWorkspaceContext(ws), vmContext].filter(Boolean).join('');
-        if (intro) {
+        // MCP tools and (optionally) skills ride along with the workspace intro.
+        const harnessIntro = `${buildMcpContext()}${buildSkillsContext()}`;
+        if (intro || harnessIntro) {
           saveTeamMessage(p.conversationId, 'user',
-            `${p.content.trim()}${intro}\n\nPour obtenir le contenu d'un fichier ou exécuter une action, utilise les lignes actions décrites ci-dessus dans ta réponse.`);
+            `${p.content.trim()}${intro}${harnessIntro}\n\nPour obtenir le contenu d'un fichier ou exécuter une action, utilise les lignes actions décrites ci-dessus dans ta réponse.`);
         } else {
           saveTeamMessage(p.conversationId, 'user',
             `L'utilisateur écrit à l’équipe : ${p.content.trim()}\n` +
@@ -857,7 +1084,7 @@ app.whenReady().then(() => {
           `Mission globale: ${p.task}\n\nContexte et résultats des agents précédents:\n${context}` +
           (workspaceContext || vmContext
             ? `\n${[workspaceContext, vmContext].filter(Boolean).join('')}\n\nPour obtenir le contenu d'un fichier ou exécuter une action, utilise les lignes actions décrites ci-dessus dans ta réponse.`
-            : ''));
+            : '') + `${buildMcpContext()}${buildSkillsContext()}`);
         const result = await runMissionTurn(conv, a.instructions, a.id);
         context += `\n\n${a.name}: ${result}`;
         record(a.id, result);
@@ -883,3 +1110,6 @@ app.whenReady().then(() => {
 });
 
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
+
+// Stop every MCP child process before the process tree is torn down.
+app.on('before-quit', () => { shutdownAll(); });

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.0 - MCP, Skills et thème Claude
+
+- **MCP (Model Context Protocol)** : nouveau client MCP standard (JSON-RPC 2.0 sur stdio, `electron/mcp.ts`). Les serveurs se déclarent dans `Paramètres → Serveurs MCP` avec le même format JSON que Claude Desktop / Cursor (`mcp-servers.json`), connectés au démarrage, et leurs outils sont annoncés à tous les agents (individuel, tchat d'équipe, missions). Un agent appelle un outil par une ligne `MTOOL: serveur::outil | {arguments JSON}` ; le résultat revient étiqueté `MCP_RESULT` dans le même tour. Confinement : outil forcément listé par son serveur, arguments plafonnés (256 Ko), réponses tronquées (32 Ko), arrêt propre des processus à la fermeture.
+- **Skills (Claude, GPT/Codex, OpenHarness, projet)** : lecture du format standard `SKILL.md` (frontmatter YAML). Sources analysées : `~/.claude/skills`, `~/.codex/skills`, `~/.openharness/skills` et `.claude/skills` du projet. Le catalogue est injecté au premier message ; un agent charge une skill par une ligne `MSKILL: nom` et reçoit son contenu intégral (`SKILL_CONTENT`). Aperçu et liste dans `Paramètres → Skills`.
+- **Thème Claude** : reproduction de l'interface claude.ai en sombre et en clair (accent terracotta `#d97757`, fonds charbon/avoine, titres serif, rayons doux). Sélecteur dans `Paramètres → Thème de l'interface`, mémorisé d'une session à l'autre (réglage `ui.theme`) ; le bouton sombre/clair de la barre latérale est conservé.
+- Tests : 16 nouveaux tests — cycle MCP complet contre un vrai serveur stdio (initialisation, `tools/list`, `tools/call`, erreurs outil, arguments invalides, statuts, fichier de config) et découverture des skills (frontmatter, multi-sources, dédoublonnage, chargement, catalogue). Total : 70 tests.
+- Documentation : `docs/MCP.md`, `docs/SKILLS.md`, `docs/THEMES.md`.
+
 ## 0.4.1 - Correction de l'ouverture de l'environnement virtuel
 
 - **Corrigé** : les boutons « Ouvrir le bureau virtuel » / « Web » échouaient systématiquement — `vme:open` et `vme:files` cherchaient l'espace de travail en traitant l'identifiant de la *machine* comme celui d'une *équipe* (échec « Cette équipe n'a pas d'environnement virtuel »). La résolution du dossier passe désormais par une résolution directe machine → espace de travail (`machineWorkspace`).
