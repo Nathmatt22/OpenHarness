@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.1 - Correction du plantage SQL au premier message (chat solo)
+
+- **Corrigé** : « no such column: a.connection_id » — l'injection du catalogue de skills interrogeait une colonne inexistante (`agents.connection_id`) et faisait échouer `chat:send`. La bascule est désormais un réglage global (`skills.enabled`, activé par défaut) avec une case « Proposer les skills aux agents » dans Paramètres → Skills.
+- **Corrigé au passage** : les conversations **individuelles** n'exécutaient jamais les marqueurs d'action (`MSKILL:`, `MTOOL:`…) — seuls les tchats d'équipe et missions le faisaient. Le chat solo passe maintenant par la même boucle d'outils que les équipes (avec le bouton « Arrêter » opérationnel).
+- Test de régression : premier message solo avec une skill sur disque — le catalogue est injecté, `MSKILL` renvoie le contenu, l'intro n'est pas dupliquée au second message.
+- Retrait de la colonne `connections.skills_enabled` (jamais exposée dans l'interface).
+
 ## 0.5.0 - MCP, Skills et thème Claude
 
 - **MCP (Model Context Protocol)** : nouveau client MCP standard (JSON-RPC 2.0 sur stdio, `electron/mcp.ts`). Les serveurs se déclarent dans `Paramètres → Serveurs MCP` avec le même format JSON que Claude Desktop / Cursor (`mcp-servers.json`), connectés au démarrage, et leurs outils sont annoncés à tous les agents (individuel, tchat d'équipe, missions). Un agent appelle un outil par une ligne `MTOOL: serveur::outil | {arguments JSON}` ; le résultat revient étiqueté `MCP_RESULT` dans le même tour. Confinement : outil forcément listé par son serveur, arguments plafonnés (256 Ko), réponses tronquées (32 Ko), arrêt propre des processus à la fermeture.

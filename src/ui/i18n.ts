@@ -177,6 +177,9 @@ const fr: Dict = {
   // Skills
   'set.skills': 'Skills (Claude, GPT/Codex…)',
   'set.skillsSub': 'Les skills détectées sont proposées aux agents ; ils les invoquent avec « MSKILL: nom ».',
+  'set.skillsToggle': 'Proposer les skills aux agents',
+  'set.skillsOn': '✓ Skills proposées aux agents.',
+  'set.skillsOff': '✓ Skills désactivées pour les agents.',
   'set.skillsPreview': 'Aperçu',
   'set.noSkills': 'Aucune skill détectée.',
   'set.skillsAbsent': 'absent',
@@ -365,6 +368,9 @@ const en: Dict = {
   // Skills
   'set.skills': 'Skills (Claude, GPT/Codex…)',
   'set.skillsSub': 'Detected skills are offered to agents; they invoke them with “MSKILL: name”.',
+  'set.skillsToggle': 'Offer skills to agents',
+  'set.skillsOn': '✓ Skills offered to agents.',
+  'set.skillsOff': '✓ Skills disabled for agents.',
   'set.skillsPreview': 'Preview',
   'set.noSkills': 'No skill detected.',
   'set.skillsAbsent': 'missing',

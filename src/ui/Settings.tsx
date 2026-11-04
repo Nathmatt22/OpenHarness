@@ -21,6 +21,7 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
   const [skills, setSkills] = useState<SkillInfo[]>([]);
   const [skillSources, setSkillSources] = useState<{ source: string; dir: string; exists: boolean }[]>([]);
   const [skillPreview, setSkillPreview] = useState<{ name: string; body: string } | null>(null);
+  const [skillsOn, setSkillsOn] = useState(data?.settings?.['skills.enabled'] !== '0');
   const endpoints: Endpoints | undefined = data.endpoints;
   const connectionFormRef = useRef<HTMLFormElement>(null);
   const teamFormRef = useRef<HTMLFormElement>(null);
@@ -676,6 +677,21 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
             <div className="card" onMouseEnter={() => { if (!skills.length) void refreshSkills(); }}>
               <h2>{t('set.skills')}</h2>
               <p className="card-sub">{t('set.skillsSub')}</p>
+              <label className="check-item" style={{ marginBottom: 14 }}>
+                <input
+                  type="checkbox"
+                  checked={skillsOn}
+                  onChange={async (e) => {
+                    const next = e.target.checked;
+                    setSkillsOn(next);
+                    try {
+                      await api()('settings:set', { key: 'skills.enabled', value: next ? '1' : '0' });
+                      setNotice(next ? t('set.skillsOn') : t('set.skillsOff'));
+                    } catch (err) { setSkillsOn(!next); setNotice(String(err instanceof Error ? err.message : err)); }
+                  }}
+                />
+                {t('set.skillsToggle')}
+              </label>
               <div className="connection-list">
                 {skills.map((s) => (
                   <div className="connection-row" key={s.id}>

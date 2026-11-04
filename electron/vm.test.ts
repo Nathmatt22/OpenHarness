@@ -54,7 +54,7 @@ vi.mock('electron', () => {
     app: {
       whenReady: () => Promise.resolve(true),
       isPackaged: false,
-      getPath: (key: string) => (key === 'userData' ? mockDataDir.current : ''),
+      getPath: (key: string) => (key === 'userData' ? mockDataDir.current : key === 'home' ? mockHomeDir.current : ''),
       on: () => undefined,
       quit: () => undefined
     },
@@ -74,6 +74,7 @@ vi.mock('electron', () => {
 const mockHandlers = new Map<string, (data: any) => unknown>();
 const mockEvents: { channel: string; data: any }[] = [];
 const mockDataDir = { current: '' };
+const mockHomeDir = { current: '' };
 
 const invoke = (channel: string, data?: any) => {
   const handler = mockHandlers.get(channel) as ((event: unknown, data: unknown) => unknown) | undefined;
@@ -94,6 +95,8 @@ beforeAll(async () => {
   dataDir = path.join(base, 'data');
   fs.mkdirSync(dataDir);
   mockDataDir.current = dataDir;
+  mockHomeDir.current = path.join(base, 'home');
+  fs.mkdirSync(mockHomeDir.current);
 
   server = http.createServer((req, res) => {
     let body = '';
@@ -314,4 +317,39 @@ describe('team machine lifecycle (E2E through the IPC surface)', () => {
     const rows = await invoke('vme:list') as any[];
     expect(rows.every((r) => r.teamId !== team.id)).toBe(true);
   });
+});
+
+describe('solo chat: skills catalog (regression)', () => {
+  it('injects the skill catalog on the first message without an SQL error', async () => {
+    // A real skill on disk (~/.openharness/skills), so the catalog is non-empty.
+    const skillDir = path.join(mockHomeDir.current, '.openharness', 'skills', 'regression');
+    fs.mkdirSync(skillDir, { recursive: true });
+    fs.writeFileSync(path.join(skillDir, 'SKILL.md'),
+      '---\nname: regression\ndescription: Skill de test.\n---\nCorps de test.');
+
+    await invoke('connection:save', { name: 'fake2', type: 'custom', baseUrl: serverUrl, model: 'fake-model' });
+    const agent = await invoke('agent:save', { name: 'Solo', instructions: 'Tu réponds.' }) as { id: string };
+    const conv = await invoke('conversation:create', { agentId: agent.id }) as { id: string };
+
+    turnScripts.length = 0;
+    turnIndex = 0;
+    turnScripts.push('MSKILL: regression', 'J’ai appliqué la skill.');
+    capturedBodies.length = 0;
+
+    // Regression: this used to fail with "no such column: a.connection_id".
+    const first = await invoke('chat:send', { conversationId: conv.id, agentId: agent.id, content: 'Charge la skill' }) as unknown;
+    expect(String(first)).toBe('J’ai appliqué la skill.');
+    // The skill catalog reached the model on the first message...
+    expect(capturedBodies[0]).toContain('Skills disponibles');
+    expect(capturedBodies[0]).toContain('regression');
+    // ...then MSKILL returned the full body.
+    expect(capturedBodies[1]).toContain('SKILL_CONTENT');
+    expect(capturedBodies[1]).toContain('Corps de test.');
+
+    // A second message does not add a second intro (the first one stays in
+    // history, but no new catalog block is appended).
+    turnScripts.push('FIN');
+    await invoke('chat:send', { conversationId: conv.id, agentId: agent.id, content: 'Encore' });
+    expect(capturedBodies[2].split('Skills disponibles')).toHaveLength(2);
+  }, 30000);
 });

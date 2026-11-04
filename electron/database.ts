@@ -41,8 +41,5 @@ function migrate(database: Database.Database) {
   if (!columns('teams').some((c) => c.name === 'vm_allow_run')) {
     database.exec('ALTER TABLE teams ADD COLUMN vm_allow_run INTEGER DEFAULT 0');
   }
-  if (!columns('connections').some((c) => c.name === 'skills_enabled')) {
-    database.exec('ALTER TABLE connections ADD COLUMN skills_enabled INTEGER DEFAULT 0');
-  }
 }
 export function database() { if (!db) throw new Error('Database not initialized'); return db; }

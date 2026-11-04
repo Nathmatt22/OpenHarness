@@ -144,16 +144,13 @@ function teamHasMachine(teamId: string): boolean {
 }
 
 /**
- * Whether skills are enabled for the agent that owns the conversation. The
- * toggle lives on the connection row (skills_enabled), so one switch gates the
- * skill catalog per provider connection.
+ * Whether the skill catalog is injected into conversations. Global switch,
+ * persisted through the settings store (default: on — skills are read-only
+ * intros; the agents stay subject to the same policies).
  */
-function connectionSkillsEnabled(agentId?: string): boolean {
-  if (!agentId) return false;
-  const row = database().prepare(
-    'SELECT c.skills_enabled FROM agents a JOIN connections c ON c.id = a.connection_id WHERE a.id=?'
-  ).get(agentId) as any;
-  return row?.skills_enabled === 1;
+function skillsEnabled(): boolean {
+  const row = database().prepare('SELECT value FROM settings WHERE key=?').get('skills.enabled') as any;
+  return row ? row.value !== '0' : true;
 }
 
 /**
@@ -330,7 +327,7 @@ function buildMcpContext(): string {
 
 /** Look up a skill catalog (fresh scan) for the prompt intro. */
 function currentSkills(): SkillMeta[] {
-  return listSkills(app.getPath('home'), process.cwd());
+  return listSkills(app.getPath('home'), process.env.OPENHARNESS_PROJECT_DIR || process.cwd());
 }
 
 /**
@@ -713,17 +710,26 @@ app.whenReady().then(() => {
 
   register('chat:send', async (p: any) => {
     if (!isString(p?.content) || !p.content.trim() || p.content.length > 50000) fail('Message invalide.');
+    const a = agent(p.agentId);
+    if (!a) fail('Agent inconnu.');
     // MCP tools and skills ride with the first message of a solo conversation.
     const fresh = !d.prepare('SELECT id FROM messages WHERE conversation_id=?').get(p.conversationId);
-    const mcpContext = buildMcpContext();
-    const skillsContext = connectionSkillsEnabled(p.agentId) ? buildSkillsContext() : '';
-    const intro = fresh ? `${mcpContext}${skillsContext}` : '';
+    const intro = fresh ? `${buildMcpContext()}${skillsEnabled() ? buildSkillsContext() : ''}` : '';
     saveMessage(p.conversationId, 'user', p.content.trim() + intro);
+    // Solo chats share the action-marker loop (MTOOL / MSKILL / workspace and
+    // VM refusals) and the stop button with team conversations.
+    const active = controllers.get(p.conversationId);
+    if (active) active.abort();
+    const signal = new AbortController();
+    controllers.set(p.conversationId, signal);
     try {
-      return await answer(p.conversationId, p.agentId, p.conversationId);
+      return await runAgentTurn(p.conversationId, a.instructions,
+        { folders: [], writable: new Set(), allowRun: false }, signal.signal, { agentId: p.agentId });
     } catch (e) {
       emit('chat:error', { id: p.conversationId, error: String(e instanceof Error ? e.message : e) });
       throw e;
+    } finally {
+      controllers.delete(p.conversationId);
     }
   });
 
