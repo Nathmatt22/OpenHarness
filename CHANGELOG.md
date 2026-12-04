@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.1 - Les thèmes reprennent vraiment l’interface (Android)
+
+- **Claude** n’est plus une palette mais une mise en page : en-tête avec le mot-symbole serif « Claude » centré et bouton de nouvelle conversation, tiroir latéral (Nouvelle conversation, Discussions, Agents, Paramètres), accueil serif avec trois suggestions cliquables, messages de l’utilisateur en bulle arrondie à droite, réponses sans bulle précédées d’un petit repère, composeur en cadre arrondi avec bouton d’envoi carré, modèle affiché sous le champ et mention « Claude peut faire des erreurs ».
+- **ChatGPT** : en-tête « ChatGPT » avec le modèle actif et un bouton d’édition, tiroir latéral resserré, accueil « Comment puis-je vous aider ? » avec suggestions en pastilles, messages de l’utilisateur en bulle grise très arrondie, réponses pleine largeur sans bulle, composeur en pilule avec bouton d’envoi rond et mention de prudence.
+- L’identité OpenHarness garde son écran d’origine ; seuls les thèmes Claude et GPT changent de disposition, pas seulement de couleurs.
+- Vérifié sur un émulateur Pixel 6 (Android 14) : accueil, envoi d’un message, bascule d’un thème à l’autre, tiroirs latéraux.
+
 ## 0.7.0 - Thèmes Claude/GPT, intégrations (MCP) et agents 24/7 (Android)
 
 - **Thèmes** : trois identités d’interface, en sombre et en clair — OpenHarness (violet), **Claude** (charbon/avoine, accent terracotta, titres serif) et **GPT** (neutres de ChatGPT, accent vert). Sélecteur dans Paramètres → Thème de l’interface, mémorisé (`ui.theme`).

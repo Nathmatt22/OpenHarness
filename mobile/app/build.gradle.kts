@@ -12,8 +12,8 @@ android {
         applicationId = "io.openharness.mobile"
         minSdk = 24 // Android 7.0 (Nougat); 7.1 is API 25 and is covered too.
         targetSdk = 34
-        versionCode = 7
-        versionName = "0.7.0"
+        versionCode = 8
+        versionName = "0.7.1"
     }
 
     buildTypes {

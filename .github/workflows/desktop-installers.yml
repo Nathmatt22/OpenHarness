@@ -37,9 +37,15 @@ jobs:
           set -euo pipefail
           tag="v$(node -p "require('./package.json').version")"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          if ! gh release view "$tag" --json assets > release.json 2>/dev/null; then
+          # The Android job publishes the release a few minutes after this push.
+          for attempt in $(seq 1 40); do
+            if gh release view "$tag" --json assets > release.json 2>/dev/null; then break; fi
+            echo "Waiting for $tag (attempt $attempt)…"
+            sleep 15
+          done
+          if [ ! -s release.json ]; then
             echo "needed=false" >> "$GITHUB_OUTPUT"
-            echo "No $tag release yet: desktop installers will follow the release."
+            echo "No $tag release after 10 minutes: the next run will pick it up."
             exit 0
           fi
           names="$(node -e "console.log(require('./release.json').assets.map(a => a.name).join('\n'))")"

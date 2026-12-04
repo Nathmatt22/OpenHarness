@@ -46,6 +46,10 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.openharness.mobile.ui.AppViewModel
 import io.openharness.mobile.ui.ChatScreen
+import io.openharness.mobile.ui.ClaudeSidebar
+import io.openharness.mobile.ui.ClaudeTopbar
+import io.openharness.mobile.ui.GptSidebar
+import io.openharness.mobile.ui.GptTopbar
 import io.openharness.mobile.ui.Eyebrow
 import io.openharness.mobile.ui.HarnessIcons
 import io.openharness.mobile.ui.RemoteScreen
@@ -54,6 +58,7 @@ import io.openharness.mobile.ui.SettingsScreen
 import io.openharness.mobile.ui.TeamScreen
 import io.openharness.mobile.ui.theme.HarnessTheme
 import io.openharness.mobile.ui.theme.LocalTokens
+import io.openharness.mobile.ui.theme.ThemeStyle
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -110,11 +115,29 @@ private fun HarnessApp(vm: AppViewModel = viewModel()) {
                     drawerContainerColor = tokens.surface,
                     drawerContentColor = tokens.text,
                     modifier = Modifier.width(292.dp)
-                ) { Sidebar(state, vm, close) }
+                ) {
+                    when (state.theme) {
+                        ThemeStyle.CLAUDE -> ClaudeSidebar(state, vm, close)
+                        ThemeStyle.GPT -> GptSidebar(state, vm, close)
+                        ThemeStyle.HARNESS -> Sidebar(state, vm, close)
+                    }
+                }
             }
         ) {
             Column(Modifier.fillMaxSize().background(tokens.bg)) {
-                Topbar(state, vm) { scope.launch { drawer.open() } }
+                when (state.theme) {
+                    ThemeStyle.CLAUDE -> ClaudeTopbar(
+                        state, vm,
+                        onMenu = { scope.launch { drawer.open() } },
+                        onNewChat = { vm.newChat() }
+                    )
+                    ThemeStyle.GPT -> GptTopbar(
+                        state, vm,
+                        onMenu = { scope.launch { drawer.open() } },
+                        onNewChat = { vm.newChat() }
+                    )
+                    ThemeStyle.HARNESS -> Topbar(state, vm) { scope.launch { drawer.open() } }
+                }
                 Box(Modifier.fillMaxWidth().weight(1f)) {
                     when (state.screen) {
                         Screen.CHAT -> ChatScreen(state, vm)

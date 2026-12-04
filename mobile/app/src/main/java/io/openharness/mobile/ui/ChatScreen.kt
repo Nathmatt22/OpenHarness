@@ -37,9 +37,20 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.openharness.mobile.data.ChatMessage
 import io.openharness.mobile.ui.theme.LocalTokens
+import io.openharness.mobile.ui.theme.ThemeStyle
 
+/** Each theme wears its own interface, not just its own palette. */
 @Composable
 fun ChatScreen(state: UiState, vm: AppViewModel) {
+    when (state.theme) {
+        ThemeStyle.CLAUDE -> ClaudeChat(state, vm)
+        ThemeStyle.GPT -> GptChat(state, vm)
+        ThemeStyle.HARNESS -> HarnessChat(state, vm)
+    }
+}
+
+@Composable
+private fun HarnessChat(state: UiState, vm: AppViewModel) {
     val tokens = LocalTokens.current
     val listState = rememberLazyListState()
     val agent = state.data.agents.firstOrNull { it.id == state.agentId } ?: state.data.agents.firstOrNull()
