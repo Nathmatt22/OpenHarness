@@ -1,0 +1,94 @@
+name: Desktop installers
+
+# The "Android release" job publishes the APKs as soon as a version is bumped.
+# This job fills in the desktop half of the same release: it builds the NSIS
+# installer (Windows) and the AppImage (Linux) for the version in package.json
+# and attaches them to that release. It is a no-op when both are already there
+# or when no release exists yet, so ordinary pushes stay cheap.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'package.json'
+      - '.github/workflows/desktop-installers.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: desktop-installers
+  cancel-in-progress: false
+
+jobs:
+  resolve:
+    name: Check what the release is missing
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.resolve.outputs.tag }}
+      needed: ${{ steps.resolve.outputs.needed }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: resolve
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          tag="v$(node -p "require('./package.json').version")"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if ! gh release view "$tag" --json assets > release.json 2>/dev/null; then
+            echo "needed=false" >> "$GITHUB_OUTPUT"
+            echo "No $tag release yet: desktop installers will follow the release."
+            exit 0
+          fi
+          names="$(node -e "console.log(require('./release.json').assets.map(a => a.name).join('\n'))")"
+          echo "assets already on $tag:"
+          echo "$names"
+          if echo "$names" | grep -q '\.exe$' && echo "$names" | grep -q '\.AppImage$'; then
+            echo "needed=false" >> "$GITHUB_OUTPUT"
+            echo "Desktop installers already attached: nothing to do."
+          else
+            echo "needed=true" >> "$GITHUB_OUTPUT"
+            echo "Desktop installers missing: building them."
+          fi
+
+  build:
+    name: Build ${{ matrix.label }}
+    needs: resolve
+    if: needs.resolve.outputs.needed == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            label: Windows installer
+            command: build:win
+            asset: release/*.exe
+          - os: ubuntu-latest
+            label: Linux AppImage
+            command: build:linux
+            asset: release/*.AppImage
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - run: npm test
+
+      - run: npm run ${{ matrix.command }}
+
+      - name: Attach the installer to the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          ls -lh release
+          gh release upload "${{ needs.resolve.outputs.tag }}" ${{ matrix.asset }} --clobber
