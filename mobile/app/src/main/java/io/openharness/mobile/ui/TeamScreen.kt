@@ -146,12 +146,7 @@ fun TeamScreen(state: UiState, vm: AppViewModel) {
             Spacer(Modifier.height(12.dp))
             if (state.missionRunning) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        Modifier
-                            .size(7.dp)
-                            .clip(RoundedCornerShape(99.dp))
-                            .background(tokens.accent)
-                    )
+                    ThinkingDots(tokens, size = 6.dp)
                     Spacer(Modifier.width(8.dp))
                     Text(vm.t("team.running"), color = tokens.text2, fontSize = 12.5.sp)
                     Spacer(Modifier.width(12.dp))

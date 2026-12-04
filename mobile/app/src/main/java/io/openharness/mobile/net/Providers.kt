@@ -97,6 +97,117 @@ object Providers {
         }
     }
 
+    // ── automatic model selection ───────────────────────────────────────────
+
+    /** Where the configured API publishes its catalogue. */
+    fun modelsEndpoint(provider: ProviderInput): String = when (provider.type) {
+        "claude" -> "https://api.anthropic.com/v1/models"
+        "openai" -> "https://api.openai.com/v1/models"
+        else -> {
+            val base = provider.baseUrl.trim().trimEnd('/')
+            if (base.isEmpty()) fail("Base URL manquante pour l’API personnalisée.")
+            if (!base.startsWith("http://") && !base.startsWith("https://")) {
+                fail("Base URL HTTP(S) requise pour une API personnalisée.")
+            }
+            "$base/models"
+        }
+    }
+
+    /** Model ids exposed by the configured API (GET /models, both wire formats). */
+    suspend fun listModels(provider: ProviderInput): List<String> = withContext(Dispatchers.IO) {
+        val builder = Request.Builder().url(modelsEndpoint(provider)).get()
+        headers(provider, false)
+            .filterKeys { it != "content-type" }
+            .forEach { (key, value) -> builder.header(key, value) }
+        client.newCall(builder.build()).execute().use { response ->
+            if (!response.isSuccessful) {
+                fail("${response.code} — ${response.body?.string()?.take(200) ?: "liste des modèles indisponible"}")
+            }
+            val payload = response.body?.string().orEmpty()
+            val root = runCatching { JSONObject(payload) }.getOrNull()
+            val data = root?.optJSONArray("data") ?: root?.optJSONArray("models")
+            if (data == null) {
+                emptyList()
+            } else {
+                (0 until data.length()).mapNotNull { index ->
+                    val item = data.optJSONObject(index) ?: return@mapNotNull null
+                    val id = item.optString("id").ifEmpty { item.optString("name") }
+                    id.takeIf { it.isNotBlank() }
+                }
+            }
+        }
+    }
+
+    /**
+     * Deterministic ranking, so “automatic” always lands on the strongest
+     * general-purpose chat model the API exposes: premium families first,
+     * small / embedding / speech variants penalised, unknown ids kept usable.
+     * Returns [fallback] (the configured Model ID) when nothing scores well.
+     */
+    fun pickModel(candidates: List<String>, fallback: String): String? {
+        val best = candidates.distinct()
+            .map { it to scoreModel(it) }
+            .filter { it.second > 0 }
+            .sortedWith(compareByDescending<Pair<String, Int>> { it.second }.thenBy { it.first })
+            .firstOrNull()
+        return best?.first ?: fallback.takeIf { it.isNotBlank() }
+    }
+
+    private val modelFamilies = listOf(
+        "claude-opus" to 120, "opus" to 115,
+        "claude-sonnet" to 108, "sonnet" to 104,
+        "gemini-2.5-pro" to 102, "gemini-2.5" to 96, "gemini-2.0" to 78, "gemini" to 72,
+        "gpt-5" to 100, "o4" to 98, "o3" to 94,
+        "gpt-4.1" to 92, "gpt-4o" to 88, "chatgpt-4o" to 86, "gpt-4" to 82,
+        "deepseek-reasoner" to 90, "deepseek-chat" to 84, "deepseek" to 76,
+        "command-r-plus" to 74, "mistral-large" to 74, "qwen" to 72,
+        "kimi" to 70, "glm" to 68, "llama" to 66, "mistral" to 62, "command" to 58
+    )
+
+    private val modelPenalties = listOf(
+        "mini" to 22, "nano" to 32, "small" to 18, "tiny" to 28, "lite" to 16,
+        "haiku" to 20, "flash" to 10, "preview" to 4, "experimental" to 30,
+        "vision" to 2, "code" to 6, "search" to 20, "guard" to 40,
+        "legacy" to 40, "deprecated" to 200, "realtime" to 200, "audio" to 200,
+        "tts" to 200, "transcribe" to 200, "whisper" to 200, "embed" to 200,
+        "moderation" to 200, "dall" to 200, "image" to 200,
+        "davinci" to 40, "babbage" to 60, "curie" to 60, "ada" to 60
+    )
+
+    private fun scoreModel(id: String): Int {
+        val name = id.lowercase()
+        if (name.contains("embed") || name.contains("whisper") || name.contains("moderation")) return -1
+        var score = 24
+        for ((family, weight) in modelFamilies) {
+            if (name.contains(family)) score = maxOf(score, weight)
+        }
+        for ((marker, penalty) in modelPenalties) {
+            if (name.contains(marker)) score -= penalty
+        }
+        if (name.endsWith(":latest") || name.endsWith("-latest")) score += 2
+        return score
+    }
+
+    /** Non-streaming completion, used by the background 24/7 watch worker. */
+    suspend fun complete(provider: ProviderInput, messages: List<WireMessage>): String =
+        withContext(Dispatchers.IO) {
+            val request = build(provider, messages, false)
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    fail("${response.code} — ${response.body?.string()?.take(400) ?: "réponse illisible"}")
+                }
+                val payload = response.body?.string().orEmpty()
+                val root = JSONObject(payload)
+                val text = if (provider.type == "claude") {
+                    root.optJSONArray("content")?.optJSONObject(0)?.optString("text")
+                } else {
+                    root.optJSONArray("choices")?.optJSONObject(0)
+                        ?.optJSONObject("message")?.optString("content")
+                }
+                text?.takeIf { it.isNotBlank() } ?: fail("Réponse vide du fournisseur.")
+            }
+        }
+
     /**
      * Streams assistant text deltas as they arrive. Cancelling the collecting
      * coroutine aborts the HTTP call, which is how Stop is implemented.

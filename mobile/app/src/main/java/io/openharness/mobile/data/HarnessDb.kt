@@ -7,7 +7,7 @@ import android.database.sqlite.SQLiteOpenHelper
 import java.util.UUID
 
 /** Local SQLite store. Same schema as the desktop build (minus better-sqlite3). */
-class HarnessDb(context: Context) : SQLiteOpenHelper(context, "openharness.sqlite", null, 2) {
+class HarnessDb(context: Context) : SQLiteOpenHelper(context, "openharness.sqlite", null, 3) {
 
     override fun onConfigure(db: SQLiteDatabase) {
         db.setForeignKeyConstraintsEnabled(true)
@@ -22,6 +22,7 @@ class HarnessDb(context: Context) : SQLiteOpenHelper(context, "openharness.sqlit
         db.execSQL("CREATE TABLE IF NOT EXISTS missions(id TEXT PRIMARY KEY,team_id TEXT,title TEXT,status TEXT,result TEXT,created_at TEXT)")
         db.execSQL("CREATE TABLE IF NOT EXISTS mission_events(id TEXT PRIMARY KEY,mission_id TEXT,agent_id TEXT,content TEXT,created_at TEXT)")
         db.execSQL("CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT)")
+        createIntegrationTables(db)
         seedAgents(db)
     }
 
@@ -33,7 +34,17 @@ class HarnessDb(context: Context) : SQLiteOpenHelper(context, "openharness.sqlit
             teams.close()
             if (!hasFolders) db.execSQL("ALTER TABLE teams ADD COLUMN folders TEXT")
         }
+        if (oldVersion < 3) createIntegrationTables(db)
         seedAgents(db)
+    }
+
+    private fun createIntegrationTables(db: SQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS integrations(id TEXT PRIMARY KEY,name TEXT,kind TEXT,config TEXT,secret TEXT,enabled INTEGER DEFAULT 1,created_at TEXT)"
+        )
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS automations(id TEXT PRIMARY KEY,name TEXT,agent_id TEXT,prompt TEXT,interval_minutes INTEGER,enabled INTEGER DEFAULT 1,last_run TEXT,last_result TEXT,created_at TEXT)"
+        )
     }
 
     private fun seedAgents(db: SQLiteDatabase) {
@@ -80,8 +91,118 @@ class HarnessDb(context: Context) : SQLiteOpenHelper(context, "openharness.sqlit
                 Team(c.getString(0), c.getString(1) ?: "", c.getString(2) ?: "[]", c.getString(3), c.getString(4) ?: "")
             },
             settings = query(db, "SELECT key,value FROM settings") { c -> c.getString(0) to (c.getString(1) ?: "") }.toMap(),
+            integrations = integrations(),
+            automations = automations(),
             encryptionAvailable = true
         )
+    }
+
+    // ── integrations ────────────────────────────────────────────────────────
+    fun integrations(): List<Integration> = query(
+        readableDatabase,
+        "SELECT id,name,kind,config,enabled,created_at FROM integrations ORDER BY created_at"
+    ) { c ->
+        Integration(
+            c.getString(0), c.getString(1) ?: "", c.getString(2) ?: "", c.getString(3) ?: "",
+            c.getInt(4) == 1, c.getString(5) ?: ""
+        )
+    }
+
+    fun saveIntegration(name: String, kind: String, config: String, secret: String, id: String? = null): String {
+        val key = id ?: UUID.randomUUID().toString()
+        val db = writableDatabase
+        val values = ContentValues().apply {
+            put("name", name)
+            put("kind", kind)
+            put("config", config)
+            put("enabled", 1)
+        }
+        val existing = query(db, "SELECT id FROM integrations WHERE id='${key.replace("'", "''")}'") { it.getString(0) }
+            .firstOrNull()
+        if (existing == null) {
+            values.put("id", key)
+            values.put("secret", secret)
+            values.put("created_at", now())
+            db.insertWithOnConflict("integrations", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+        } else {
+            if (secret.isNotEmpty()) values.put("secret", secret)
+            db.update("integrations", values, "id=?", arrayOf(key))
+        }
+        return key
+    }
+
+    fun integrationSecret(id: String): String? =
+        query(readableDatabase, "SELECT secret FROM integrations WHERE id='${id.replace("'", "''")}'") { it.getString(0) }
+            .firstOrNull()
+
+    fun setIntegrationEnabled(id: String, enabled: Boolean) {
+        writableDatabase.execSQL(
+            "UPDATE integrations SET enabled=? WHERE id=?",
+            arrayOf(if (enabled) 1 else 0, id)
+        )
+    }
+
+    fun deleteIntegration(id: String) {
+        writableDatabase.delete("integrations", "id=?", arrayOf(id))
+    }
+
+    // ── 24/7 automations ────────────────────────────────────────────────────
+    fun automations(): List<Automation> = query(
+        readableDatabase,
+        "SELECT id,name,agent_id,prompt,interval_minutes,enabled,last_run,last_result FROM automations ORDER BY created_at"
+    ) { c ->
+        Automation(
+            c.getString(0), c.getString(1) ?: "", c.getString(2) ?: "", c.getString(3) ?: "",
+            c.getInt(4), c.getInt(5) == 1, c.getString(6) ?: "", c.getString(7) ?: ""
+        )
+    }
+
+    fun saveAutomation(
+        name: String,
+        agentId: String,
+        prompt: String,
+        intervalMinutes: Int,
+        id: String? = null
+    ): String {
+        val key = id ?: UUID.randomUUID().toString()
+        val db = writableDatabase
+        val values = ContentValues().apply {
+            put("name", name)
+            put("agent_id", agentId)
+            put("prompt", prompt)
+            put("interval_minutes", intervalMinutes.coerceAtLeast(15))
+        }
+        val existing = query(db, "SELECT id FROM automations WHERE id='${key.replace("'", "''")}'") { it.getString(0) }
+            .firstOrNull()
+        if (existing == null) {
+            values.put("id", key)
+            values.put("enabled", 1)
+            values.put("last_run", "")
+            values.put("last_result", "")
+            values.put("created_at", now())
+            db.insertWithOnConflict("automations", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+        } else {
+            db.update("automations", values, "id=?", arrayOf(key))
+        }
+        return key
+    }
+
+    fun setAutomationEnabled(id: String, enabled: Boolean) {
+        writableDatabase.execSQL(
+            "UPDATE automations SET enabled=? WHERE id=?",
+            arrayOf(if (enabled) 1 else 0, id)
+        )
+    }
+
+    fun recordAutomationRun(id: String, result: String) {
+        writableDatabase.execSQL(
+            "UPDATE automations SET last_run=?,last_result=? WHERE id=?",
+            arrayOf(now(), result, id)
+        )
+    }
+
+    fun deleteAutomation(id: String) {
+        writableDatabase.delete("automations", "id=?", arrayOf(id))
     }
 
     private fun <T> query(db: SQLiteDatabase, sql: String, map: (android.database.Cursor) -> T): List<T> {

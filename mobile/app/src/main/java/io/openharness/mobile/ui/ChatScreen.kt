@@ -44,12 +44,12 @@ fun ChatScreen(state: UiState, vm: AppViewModel) {
     val listState = rememberLazyListState()
     val agent = state.data.agents.firstOrNull { it.id == state.agentId } ?: state.data.agents.firstOrNull()
 
-    val visible = if (state.streaming.isNotEmpty()) {
-        state.messages.filterIndexed { i, m ->
+    val visible = when {
+        state.streaming.isNotEmpty() -> state.messages.filterIndexed { i, m ->
             !(m.role == "assistant" && m.content.isEmpty() && i == state.messages.lastIndex)
         } + ChatMessage("streaming", "assistant", state.streaming)
-    } else {
-        state.messages.filter { !(it.role == "assistant" && it.content.isEmpty()) }
+        state.busy -> state.messages + ChatMessage("thinking", "assistant", "")
+        else -> state.messages.filter { !(it.role == "assistant" && it.content.isEmpty()) }
     }
 
     LaunchedEffect(visible.size, state.streaming.length) {
@@ -161,15 +161,27 @@ private fun MessageBubble(
                     .background(if (isUser) tokens.accent else tokens.surface)
                     .padding(horizontal = 13.dp, vertical = 10.dp)
             ) {
-                if (message.content.isNotEmpty()) {
-                    Text(
-                        message.content,
-                        color = if (isUser) Color.White else tokens.text,
-                        fontSize = 13.5.sp,
-                        lineHeight = 20.sp
-                    )
-                } else {
-                    Text("…", color = tokens.text3, fontSize = 13.5.sp)
+                Column {
+                    if (message.content.isNotEmpty()) {
+                        Text(
+                            message.content,
+                            color = if (isUser) Color.White else tokens.text,
+                            fontSize = 13.5.sp,
+                            lineHeight = 20.sp
+                        )
+                    }
+                    when {
+                        message.id == "thinking" -> ThinkingStatus(
+                            tokens,
+                            vm.thinkingPhrases(),
+                            modifier = Modifier.padding(vertical = 2.dp)
+                        )
+                        message.id == "streaming" -> {
+                            Spacer(Modifier.height(7.dp))
+                            StreamingDots(tokens)
+                        }
+                        message.content.isEmpty() -> Text("…", color = tokens.text3, fontSize = 13.5.sp)
+                    }
                 }
             }
         }
@@ -180,6 +192,11 @@ private fun MessageBubble(
 private fun Composer(state: UiState, vm: AppViewModel, agentName: String?) {
     val tokens = LocalTokens.current
     val connection = state.data.connections.firstOrNull()
+    val modelLabel = when {
+        state.autoModel && state.autoPicked.isNotEmpty() -> state.autoPicked
+        state.lastModel.isNotEmpty() -> state.lastModel
+        else -> connection?.model ?: ""
+    }
 
     Column(Modifier.padding(horizontal = 12.dp)) {
         Row(verticalAlignment = Alignment.Bottom) {
@@ -237,10 +254,40 @@ private fun Composer(state: UiState, vm: AppViewModel, agentName: String?) {
         Text(vm.t("chat.enterHint"), color = tokens.text3, fontSize = 10.sp)
         if (state.data.connections.isNotEmpty()) {
             Spacer(Modifier.height(2.dp))
-            Text(
-                vm.t("chat.connection") + " " + (connection?.let { "${it.name} · ${it.model}" } ?: "—"),
-                color = tokens.text3, fontSize = 10.sp
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    vm.t("chat.connection") + " " +
+                        (connection?.let { "${it.name} · $modelLabel" } ?: "—"),
+                    color = tokens.text3,
+                    fontSize = 10.sp,
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f)
+                )
+                AutoChip(state, vm)
+            }
         }
+    }
+}
+
+private fun AppViewModel.thinkingPhrases(): List<String> =
+    listOf(t("think.1"), t("think.2"), t("think.3"), t("think.4"))
+
+/** “Auto” toggles automatic model selection straight from the chat. */
+@Composable
+private fun AutoChip(state: UiState, vm: AppViewModel) {
+    val tokens = LocalTokens.current
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(99.dp))
+            .background(if (state.autoModel) tokens.accentSoft else tokens.surface2)
+            .clickable { vm.toggleAutoModel() }
+            .padding(horizontal = 10.dp, vertical = 4.dp)
+    ) {
+        Text(
+            vm.t("chat.auto"),
+            color = if (state.autoModel) tokens.accent else tokens.text3,
+            fontSize = 10.5.sp,
+            fontWeight = FontWeight.Medium
+        )
     }
 }

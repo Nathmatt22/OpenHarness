@@ -2,6 +2,7 @@ package io.openharness.mobile.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,8 +34,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.openharness.mobile.data.Connection
+import io.openharness.mobile.net.Integrations
 import io.openharness.mobile.util.I18n
 import io.openharness.mobile.ui.theme.LocalTokens
+import io.openharness.mobile.ui.theme.ThemeStyle
 
 @Composable
 fun SettingsScreen(
@@ -82,7 +85,15 @@ fun SettingsScreen(
 
         LanguageCard(state, vm)
 
+        ThemeCard(state, vm)
+
+        AutoModelCard(state, vm)
+
         ConnectionCard(state, vm)
+
+        IntegrationsCard(state, vm)
+
+        AutomationsCard(state, vm)
 
         TeamsCard(state, vm, newTeamFolders, onNewTeamFolders, onPickFolder)
 
@@ -109,6 +120,66 @@ private fun LanguageCard(state: UiState, vm: AppViewModel) {
                     modifier = Modifier.weight(1f)
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun ThemeCard(state: UiState, vm: AppViewModel) {
+    val tokens = LocalTokens.current
+    HarnessCard(tokens) {
+        SectionHeader(vm.t("set.theme"), tokens)
+        Caption(vm.t("set.themeSub"), tokens)
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ThemeStyle.values().forEach { style ->
+                val label = when (style) {
+                    ThemeStyle.HARNESS -> "OpenHarness"
+                    ThemeStyle.CLAUDE -> "Claude"
+                    ThemeStyle.GPT -> "GPT"
+                }
+                HarnessButton(
+                    label, tokens,
+                    primary = state.theme == style,
+                    onClick = { vm.setTheme(style) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        HarnessButton(
+            if (state.light) vm.t("side.darkTheme") else vm.t("side.lightTheme"),
+            tokens,
+            icon = HarnessIcons.of("globe"),
+            onClick = { vm.toggleTheme() }
+        )
+    }
+}
+
+@Composable
+private fun AutoModelCard(state: UiState, vm: AppViewModel) {
+    val tokens = LocalTokens.current
+    HarnessCard(tokens) {
+        SectionHeader(vm.t("set.autoTitle"), tokens)
+        Caption(vm.t("set.autoSub"), tokens)
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            HarnessButton(
+                vm.t("set.autoOn"), tokens,
+                primary = state.autoModel,
+                onClick = { if (!state.autoModel) vm.toggleAutoModel() },
+                modifier = Modifier.weight(1f)
+            )
+            HarnessButton(
+                vm.t("set.autoOff"), tokens,
+                primary = !state.autoModel,
+                onClick = { if (state.autoModel) vm.toggleAutoModel() },
+                modifier = Modifier.weight(1f)
+            )
+        }
+        if (state.autoModel && state.autoPicked.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            Caption(vm.t("set.autoPicked", mapOf("model" to state.autoPicked)), tokens)
         }
     }
 }
@@ -240,6 +311,236 @@ private fun ConnectionRow(connection: Connection, state: UiState, vm: AppViewMod
                 .padding(horizontal = 6.dp, vertical = 4.dp)
         )
     }
+}
+
+@Composable
+private fun IntegrationsCard(state: UiState, vm: AppViewModel) {
+    val tokens = LocalTokens.current
+    var kind by remember { mutableStateOf(Integrations.GITHUB) }
+    var name by remember { mutableStateOf("") }
+    var primary by remember { mutableStateOf("") }
+    var secret by remember { mutableStateOf("") }
+
+    HarnessCard(tokens) {
+        SectionHeader(vm.t("set.integrations"), tokens)
+        Caption(vm.t("set.integrationsSub"), tokens)
+        Spacer(Modifier.height(10.dp))
+
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(
+                Integrations.GITHUB to "GitHub",
+                Integrations.GMAIL to "Gmail",
+                Integrations.STACK to "Stack",
+                Integrations.MCP to "MCP"
+            ).forEach { (value, label) ->
+                HarnessButton(
+                    label, tokens,
+                    primary = kind == value,
+                    onClick = { kind = value; primary = "" },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Field(name, { name = it }, vm.t("set.name"), vm)
+
+        if (kind != Integrations.STACK) {
+            Spacer(Modifier.height(8.dp))
+            when (kind) {
+                Integrations.GITHUB -> Field(primary, { primary = it }, vm.t("set.githubRepo"), vm, "owner/repo")
+                Integrations.GMAIL -> Field(primary, { primary = it }, vm.t("set.gmailAddress"), vm, "nom@gmail.com")
+                else -> Field(primary, { primary = it }, vm.t("set.mcpUrl"), vm, "https://exemple.dev/mcp")
+            }
+        } else {
+            Spacer(Modifier.height(6.dp))
+            Caption(vm.t("set.stackHint"), tokens)
+        }
+
+        Spacer(Modifier.height(8.dp))
+        Field(
+            secret, { secret = it },
+            when (kind) {
+                Integrations.GITHUB -> vm.t("set.githubToken")
+                Integrations.GMAIL -> vm.t("set.gmailPassword")
+                Integrations.MCP -> vm.t("set.mcpToken")
+                else -> vm.t("set.tokenOptional")
+            },
+            vm, password = true
+        )
+        Spacer(Modifier.height(12.dp))
+        HarnessButton(
+            vm.t("set.addIntegration"), tokens, primary = true,
+            enabled = name.isNotBlank(),
+            onClick = {
+                vm.saveIntegration(name, kind, primary, secret)
+                name = ""; primary = ""; secret = ""
+            }
+        )
+
+        if (state.data.integrations.isNotEmpty()) {
+            Spacer(Modifier.height(14.dp))
+            Divider(tokens)
+            Spacer(Modifier.height(6.dp))
+        }
+        state.data.integrations.forEach { item ->
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(item.name, color = tokens.text, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    Text(
+                        item.kind + " · " + configSummary(item.config, item.kind),
+                        color = tokens.text3, fontSize = 10.5.sp, maxLines = 1
+                    )
+                }
+                Text(
+                    if (item.enabled) vm.t("set.disable") else vm.t("set.enable"),
+                    color = tokens.text2, fontSize = 11.sp,
+                    modifier = Modifier
+                        .clickable { vm.toggleIntegration(item.id, !item.enabled) }
+                        .padding(horizontal = 4.dp, vertical = 6.dp)
+                )
+                Text(
+                    if (state.integrationTesting == item.id) "…" else vm.t("set.test"),
+                    color = tokens.accent, fontSize = 11.sp,
+                    modifier = Modifier
+                        .clickable(enabled = state.integrationTesting != item.id) { vm.testIntegration(item.id) }
+                        .padding(horizontal = 4.dp, vertical = 6.dp)
+                )
+                Text(
+                    vm.t("set.delete"), color = tokens.danger, fontSize = 11.sp,
+                    modifier = Modifier
+                        .clickable { vm.deleteIntegration(item.id) }
+                        .padding(horizontal = 4.dp, vertical = 6.dp)
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Caption(vm.t("set.integrationsNote"), tokens)
+    }
+}
+
+@Composable
+private fun AutomationsCard(state: UiState, vm: AppViewModel) {
+    val tokens = LocalTokens.current
+    var name by remember { mutableStateOf("") }
+    var prompt by remember { mutableStateOf("") }
+    var agentId by remember { mutableStateOf("") }
+    var minutes by remember { mutableStateOf(60) }
+    val agents = state.data.agents
+
+    HarnessCard(tokens) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            SectionHeader(vm.t("set.automations"), tokens)
+            Spacer(Modifier.width(8.dp))
+            Pill(vm.t("set.allDay"), tokens, ok = state.data.automations.any { it.enabled })
+        }
+        Caption(vm.t("set.automationsSub"), tokens)
+        Spacer(Modifier.height(10.dp))
+
+        Field(name, { name = it }, vm.t("set.name"), vm, vm.t("set.automationNamePlaceholder"))
+        Spacer(Modifier.height(8.dp))
+        Caption(vm.t("set.automationAgent"), tokens)
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            agents.forEach { agent ->
+                val selected = (agentId.ifEmpty { agents.firstOrNull()?.id.orEmpty() }) == agent.id
+                HarnessButton(agent.name, tokens, primary = selected, onClick = { agentId = agent.id })
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Field(
+            prompt, { prompt = it }, vm.t("set.automationPrompt"), vm,
+            vm.t("set.automationPromptPlaceholder"), lines = 3
+        )
+        Spacer(Modifier.height(8.dp))
+        Caption(vm.t("set.automationInterval"), tokens)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(15, 30, 60, 240).forEach { value ->
+                HarnessButton(
+                    vm.t("set.minutes", mapOf("count" to value.toString())), tokens,
+                    primary = minutes == value,
+                    onClick = { minutes = value },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            HarnessButton(
+                vm.t("set.automationSave"), tokens, primary = true,
+                enabled = name.isNotBlank() && prompt.isNotBlank(),
+                onClick = {
+                    vm.saveAutomation(name, agentId, prompt, minutes)
+                    name = ""; prompt = ""
+                },
+                modifier = Modifier.weight(1f)
+            )
+            HarnessButton(
+                vm.t("set.runNow"), tokens,
+                onClick = { vm.runAutomationNow() },
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        if (state.data.automations.isNotEmpty()) {
+            Spacer(Modifier.height(14.dp))
+            Divider(tokens)
+        }
+        state.data.automations.forEach { item ->
+            Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(item.name, color = tokens.text, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        Text(
+                            vm.agentName(item.agentId) + " · " +
+                                vm.t("set.minutes", mapOf("count" to item.intervalMinutes.toString())) + " · " +
+                                if (item.lastRun.isBlank()) vm.t("set.never")
+                                else item.lastRun.take(16).replace("T", " "),
+                            color = tokens.text3, fontSize = 10.5.sp, maxLines = 1
+                        )
+                    }
+                    Text(
+                        if (item.enabled) vm.t("set.disable") else vm.t("set.enable"),
+                        color = tokens.text2, fontSize = 11.sp,
+                        modifier = Modifier
+                            .clickable { vm.toggleAutomation(item.id, !item.enabled) }
+                            .padding(horizontal = 4.dp, vertical = 6.dp)
+                    )
+                    Text(
+                        vm.t("set.delete"), color = tokens.danger, fontSize = 11.sp,
+                        modifier = Modifier
+                            .clickable { vm.deleteAutomation(item.id) }
+                            .padding(horizontal = 4.dp, vertical = 6.dp)
+                    )
+                }
+                if (item.lastResult.isNotBlank()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        item.lastResult, color = tokens.text2, fontSize = 11.5.sp,
+                        maxLines = 3, lineHeight = 16.sp
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        HarnessButton(vm.t("set.refresh"), tokens, onClick = { vm.refreshAutomations() })
+    }
+}
+
+private fun configSummary(config: String, kind: String): String = try {
+    val json = org.json.JSONObject(config.ifBlank { "{}" })
+    when (kind) {
+        Integrations.GITHUB -> json.optString("repo")
+        Integrations.GMAIL -> json.optString("email")
+        Integrations.MCP -> json.optString("url")
+        else -> ""
+    }
+} catch (_: Throwable) {
+    ""
 }
 
 @Composable

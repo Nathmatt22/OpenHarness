@@ -14,6 +14,20 @@ repository root.
   previous results folded into the next prompt.
 - **Read-only assigned folders** using the Storage Access Framework, with the `READ: <file>` request
   cycle, exactly like the desktop orchestrator.
+- **Remote mode**: a built-in web client lets another device on the same Wi‑Fi drive the
+  conversation — send messages, stop a generation, switch conversations — after pairing with the
+  6-digit code shown on the phone.
+- **Automatic model mode**: asks the configured API for its model list and picks the strongest
+  general-purpose chat model, falling back to the configured Model ID when the list is unavailable.
+- **Three interface themes** with dark and light variants: OpenHarness, **Claude** (charcoal/oat,
+  terracotta accent, serif titles) and **GPT** (ChatGPT neutrals and green), plus animated thinking
+  dots with rotating status lines while a model is working.
+- **Integrations**: GitHub (personal access token), Stack Overflow, Gmail (IMAP/SMTP app password),
+  and any **MCP** server over HTTP. Enabled tools are advertised to the agents, which call them with
+  `MTOOL: <integration>.<tool> | {json}` and get the real result back (up to three rounds per message).
+- **24/7 agents**: recurring tasks run in the background through WorkManager (even with the app
+  closed), store their last result and notify when allowed. Android gives no permanent process: the
+  cadence is 15 minutes at best and Doze may delay it.
 - Dark and light themes, French and English interface.
 
 Nothing is mocked: every response comes from a real provider call.
@@ -55,6 +69,16 @@ The database schema is identical, so a desktop database can be read by the mobil
 API keys are sealed with an AES/GCM key in the Android Keystore and never returned to the UI layer.
 Folder access is confined to the SAF tree grants the user explicitly hands over; the app can never
 see outside them. The app requests only `INTERNET` and `ACCESS_NETWORK_STATE`.
+
+Remote mode (port 8787) listens on local addresses only, requires the 6-digit pairing code on every
+API call, never ships the code inside the served page, and never exposes provider keys to the
+browser. It stops with the app and can be stopped or re-keyed from the Remote screen at any time.
+
+Integration credentials (GitHub token, Gmail app password, MCP token) use the same Keystore
+encryption and never enter the prompt or the UI state. Sending mail is the only destructive tool and
+requires an explicit `confirm: true` after the user agreed in the conversation. Background agents
+run under WorkManager with the `POST_NOTIFICATIONS` permission, which the user can refuse — results
+are still stored in the app.
 
 ## License
 

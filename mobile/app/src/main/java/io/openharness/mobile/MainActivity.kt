@@ -48,6 +48,7 @@ import io.openharness.mobile.ui.AppViewModel
 import io.openharness.mobile.ui.ChatScreen
 import io.openharness.mobile.ui.Eyebrow
 import io.openharness.mobile.ui.HarnessIcons
+import io.openharness.mobile.ui.RemoteScreen
 import io.openharness.mobile.ui.Screen
 import io.openharness.mobile.ui.SettingsScreen
 import io.openharness.mobile.ui.TeamScreen
@@ -66,7 +67,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun HarnessApp(vm: AppViewModel = viewModel()) {
     val state by vm.state.collectAsState()
-    HarnessTheme(light = state.light) {
+    HarnessTheme(light = state.light, style = state.theme) {
         val tokens = LocalTokens.current
         val drawer = rememberDrawerState(DrawerValue.Closed)
         val scope = rememberCoroutineScope()
@@ -118,6 +119,7 @@ private fun HarnessApp(vm: AppViewModel = viewModel()) {
                     when (state.screen) {
                         Screen.CHAT -> ChatScreen(state, vm)
                         Screen.TEAM -> TeamScreen(state, vm)
+                        Screen.REMOTE -> RemoteScreen(state, vm)
                         Screen.SETTINGS -> SettingsScreen(
                             state = state,
                             vm = vm,
@@ -141,6 +143,7 @@ private fun Topbar(state: io.openharness.mobile.ui.UiState, vm: AppViewModel, on
     val title = when (state.screen) {
         Screen.SETTINGS -> vm.t("top.settings")
         Screen.TEAM -> vm.t("top.team")
+        Screen.REMOTE -> vm.t("top.remote")
         else -> state.data.agents.firstOrNull { it.id == state.agentId }?.name ?: "OpenHarness"
     }
     val connection = state.data.connections.firstOrNull()
@@ -223,11 +226,14 @@ private fun Sidebar(state: io.openharness.mobile.ui.UiState, vm: AppViewModel, c
                 .background(tokens.surface2)
                 .padding(4.dp)
         ) {
-            ModeButton(vm.t("side.solo"), !state.teamMode, tokens, Modifier.weight(1f)) {
+            ModeButton(vm.t("side.solo"), state.screen == Screen.CHAT, tokens, Modifier.weight(1f)) {
                 vm.go(Screen.CHAT); close()
             }
-            ModeButton(vm.t("side.team"), state.teamMode, tokens, Modifier.weight(1f)) {
+            ModeButton(vm.t("side.team"), state.screen == Screen.TEAM, tokens, Modifier.weight(1f)) {
                 vm.go(Screen.TEAM); close()
+            }
+            ModeButton(vm.t("side.remote"), state.screen == Screen.REMOTE, tokens, Modifier.weight(1f)) {
+                vm.go(Screen.REMOTE); close()
             }
         }
 

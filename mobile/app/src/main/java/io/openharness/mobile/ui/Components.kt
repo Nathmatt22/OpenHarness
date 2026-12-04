@@ -22,6 +22,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -85,7 +86,13 @@ fun Eyebrow(text: String, tokens: Tokens, modifier: Modifier = Modifier) {
 
 @Composable
 fun PageTitle(text: String, tokens: Tokens, size: Int = 24) {
-    Text(text, color = tokens.text, fontSize = size.sp, fontWeight = FontWeight.SemiBold)
+    Text(
+        text,
+        color = tokens.text,
+        fontSize = size.sp,
+        fontWeight = FontWeight.SemiBold,
+        fontFamily = if (tokens.serifTitles) FontFamily.Serif else FontFamily.Default
+    )
 }
 
 @Composable

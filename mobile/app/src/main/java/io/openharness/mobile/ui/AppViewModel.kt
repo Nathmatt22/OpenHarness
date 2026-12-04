@@ -5,18 +5,30 @@ import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.openharness.mobile.data.AppData
+import io.openharness.mobile.data.Automation
 import io.openharness.mobile.data.FolderListing
 import io.openharness.mobile.data.HarnessDb
+import io.openharness.mobile.data.Integration
 import io.openharness.mobile.data.ProviderInput
 import io.openharness.mobile.data.SecretStore
 import io.openharness.mobile.data.Team
+import io.openharness.mobile.data.VeilleScheduler
+import io.openharness.mobile.net.IntegrationTarget
+import io.openharness.mobile.net.Integrations
 import io.openharness.mobile.net.ProviderError
 import io.openharness.mobile.net.Providers
+import io.openharness.mobile.net.ToolCall
+import io.openharness.mobile.net.RemoteConversation
+import io.openharness.mobile.net.RemoteMessage
+import io.openharness.mobile.net.RemoteServer
+import io.openharness.mobile.net.RemoteSnapshot
 import io.openharness.mobile.net.WireMessage
 import io.openharness.mobile.util.I18n
 import io.openharness.mobile.util.Lang
+import io.openharness.mobile.ui.theme.ThemeStyle
 import io.openharness.mobile.util.Workspace
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -25,8 +37,21 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.json.JSONArray
+import org.json.JSONObject
 
-enum class Screen { CHAT, TEAM, SETTINGS }
+enum class Screen { CHAT, TEAM, REMOTE, SETTINGS }
+
+/** State of the LAN remote-control server (another device drives the chat). */
+data class RemoteState(
+    val running: Boolean = false,
+    val port: Int = 8787,
+    val code: String = "",
+    val urls: List<String> = emptyList(),
+    val clients: Int = 0,
+    val turns: Int = 0,
+    val lastActivity: String = "",
+    val error: String = ""
+)
 
 data class UiState(
     val data: AppData = AppData(),
@@ -43,6 +68,13 @@ data class UiState(
     val light: Boolean = false,
     val lang: Lang = Lang.FR,
     val drawerOpen: Boolean = false,
+    val theme: ThemeStyle = ThemeStyle.HARNESS,
+    // automatic model mode: pick the strongest model the API serves
+    val autoModel: Boolean = false,
+    val autoPicked: String = "",
+    val lastModel: String = "",
+    // remote control from another device
+    val remote: RemoteState = RemoteState(),
     // team mission
     val selectedTeamId: String = "",
     val missionTask: String = "",
@@ -53,6 +85,7 @@ data class UiState(
     // settings form feedback
     val testingId: String = "",
     val testResults: Map<String, Boolean> = emptyMap(),
+    val integrationTesting: String = "",
     val ready: Boolean = false
 )
 
@@ -67,8 +100,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private var chatJob: Job? = null
     private var missionJob: Job? = null
+    private var remoteServer: RemoteServer? = null
+    private val autoCache = java.util.concurrent.ConcurrentHashMap<String, AutoPick>()
 
     private val langKey = "ui.language"
+    private val autoKey = "chat.auto"
+    private val themeKey = "ui.theme"
 
     init {
         viewModelScope.launch { load() }
@@ -83,15 +120,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             "fr" -> Lang.FR
             else -> if (java.util.Locale.getDefault().language == "fr") Lang.FR else Lang.EN
         }
+        val theme = when (data.settings[themeKey]) {
+            "claude" -> ThemeStyle.CLAUDE
+            "gpt" -> ThemeStyle.GPT
+            else -> ThemeStyle.HARNESS
+        }
         _state.update {
             it.copy(
                 data = data,
                 ready = true,
                 lang = lang,
+                theme = theme,
+                autoModel = data.settings[autoKey] == "1",
                 agentId = it.agentId.ifEmpty { data.agents.firstOrNull()?.id ?: "" },
                 selectedTeamId = it.selectedTeamId.ifEmpty { data.teams.firstOrNull()?.id ?: "" }
             )
         }
+        VeilleScheduler.sync(context, data.automations.any { it.enabled })
         refreshWorkspace()
     }
 
@@ -155,6 +200,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         db.setSetting(langKey, if (lang == Lang.FR) "fr" else "en")
     }
 
+    fun setTheme(style: ThemeStyle) = viewModelScope.launch {
+        _state.update { it.copy(theme = style) }
+        val stored = when (style) {
+            ThemeStyle.CLAUDE -> "claude"
+            ThemeStyle.GPT -> "gpt"
+            ThemeStyle.HARNESS -> "harness"
+        }
+        db.setSetting(themeKey, stored)
+    }
+
     // ── connections ─────────────────────────────────────────────────────────
     private fun providerFor(id: String?): ProviderInput {
         val row = id?.takeIf { it.isNotBlank() }?.let { db.connection(it) }
@@ -167,6 +222,49 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             ""
         }
         return ProviderInput(row.type, row.baseUrl, apiKey, row.model)
+    }
+
+    private data class AutoPick(val model: String, val at: Long)
+
+    /**
+     * “Automatic” mode: ask the configured API which models it serves, then
+     * pick the strongest general-purpose chat model (Providers.pickModel).
+     * Cached per connection for ten minutes; falls back to the configured
+     * Model ID whenever the listing is unavailable.
+     */
+    private suspend fun providerForTurn(connectionId: String?): ProviderInput {
+        val base = providerFor(connectionId)
+        if (!_state.value.autoModel) return base
+        val key = connectionId ?: db.firstConnectionId() ?: return base
+        val cached = autoCache[key]
+        val now = System.currentTimeMillis()
+        if (cached != null && now - cached.at < AUTO_MODEL_TTL_MS) return base.copy(model = cached.model)
+        val candidates = try {
+            Providers.listModels(base)
+        } catch (_: Throwable) {
+            emptyList()
+        }
+        val picked = Providers.pickModel(candidates, base.model) ?: return base
+        autoCache[key] = AutoPick(picked, now)
+        _state.update { it.copy(autoPicked = picked) }
+        return base.copy(model = picked)
+    }
+
+    fun toggleAutoModel() = viewModelScope.launch {
+        val enabled = !_state.value.autoModel
+        if (enabled && _state.value.data.connections.isEmpty()) {
+            _state.update { it.copy(error = t("chat.noConnectionBanner")) }
+            return@launch
+        }
+        _state.update { it.copy(autoModel = enabled, autoPicked = "", error = "") }
+        db.setSetting(autoKey, if (enabled) "1" else "0")
+        if (!enabled) return@launch
+        try {
+            val provider = providerForTurn(_state.value.data.connections.firstOrNull()?.id)
+            _state.update { it.copy(autoPicked = provider.model, lastModel = provider.model) }
+        } catch (e: Throwable) {
+            _state.update { it.copy(error = e.message ?: "Sélection automatique impossible.") }
+        }
     }
 
     fun saveConnection(name: String, type: String, baseUrl: String, model: String, apiKey: String, id: String? = null) =
@@ -195,6 +293,124 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun deleteConnection(id: String) = viewModelScope.launch {
         db.deleteConnection(id)
         load()
+    }
+
+    // ── integrations ────────────────────────────────────────────────────────
+    private fun targetOf(item: Integration): IntegrationTarget {
+        val stored = db.integrationSecret(item.id).orEmpty()
+        val secret = if (stored.isEmpty()) "" else runCatching { secrets.decrypt(stored) }.getOrDefault("")
+        return IntegrationTarget(item, secret)
+    }
+
+    private fun integrationTargets(): List<IntegrationTarget> =
+        _state.value.data.integrations.filter { it.enabled }.map(::targetOf)
+
+    fun saveIntegration(name: String, kind: String, primary: String, secret: String) =
+        viewModelScope.launch {
+            try {
+                require(name.isNotBlank()) { t("set.integrationNameRequired") }
+                require(kind in Integrations.kinds) { "Type d’intégration inconnu." }
+                if (kind == Integrations.GITHUB) require(primary.contains("/")) { t("set.githubRepoHint") }
+                if (kind == Integrations.GMAIL) require(primary.contains("@")) { t("set.gmailAddressHint") }
+                if (kind == Integrations.MCP) require(primary.startsWith("http")) { t("set.mcpUrlHint") }
+                val config = when (kind) {
+                    Integrations.GITHUB -> JSONObject().put("repo", primary.trim())
+                    Integrations.GMAIL -> JSONObject().put("email", primary.trim())
+                    Integrations.MCP -> JSONObject().put("url", primary.trim())
+                    else -> JSONObject()
+                }
+                val clean = if (kind == Integrations.GMAIL) secret.replace(" ", "") else secret.trim()
+                val sealed = if (clean.isBlank()) "" else {
+                    require(secrets.isAvailable()) { "Chiffrement keystore indisponible." }
+                    secrets.encrypt(clean)
+                }
+                db.saveIntegration(name.trim(), kind, config.toString(), sealed)
+                load()
+                setNotice(t("set.integrationSaved"))
+            } catch (e: Throwable) {
+                setNotice(e.message ?: "Erreur")
+            }
+        }
+
+    fun deleteIntegration(id: String) = viewModelScope.launch {
+        db.deleteIntegration(id)
+        load()
+    }
+
+    fun toggleIntegration(id: String, enabled: Boolean) = viewModelScope.launch {
+        db.setIntegrationEnabled(id, enabled)
+        load()
+    }
+
+    fun testIntegration(id: String) = viewModelScope.launch {
+        _state.update { it.copy(integrationTesting = id, notice = "") }
+        try {
+            val item = _state.value.data.integrations.firstOrNull { it.id == id }
+                ?: error("Intégration introuvable.")
+            val target = targetOf(item)
+            val ref = Integrations.slug(item.name)
+            val result = when (item.kind) {
+                Integrations.GITHUB -> Integrations.call(
+                    listOf(target), "$ref.notifications", JSONObject().put("all", false)
+                )
+                Integrations.STACK -> Integrations.call(
+                    listOf(target), "$ref.search", JSONObject().put("q", "kotlin").put("limit", 1)
+                )
+                Integrations.GMAIL -> Integrations.call(
+                    listOf(target), "$ref.inbox", JSONObject().put("count", 1)
+                )
+                Integrations.MCP -> Integrations.catalogue(listOf(target))
+                    .joinToString { it.name }
+                    .ifBlank { error("Aucun outil MCP exposé.") }
+                else -> error("Type d’intégration inconnu.")
+            }
+            if (result.startsWith("Échec") || result.startsWith("Erreur")) error(result)
+            setNotice("✓ " + t("set.integrationOk"))
+        } catch (e: Throwable) {
+            setNotice(e.message?.take(300) ?: "Échec")
+        } finally {
+            _state.update { it.copy(integrationTesting = "") }
+        }
+    }
+
+    // ── 24/7 automations ────────────────────────────────────────────────────
+    fun saveAutomation(name: String, agentId: String, prompt: String, minutes: Int) =
+        viewModelScope.launch {
+            try {
+                require(name.isNotBlank()) { t("set.automationNameRequired") }
+                require(prompt.isNotBlank()) { t("set.automationPromptRequired") }
+                val agent = agentId.ifEmpty { _state.value.data.agents.firstOrNull()?.id.orEmpty() }
+                require(agent.isNotEmpty()) { t("set.automationAgentRequired") }
+                db.saveAutomation(name.trim(), agent, prompt.trim(), minutes)
+                load()
+                scheduleVeille()
+                setNotice(t("set.automationSaved"))
+            } catch (e: Throwable) {
+                setNotice(e.message ?: "Erreur")
+            }
+        }
+
+    fun deleteAutomation(id: String) = viewModelScope.launch {
+        db.deleteAutomation(id)
+        load()
+        scheduleVeille()
+    }
+
+    fun toggleAutomation(id: String, enabled: Boolean) = viewModelScope.launch {
+        db.setAutomationEnabled(id, enabled)
+        load()
+        scheduleVeille()
+    }
+
+    fun runAutomationNow() = viewModelScope.launch {
+        VeilleScheduler.runNow(context)
+        setNotice(t("set.automationQueued"))
+    }
+
+    fun refreshAutomations() = viewModelScope.launch { load() }
+
+    private fun scheduleVeille() {
+        VeilleScheduler.sync(context, db.automations().any { it.enabled })
     }
 
     fun testConnection(payload: TestPayload) = viewModelScope.launch {
@@ -247,18 +463,29 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val content = s.input.trim()
         if (content.isEmpty() || s.busy) return
         val agentId = s.agentId.ifEmpty { s.data.agents.firstOrNull()?.id ?: return }
-        val agent = db.agent(agentId) ?: return
+        _state.update { it.copy(input = "", error = "") }
+        chatJob = viewModelScope.launch { runTurn(content, agentId) }
+    }
 
-        var convId = s.conversationId
-        if (convId.isEmpty()) {
+    /**
+     * One real chat turn, shared by the phone and the remote web client so both
+     * devices drive the very same conversation: the message is persisted, the
+     * answer streamed into the UI, and the conversation list refreshed.
+     */
+    private suspend fun runTurn(content: String, agentId: String): String {
+        val agent = db.agent(agentId) ?: return ""
+        val current = _state.value
+        var convId = current.conversationId
+        val created = convId.isEmpty()
+        if (created) {
             convId = db.createConversation(
                 agentId,
-                s.data.connections.firstOrNull()?.id,
+                current.data.connections.firstOrNull()?.id,
                 content.take(60)
             )
         }
         db.saveMessage(convId, "user", content)
-        val firstMessage = s.messages.isEmpty()
+        val firstMessage = created || current.messages.isEmpty()
         _state.update {
             it.copy(
                 conversationId = convId,
@@ -270,36 +497,182 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             )
         }
 
-        chatJob = viewModelScope.launch {
-            val streamed = StringBuilder()
-            try {
-                val conversation = s.data.conversations.firstOrNull { it.id == convId }
-                val chosen = conversation?.connectionId ?: s.data.connections.firstOrNull()?.id
-                val provider = providerFor(chosen)
-                val history = db.messages(convId).map { WireMessage(it.role, it.content) }
-                val prompt = listOf(WireMessage("system", agent.instructions)) + history
-                Providers.stream(provider, prompt).collect { delta ->
-                    streamed.append(delta)
-                    _state.update { it.copy(streaming = streamed.toString()) }
-                }
-                db.saveMessage(convId, "assistant", streamed.toString())
-                if (firstMessage) db.renameConversation(convId, content.take(60))
-            } catch (e: CancellationException) {
-                if (streamed.isNotEmpty()) db.saveMessage(convId, "assistant", streamed.toString())
-                throw e
-            } catch (e: Throwable) {
-                _state.update { it.copy(error = e.message ?: "Erreur inconnue") }
-            } finally {
-                val finished = db.messages(convId)
-                _state.update { it.copy(busy = false, streaming = "", messages = finished) }
-                load()
+        val streamed = StringBuilder()
+        try {
+            val conversation = _state.value.data.conversations.firstOrNull { it.id == convId }
+            val chosen = conversation?.connectionId ?: _state.value.data.connections.firstOrNull()?.id
+            val provider = providerForTurn(chosen)
+            _state.update { it.copy(lastModel = provider.model) }
+
+            // Enabled integrations (GitHub, Gmail, Stack Overflow, MCP) become
+            // MTOOL calls the agent can make, up to three rounds per message.
+            val targets = integrationTargets()
+            val tools = try {
+                Integrations.catalogue(targets)
+            } catch (_: Throwable) {
+                emptyList()
             }
+            val system = listOf(agent.instructions, Integrations.promptSection(tools))
+                .filter { it.isNotBlank() }
+                .joinToString("\n\n")
+            val history = db.messages(convId).map { WireMessage(it.role, it.content) }
+            val messages = mutableListOf(WireMessage("system", system))
+            messages += history
+
+            var lastReply = ""
+            var round = 0
+            while (true) {
+                val reply = StringBuilder()
+                Providers.stream(provider, messages).collect { delta ->
+                    reply.append(delta)
+                    streamed.append(delta)
+                    _state.update { it.copy(streaming = ToolCall.visible(streamed.toString())) }
+                }
+                lastReply = reply.toString()
+                val call = ToolCall.parse(lastReply)
+                if (call == null || round >= 2) break
+                round += 1
+                messages += WireMessage("assistant", lastReply)
+                messages += WireMessage(
+                    "user",
+                    "MTOOL_RESULT ${call.first} :\n" + Integrations.call(targets, call.first, call.second)
+                )
+            }
+            val answer = if (round > 0) ToolCall.strip(lastReply) else lastReply
+            db.saveMessage(convId, "assistant", answer)
+            if (firstMessage) db.renameConversation(convId, content.take(60))
+        } catch (e: CancellationException) {
+            if (streamed.isNotEmpty()) db.saveMessage(convId, "assistant", ToolCall.strip(streamed.toString()))
+            throw e
+        } catch (e: Throwable) {
+            _state.update { it.copy(error = e.message ?: "Erreur inconnue") }
+        } finally {
+            val finished = db.messages(convId)
+            _state.update { it.copy(busy = false, streaming = "", messages = finished) }
+            load()
         }
+        return streamed.toString()
     }
 
     fun stopChat() {
         chatJob?.cancel()
         _state.update { it.copy(busy = false, streaming = "") }
+    }
+
+    // ── remote control (another device drives this conversation) ────────────
+    fun startRemote() = viewModelScope.launch(Dispatchers.IO) {
+        if (remoteServer != null) return@launch
+        val code = (100_000..999_999).random().toString()
+        val server = RemoteServer(
+            port = RemoteServer.DEFAULT_PORT,
+            code = code,
+            lang = if (_state.value.lang == Lang.FR) "fr" else "en",
+            snapshot = ::remoteSnapshot,
+            onSend = ::sendFromRemote,
+            onStop = { stopChat() },
+            onNew = ::newChatFromRemote,
+            onOpen = ::openFromRemote,
+            onTouch = { clients, turns, activity ->
+                _state.update {
+                    it.copy(remote = it.remote.copy(clients = clients, turns = turns, lastActivity = activity))
+                }
+            }
+        )
+        val error = server.start(viewModelScope)
+        if (error != null) {
+            _state.update { it.copy(remote = it.remote.copy(running = false, error = error)) }
+            return@launch
+        }
+        remoteServer = server
+        _state.update {
+            it.copy(
+                remote = it.remote.copy(
+                    running = true,
+                    code = code,
+                    port = RemoteServer.DEFAULT_PORT,
+                    urls = RemoteServer.localUrls(RemoteServer.DEFAULT_PORT),
+                    clients = 0,
+                    turns = 0,
+                    lastActivity = "",
+                    error = ""
+                )
+            )
+        }
+    }
+
+    fun stopRemote() = viewModelScope.launch {
+        val server = remoteServer
+        remoteServer = null
+        server?.stop()
+        _state.update {
+            it.copy(
+                remote = it.remote.copy(
+                    running = false, code = "", urls = emptyList(), clients = 0, lastActivity = "", error = ""
+                )
+            )
+        }
+    }
+
+    /** New pairing code: the previous one stops working immediately. */
+    fun restartRemote() = viewModelScope.launch {
+        val server = remoteServer
+        remoteServer = null
+        server?.stop()
+        _state.update { it.copy(remote = it.remote.copy(running = false, code = "")) }
+        startRemote()
+    }
+
+    private fun sendFromRemote(message: String): String? {
+        val s = _state.value
+        if (s.busy) return t("remote.busy")
+        if (s.data.connections.isEmpty()) return t("remote.noConnection")
+        val agentId = s.agentId.ifEmpty { s.data.agents.firstOrNull()?.id ?: return t("remote.noAgent") }
+        val text = message.trim()
+        if (text.isEmpty()) return t("remote.emptyMessage")
+        chatJob = viewModelScope.launch { runTurn(text, agentId) }
+        return null
+    }
+
+    private fun newChatFromRemote(): String? {
+        if (_state.value.busy) return t("remote.busy")
+        newChat()
+        return null
+    }
+
+    private fun openFromRemote(id: String): String? {
+        if (_state.value.busy) return t("remote.busy")
+        if (_state.value.data.conversations.none { it.id == id }) return t("remote.notFound")
+        openConversation(id)
+        return null
+    }
+
+    private fun remoteSnapshot(): RemoteSnapshot {
+        val s = _state.value
+        val conv = s.data.conversations.firstOrNull { it.id == s.conversationId }
+        val connection = s.data.connections.firstOrNull {
+            it.id == (conv?.connectionId ?: s.data.connections.firstOrNull()?.id)
+        }
+        val model = when {
+            s.autoModel && s.autoPicked.isNotEmpty() -> s.autoPicked
+            s.lastModel.isNotEmpty() -> s.lastModel
+            else -> connection?.model ?: ""
+        }
+        return RemoteSnapshot(
+            agent = s.data.agents.firstOrNull { it.id == s.agentId }?.name ?: "OpenHarness",
+            connection = connection?.name ?: "",
+            model = model,
+            autoModel = s.autoModel,
+            busy = s.busy,
+            streaming = s.streaming,
+            conversationId = s.conversationId,
+            conversations = s.data.conversations.take(40).map {
+                RemoteConversation(it.id, it.title.ifEmpty { t("side.newChat") })
+            },
+            messages = s.messages.filter { it.content.isNotEmpty() }.takeLast(120).map {
+                RemoteMessage(it.role, it.content)
+            },
+            error = s.error
+        )
     }
 
     // ── teams ───────────────────────────────────────────────────────────────
@@ -504,4 +877,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun agentName(id: String): String =
         _state.value.data.agents.firstOrNull { it.id == id }?.name ?: t("team.orchestrator")
+
+    override fun onCleared() {
+        remoteServer?.stop()
+        remoteServer = null
+        super.onCleared()
+    }
+
+    private companion object {
+        const val AUTO_MODEL_TTL_MS = 10 * 60 * 1000L
+    }
 }

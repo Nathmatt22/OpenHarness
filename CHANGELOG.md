@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.7.0 - Thèmes Claude/GPT, intégrations (MCP) et agents 24/7 (Android)
+
+- **Thèmes** : trois identités d’interface, en sombre et en clair — OpenHarness (violet), **Claude** (charbon/avoine, accent terracotta, titres serif) et **GPT** (neutres de ChatGPT, accent vert). Sélecteur dans Paramètres → Thème de l’interface, mémorisé (`ui.theme`).
+- **Animations de réflexion** : points qui respirent en séquence avec statut tournant (« Réflexion… », « Analyse du contexte… », « Vérification des outils… », « Rédaction… ») pendant l’attente, pulsation discrète pendant le streaming, et indicateur animé dans les missions d’équipe.
+- **Intégrations** (Paramètres → Intégrations) : GitHub (jeton PAT : notifications, issues, création d’issue, recherche), Stack Overflow (recherche publique), **Gmail** (IMAP/SMTP avec mot de passe d’application : boîte de réception, recherche, envoi sous confirmation explicite) et **serveurs MCP** en HTTP (JSON-RPC `initialize` / `tools/list` / `tools/call`, réponses JSON ou SSE).
+  - Les outils activés sont annoncés à l’agent dans son prompt ; il les appelle par une ligne `MTOOL: <intégration>.<outil> | {arguments JSON}`. Résultats renvoyés en `MTOOL_RESULT`, jusqu’à trois allers-retours par message, dans le chat comme dans les agents 24/7. Aucun appel n’est simulé : un refus ou une panne revient à l’agent sous forme de texte.
+  - Jetons et mots de passe chiffrés par Android Keystore ; Gmail exige en plus `confirm: true`, donc l’accord de l’utilisateur, avant tout envoi.
+- **Agents 24/7** : tâches récurrentes (15/30/60/240 min) confiées à WorkManager — elles s’exécutent même application fermée, écrivent leur dernier résultat dans l’application et notifient quand les notifications sont autorisées. Android n’autorise pas un processus permanent : le rythme est au mieux de 15 minutes et Doze peut l’espacer ; c’est indiqué dans l’écran Paramètres.
+
+- **Mode distant** : l’édition Android embarque un petit serveur HTTP local (`net/RemoteServer.kt`, port 8787, aucune dépendance ajoutée). Depuis un ordinateur, une tablette ou un second téléphone sur le même Wi‑Fi, on ouvre l’adresse affichée puis on saisit le code d’appairage à 6 chiffres pour piloter la conversation : envoyer un message, arrêter la génération, créer ou ouvrir une conversation. Téléphone et navigateur voient les mêmes messages en temps réel (texte diffusé compris).
+  - Sécurité : chaque appel `/api/*` exige le code (401 sinon, réponse retardée de 250 ms), la page d’appairage ne contient jamais le code, les clés API restent chiffrées sur le téléphone et ne partent jamais vers le navigateur ; le serveur écoute uniquement les adresses locales et s’arrête avec l’application.
+  - Codes et adresses se renouvellent depuis l’écran « Mode distant » (bouton « Nouveau code ») ; les clients inactifs sont oubliés au bout de 2 minutes.
+- **Mode automatique** : une bascule « Auto » dans le tchat (et dans Paramètres → Mode automatique) interroge l’API de la connexion active (`GET /models`, formats Claude et OpenAI) puis retient le modèle le plus capable au lieu du Model ID figé. Classement déterministe (Opus > Sonnet > GPT‑5 / o3 / GPT‑4.1 / GPT‑4o > …), variantes mini, nano, embedding, audio et modération écartées, cache de 10 minutes par connexion, repli silencieux sur le Model ID configuré si la liste est indisponible.
+- Vérifié : `assembleDebug` + `lintDebug` (SDK 34, JDK 17), 24 contrôles JVM des intégrations contre un serveur mock (GitHub REST, Stack Exchange, MCP JSON-RPC, en-têtes Bearer, erreurs remontées en texte, parsing `MTOOL`) et 41 contrôles du serveur distant (page servie, code jamais divulgué, 401, envoi, UTF‑8, arrêt, classement `/models`).
+
 ## 0.6.1 - Édition Android compatible Android 7 (Nougat)
 
 - **Android 7.0 et 7.1** : `minSdk` de l'application mobile abaissé de 26 (Android 8) à **24** — Android 7.1 (API 25) est couvert par la même borne. Les appareils récents ne changent pas (`targetSdk` reste 34).

@@ -58,12 +58,36 @@ data class FolderListing(
     val entries: List<WorkspaceEntry>
 )
 
+/** A connected service the agents can call (GitHub, Gmail, Stack Overflow, MCP). */
+data class Integration(
+    val id: String,
+    val name: String,
+    val kind: String,
+    val config: String,
+    val enabled: Boolean,
+    val createdAt: String
+)
+
+/** A recurring background task, executed by the 24/7 watch worker. */
+data class Automation(
+    val id: String,
+    val name: String,
+    val agentId: String,
+    val prompt: String,
+    val intervalMinutes: Int,
+    val enabled: Boolean,
+    val lastRun: String,
+    val lastResult: String
+)
+
 data class AppData(
     val agents: List<Agent> = emptyList(),
     val connections: List<Connection> = emptyList(),
     val conversations: List<Conversation> = emptyList(),
     val teams: List<Team> = emptyList(),
     val settings: Map<String, String> = emptyMap(),
+    val integrations: List<Integration> = emptyList(),
+    val automations: List<Automation> = emptyList(),
     val encryptionAvailable: Boolean = true
 )
 

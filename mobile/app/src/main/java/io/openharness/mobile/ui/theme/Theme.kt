@@ -9,6 +9,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 
+/** Interface identities, each with a dark and a light palette. */
+enum class ThemeStyle { HARNESS, CLAUDE, GPT }
+
 /** Same token system as the desktop CSS. */
 data class Tokens(
     val bg: Color,
@@ -23,7 +26,8 @@ data class Tokens(
     val accent: Color,
     val accentSoft: Color,
     val danger: Color,
-    val ok: Color
+    val ok: Color,
+    val serifTitles: Boolean = false
 )
 
 val DarkTokens = Tokens(
@@ -58,11 +62,89 @@ val LightTokens = Tokens(
     ok = Color(0xFF1F9D6B)
 )
 
+/** claude.ai: charcoal and oat, terracotta accent, serif display titles. */
+val ClaudeDarkTokens = Tokens(
+    bg = Color(0xFF262624),
+    surface = Color(0xFF30302E),
+    surface2 = Color(0xFF3A3A36),
+    surface3 = Color(0xFF45453F),
+    line = Color(0xFF3E3E3A),
+    lineStrong = Color(0xFF57574F),
+    text = Color(0xFFF0EEE6),
+    text2 = Color(0xFFB9B5AB),
+    text3 = Color(0xFF8C887E),
+    accent = Color(0xFFD97757),
+    accentSoft = Color(0x26D97757),
+    danger = Color(0xFFE57366),
+    ok = Color(0xFF7FB069),
+    serifTitles = true
+)
+
+val ClaudeLightTokens = Tokens(
+    bg = Color(0xFFFAF9F5),
+    surface = Color(0xFFFFFFFF),
+    surface2 = Color(0xFFF0EEE6),
+    surface3 = Color(0xFFE9E5DA),
+    line = Color(0xFFE4E0D4),
+    lineStrong = Color(0xFFCFCABA),
+    text = Color(0xFF1F1E1D),
+    text2 = Color(0xFF5C5A55),
+    text3 = Color(0xFF8F8B82),
+    accent = Color(0xFFC96442),
+    accentSoft = Color(0x1FC96442),
+    danger = Color(0xFFBF4B43),
+    ok = Color(0xFF3F7D4E),
+    serifTitles = true
+)
+
+/** ChatGPT: near-black neutrals and the signature green. */
+val GptDarkTokens = Tokens(
+    bg = Color(0xFF212121),
+    surface = Color(0xFF171717),
+    surface2 = Color(0xFF2F2F2F),
+    surface3 = Color(0xFF3A3A3A),
+    line = Color(0xFF333333),
+    lineStrong = Color(0xFF4A4A4A),
+    text = Color(0xFFECECEC),
+    text2 = Color(0xFFB4B4B4),
+    text3 = Color(0xFF8E8E8E),
+    accent = Color(0xFF10A37F),
+    accentSoft = Color(0x2610A37F),
+    danger = Color(0xFFEF4146),
+    ok = Color(0xFF19C37D)
+)
+
+val GptLightTokens = Tokens(
+    bg = Color(0xFFFFFFFF),
+    surface = Color(0xFFF9F9F9),
+    surface2 = Color(0xFFF4F4F4),
+    surface3 = Color(0xFFECECEC),
+    line = Color(0xFFE5E5E5),
+    lineStrong = Color(0xFFD4D4D4),
+    text = Color(0xFF0D0D0D),
+    text2 = Color(0xFF5D5D5D),
+    text3 = Color(0xFF8F8F8F),
+    accent = Color(0xFF0E8A6C),
+    accentSoft = Color(0x1F0E8A6C),
+    danger = Color(0xFFD93A3F),
+    ok = Color(0xFF0F8A5F)
+)
+
+fun tokensFor(style: ThemeStyle, light: Boolean): Tokens = when (style) {
+    ThemeStyle.HARNESS -> if (light) LightTokens else DarkTokens
+    ThemeStyle.CLAUDE -> if (light) ClaudeLightTokens else ClaudeDarkTokens
+    ThemeStyle.GPT -> if (light) GptLightTokens else GptDarkTokens
+}
+
 val LocalTokens = androidx.compose.runtime.staticCompositionLocalOf { DarkTokens }
 
 @Composable
-fun HarnessTheme(light: Boolean = isSystemInDarkTheme().not(), content: @Composable () -> Unit) {
-    val tokens = if (light) LightTokens else DarkTokens
+fun HarnessTheme(
+    light: Boolean = isSystemInDarkTheme().not(),
+    style: ThemeStyle = ThemeStyle.HARNESS,
+    content: @Composable () -> Unit
+) {
+    val tokens = tokensFor(style, light)
     val scheme = if (light) {
         lightColorScheme(
             primary = tokens.accent, background = tokens.bg, surface = tokens.surface,
