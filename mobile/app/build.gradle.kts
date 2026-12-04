@@ -10,7 +10,7 @@ android {
 
     defaultConfig {
         applicationId = "io.openharness.mobile"
-        minSdk = 26
+        minSdk = 24 // Android 7.0 (Nougat); 7.1 is API 25 and is covered too.
         targetSdk = 34
         versionCode = 1
         versionName = "0.1.0"
@@ -28,6 +28,9 @@ android {
     }
 
     compileOptions {
+        // java.time and other JDK 8+ APIs are missing before API 26, so the
+        // desugared backport is bundled into the APK.
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
@@ -46,6 +49,8 @@ android {
 }
 
 dependencies {
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.2")
+
     val composeBom = platform("androidx.compose:compose-bom:2024.09.03")
     implementation(composeBom)
 

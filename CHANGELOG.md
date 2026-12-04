@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.1 - Édition Android compatible Android 7 (Nougat)
+
+- **Android 7.0 et 7.1** : `minSdk` de l'application mobile abaissé de 26 (Android 8) à **24** — Android 7.1 (API 25) est couvert par la même borne. Les appareils récents ne changent pas (`targetSdk` reste 34).
+  - `java.time`, utilisé par les horodatages SQLite (`HarnessDb`), n'existe sur Android qu'à partir de l'API 26 : le **désucrage des bibliothèques Java** (`isCoreLibraryDesugaringEnabled` + `desugar_jdk_libs 2.1.2`) fournit le backport dans l'APK.
+- **Icône de lancement sur Android 7** : jusque-là seule une icône adaptative `mipmap-anydpi-v26` existait, ressource absente avant Android 8 (aucune icône au lanceur). Ajout de `mipmap-anydpi/ic_launcher.xml` et `ic_launcher_round.xml` pointant vers `drawable/ic_launcher_legacy.xml` ; l'icône adaptative reste prioritaire à partir d'Android 8.
+- Vérifié avec JDK 17 / SDK 34 : `assembleDebug`, `assembleRelease` et `lintDebug` (0 erreur, aucune alerte `NewApi`). L'APK release annonce `sdkVersion 24`, `targetSdkVersion 34`.
+
 ## 0.6.0 - Accès web contraint et rendu markdown
 
 - **Accès web pour tous les agents** : nouveau marqueur `WEB_READ: <url>` (tchat individuel, tchat d'équipe, missions). La page est récupérée par le processus principal, convertie en texte markdown (titres, liens, listes) et injectée sous forme de message `WEB_CONTENT`.
