@@ -1,0 +1,88 @@
+name: Android release
+
+# Publishes a GitHub release carrying the Android APKs whenever package.json's
+# version has no matching tag yet. Tag-driven releases stay handled by
+# build.yml; this job only fills the gap when a version is bumped on main
+# without a tag, so the installable APK is always downloadable from Releases.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'package.json'
+      - 'mobile/**'
+      - '.github/workflows/release.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish APK release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve version, skip when the tag already exists
+        id: version
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./package.json').version")"
+          tag="v$version"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          git fetch --tags --force --quiet
+          if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+            echo "released=true" >> "$GITHUB_OUTPUT"
+            echo "$tag already exists: nothing to publish."
+          else
+            echo "released=false" >> "$GITHUB_OUTPUT"
+            echo "$tag is new: building the APKs."
+          fi
+
+      - name: Set up JDK 17
+        if: steps.version.outputs.released == 'false'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        if: steps.version.outputs.released == 'false'
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-34 build-tools;34.0.0'
+
+      - name: Set up Gradle
+        if: steps.version.outputs.released == 'false'
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build debug and release APKs
+        if: steps.version.outputs.released == 'false'
+        working-directory: mobile
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon --stacktrace assembleDebug assembleRelease
+
+      - name: Publish GitHub release with the APKs
+        if: steps.version.outputs.released == 'false'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          cp mobile/app/build/outputs/apk/debug/*.apk out/OpenHarness-debug.apk
+          cp mobile/app/build/outputs/apk/release/*.apk out/OpenHarness-release.apk
+          ls -lh out
+          gh release create "${{ steps.version.outputs.tag }}" \
+            out/OpenHarness-debug.apk \
+            out/OpenHarness-release.apk \
+            --title "OpenHarness ${{ steps.version.outputs.tag }}" \
+            --generate-notes \
+            --target "$GITHUB_SHA"
