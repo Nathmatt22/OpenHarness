@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.2 - Sélecteur de modèle dans le chat (Android)
+
+- Le modèle affiché dans l'en-tête ChatGPT et sous le composeur Claude est désormais un vrai sélecteur : il ouvre la liste des identifiants que l'API de la connexion active expose (`GET /models`, formats OpenAI et Anthropic), avec « Automatique » en tête et une entrée pour relancer la liste quand elle est indisponible.
+- Le choix est mémorisé (`chat.model`), quitte le mode automatique, s'affiche dans l'en-tête et sous le composeur, et devient le modèle envoyé aux tours suivants.
+- Vérifié sur émulateur avec une API locale : liste affichée, sélection, redémarrage de l'application, puis requête observée côté serveur avec `model = gpt-4o-mini` dans ChatGPT et `claude-sonnet-4` dans Claude.
+
 ## 0.7.1 - Les thèmes reprennent vraiment l’interface (Android)
 
 - **Claude** n’est plus une palette mais une mise en page : en-tête avec le mot-symbole serif « Claude » centré et bouton de nouvelle conversation, tiroir latéral (Nouvelle conversation, Discussions, Agents, Paramètres), accueil serif avec trois suggestions cliquables, messages de l’utilisateur en bulle arrondie à droite, réponses sans bulle précédées d’un petit repère, composeur en cadre arrondi avec bouton d’envoi carré, modèle affiché sous le champ et mention « Claude peut faire des erreurs ».

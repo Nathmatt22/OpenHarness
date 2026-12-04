@@ -73,6 +73,10 @@ data class UiState(
     val autoModel: Boolean = false,
     val autoPicked: String = "",
     val lastModel: String = "",
+    // a model picked by hand in the chat header or under the composer
+    val manualModel: String = "",
+    val models: List<String> = emptyList(),
+    val modelsLoading: Boolean = false,
     // remote control from another device
     val remote: RemoteState = RemoteState(),
     // team mission
@@ -105,6 +109,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private val langKey = "ui.language"
     private val autoKey = "chat.auto"
+    private val modelKey = "chat.model"
     private val themeKey = "ui.theme"
 
     init {
@@ -132,6 +137,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 lang = lang,
                 theme = theme,
                 autoModel = data.settings[autoKey] == "1",
+                manualModel = data.settings[modelKey].orEmpty(),
                 agentId = it.agentId.ifEmpty { data.agents.firstOrNull()?.id ?: "" },
                 selectedTeamId = it.selectedTeamId.ifEmpty { data.teams.firstOrNull()?.id ?: "" }
             )
@@ -234,7 +240,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      */
     private suspend fun providerForTurn(connectionId: String?): ProviderInput {
         val base = providerFor(connectionId)
-        if (!_state.value.autoModel) return base
+        if (!_state.value.autoModel) {
+            // A model chosen by hand wins over the configured Model ID.
+            val manual = _state.value.manualModel
+            return if (manual.isNotEmpty()) base.copy(model = manual) else base
+        }
         val key = connectionId ?: db.firstConnectionId() ?: return base
         val cached = autoCache[key]
         val now = System.currentTimeMillis()
@@ -258,6 +268,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         _state.update { it.copy(autoModel = enabled, autoPicked = "", error = "") }
         db.setSetting(autoKey, if (enabled) "1" else "0")
+        if (!enabled && _state.value.manualModel.isNotEmpty()) {
+            _state.update { it.copy(lastModel = it.manualModel) }
+        }
         if (!enabled) return@launch
         try {
             val provider = providerForTurn(_state.value.data.connections.firstOrNull()?.id)
@@ -265,6 +278,34 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         } catch (e: Throwable) {
             _state.update { it.copy(error = e.message ?: "Sélection automatique impossible.") }
         }
+    }
+
+    /** Model ids the active connection serves, for the chat model menus. */
+    fun loadModels() = viewModelScope.launch {
+        val connection = _state.value.data.connections.firstOrNull()
+        if (connection == null) {
+            _state.update { it.copy(error = t("chat.noConnectionBanner")) }
+            return@launch
+        }
+        _state.update { it.copy(modelsLoading = true) }
+        try {
+            val list = Providers.listModels(providerFor(connection.id))
+            _state.update { it.copy(models = list.distinct().sorted(), modelsLoading = false) }
+        } catch (e: Throwable) {
+            _state.update { it.copy(modelsLoading = false, models = emptyList(), error = e.message ?: "" ) }
+        }
+    }
+
+    /** Pick a model by hand (ChatGPT header, Claude composer); leaves Auto mode. */
+    fun selectModel(model: String) = viewModelScope.launch {
+        val id = model.trim()
+        if (id.isEmpty()) return@launch
+        _state.update {
+            it.copy(manualModel = id, autoModel = false, autoPicked = "", lastModel = id, error = "")
+        }
+        db.setSetting(modelKey, id)
+        db.setSetting(autoKey, "0")
+        setNotice(t("chat.modelSelected", mapOf("model" to id)))
     }
 
     fun saveConnection(name: String, type: String, baseUrl: String, model: String, apiKey: String, id: String? = null) =

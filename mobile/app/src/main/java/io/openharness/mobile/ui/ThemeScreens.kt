@@ -23,10 +23,16 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,6 +41,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -212,13 +219,11 @@ private fun ClaudeComposer(state: UiState, vm: AppViewModel) {
                 }
                 Spacer(Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        model,
-                        color = tokens.text3,
-                        fontSize = 10.5.sp,
-                        maxLines = 1,
-                        modifier = Modifier.weight(1f)
-                    )
+                    if (state.data.connections.isEmpty()) {
+                        Text(model, color = tokens.text3, fontSize = 10.5.sp, maxLines = 1, modifier = Modifier.weight(1f))
+                    } else {
+                        ModelButton(state, vm, tokens, fontSize = 10, emphasized = false, modifier = Modifier.weight(1f))
+                    }
                     if (state.data.connections.isNotEmpty()) {
                         AutoChipSmall(state, vm)
                     }
@@ -464,6 +469,101 @@ private fun AutoChipSmall(state: UiState, vm: AppViewModel) {
     }
 }
 
+/**
+ * The model label both themes show (ChatGPT header, under the Claude composer).
+ * Tapping it lists the ids the active API really serves, plus “Automatique”.
+ */
+@Composable
+private fun ModelButton(
+    state: UiState,
+    vm: AppViewModel,
+    tokens: Tokens,
+    fontSize: Int,
+    emphasized: Boolean,
+    modifier: Modifier = Modifier
+) {
+    var open by remember { mutableStateOf(false) }
+    val connection = state.data.connections.firstOrNull()
+    val label = when {
+        state.autoModel -> if (state.autoPicked.isEmpty()) "Auto" else "Auto · ${state.autoPicked}"
+        state.manualModel.isNotEmpty() -> state.manualModel
+        state.lastModel.isNotEmpty() -> state.lastModel
+        else -> connection?.model?.takeIf { it.isNotEmpty() } ?: vm.t("chat.modelNone")
+    }
+    Box(modifier) {
+        Row(
+            Modifier
+                .clip(RoundedCornerShape(9.dp))
+                .clickable {
+                    if (!open) vm.loadModels()
+                    open = true
+                }
+                .padding(horizontal = 6.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                label,
+                color = if (emphasized) tokens.text else tokens.text3,
+                fontSize = fontSize.sp,
+                fontWeight = if (emphasized) FontWeight.SemiBold else FontWeight.Normal,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
+            )
+            Spacer(Modifier.width(3.dp))
+            Icon(
+                HarnessIcons.of("chevron"),
+                contentDescription = null,
+                tint = tokens.text3,
+                modifier = Modifier.size(15.dp)
+            )
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(
+                text = {
+                    Text(
+                        vm.t("chat.autoMode"),
+                        color = if (state.autoModel) tokens.accent else tokens.text,
+                        fontSize = 14.sp
+                    )
+                },
+                onClick = {
+                    open = false
+                    if (!state.autoModel) vm.toggleAutoModel()
+                }
+            )
+            when {
+                state.modelsLoading -> DropdownMenuItem(
+                    text = { Text(vm.t("chat.modelsLoading"), color = tokens.text3, fontSize = 14.sp) },
+                    onClick = {}
+                )
+                state.models.isEmpty() -> DropdownMenuItem(
+                    text = { Text(vm.t("chat.modelsNone"), color = tokens.text3, fontSize = 13.sp) },
+                    onClick = { vm.loadModels() }
+                )
+                else -> state.models.forEach { id ->
+                    DropdownMenuItem(
+                        text = {
+                            val current = if (state.autoModel) "" else state.manualModel.ifEmpty { state.lastModel }
+                            Text(
+                                id,
+                                color = if (id == current) tokens.accent else tokens.text,
+                                fontSize = 13.5.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        onClick = {
+                            open = false
+                            vm.selectModel(id)
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
 // ── top bars ──────────────────────────────────────────────────────────────
 @Composable
 fun ClaudeTopbar(state: UiState, vm: AppViewModel, onMenu: () -> Unit, onNewChat: () -> Unit) {
@@ -499,18 +599,18 @@ fun GptTopbar(state: UiState, vm: AppViewModel, onMenu: () -> Unit, onNewChat: (
         ) {
             TopbarIcon("layers", tokens.text, vm.t("side.menu"), onMenu)
             Spacer(Modifier.width(4.dp))
-            Text(
-                if (state.screen == Screen.CHAT) {
-                    connection?.model?.takeIf { it.isNotEmpty() } ?: "ChatGPT"
-                } else {
-                    screenTitle(state, vm)
-                },
-                color = tokens.text,
-                fontSize = 15.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                modifier = Modifier.weight(1f)
-            )
+            if (state.screen == Screen.CHAT && connection != null) {
+                ModelButton(state, vm, tokens, fontSize = 15, emphasized = true, modifier = Modifier.weight(1f))
+            } else {
+                Text(
+                    if (state.screen == Screen.CHAT) "ChatGPT" else screenTitle(state, vm),
+                    color = tokens.text,
+                    fontSize = 15.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f)
+                )
+            }
             TopbarIcon("edit", tokens.text, vm.t("side.newChat"), onNewChat)
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(tokens.line))

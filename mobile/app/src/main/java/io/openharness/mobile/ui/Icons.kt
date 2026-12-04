@@ -9,6 +9,7 @@ import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Public
@@ -37,6 +38,7 @@ object HarnessIcons {
         "users" -> Icons.Filled.Person
         "chat" -> Icons.Outlined.ChatBubbleOutline
         "stop" -> Icons.Filled.Stop
+        "chevron" -> Icons.Filled.KeyboardArrowDown
         else -> Icons.Filled.AutoAwesome
     }
 
