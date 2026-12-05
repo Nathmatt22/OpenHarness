@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -24,6 +26,10 @@ import io.openharness.mobile.ui.theme.LocalTokens
 
 @Composable
 fun RemoteScreen(state: UiState, vm: AppViewModel) {
+    if (state.peer.connected) {
+        PeerClient(state, vm)
+        return
+    }
     val tokens = LocalTokens.current
     val scroll = rememberScrollState()
     val remote = state.remote
@@ -75,6 +81,8 @@ fun RemoteScreen(state: UiState, vm: AppViewModel) {
                 )
             }
         }
+
+        JoinCard(state, vm, tokens)
 
         if (remote.running) {
             HarnessCard(tokens) {
@@ -162,6 +170,83 @@ fun RemoteScreen(state: UiState, vm: AppViewModel) {
 
         Spacer(Modifier.height(24.dp))
     }
+}
+
+@Composable
+private fun JoinCard(state: UiState, vm: AppViewModel, tokens: io.openharness.mobile.ui.theme.Tokens) {
+    val peer = state.peer
+    HarnessCard(tokens) {
+        SectionHeader(vm.t("remote.peerTitle"), tokens)
+        Spacer(Modifier.height(3.dp))
+        Caption(vm.t("remote.peerSub"), tokens)
+        Spacer(Modifier.height(12.dp))
+        PeerField(
+            value = peer.address,
+            placeholder = vm.t("remote.peerAddress"),
+            tokens = tokens,
+            onValueChange = vm::setPeerAddress
+        )
+        Spacer(Modifier.height(8.dp))
+        PeerField(
+            value = peer.code,
+            placeholder = vm.t("remote.peerCode"),
+            tokens = tokens,
+            numeric = true,
+            onValueChange = vm::setPeerCode
+        )
+        Spacer(Modifier.height(12.dp))
+        HarnessButton(
+            if (peer.connecting) vm.t("remote.peerConnecting") else vm.t("remote.peerConnect"),
+            tokens,
+            primary = true,
+            enabled = !peer.connecting,
+            icon = HarnessIcons.of("globe"),
+            onClick = { vm.connectPeer() }
+        )
+        if (peer.error.isNotEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            Boxed(tokens.danger, peer.error, tokens)
+        }
+    }
+}
+
+@Composable
+private fun PeerField(
+    value: String,
+    placeholder: String,
+    tokens: io.openharness.mobile.ui.theme.Tokens,
+    numeric: Boolean = false,
+    onValueChange: (String) -> Unit
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        singleLine = true,
+        textStyle = androidx.compose.ui.text.TextStyle(
+            color = tokens.text,
+            fontSize = 13.5.sp,
+            letterSpacing = if (numeric) 3.sp else 0.sp
+        ),
+        placeholder = { Text(placeholder, color = tokens.text3, fontSize = 13.sp) },
+        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+            keyboardType = if (numeric) {
+                androidx.compose.ui.text.input.KeyboardType.NumberPassword
+            } else {
+                androidx.compose.ui.text.input.KeyboardType.Uri
+            }
+        ),
+        shape = RoundedCornerShape(10.dp),
+        modifier = Modifier.fillMaxWidth(),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedContainerColor = tokens.surface2,
+            unfocusedContainerColor = tokens.surface2,
+            focusedBorderColor = tokens.accent,
+            unfocusedBorderColor = tokens.line,
+            focusedTextColor = tokens.text,
+            unfocusedTextColor = tokens.text,
+            cursorColor = tokens.accent
+        )
+    )
 }
 
 @Composable

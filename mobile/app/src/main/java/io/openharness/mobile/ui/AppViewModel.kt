@@ -18,6 +18,8 @@ import io.openharness.mobile.net.Integrations
 import io.openharness.mobile.net.ProviderError
 import io.openharness.mobile.net.Providers
 import io.openharness.mobile.net.ToolCall
+import io.openharness.mobile.net.PeerSnapshot
+import io.openharness.mobile.net.RemoteClient
 import io.openharness.mobile.net.RemoteConversation
 import io.openharness.mobile.net.RemoteMessage
 import io.openharness.mobile.net.RemoteServer
@@ -30,6 +32,8 @@ import io.openharness.mobile.util.Workspace
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -52,6 +56,36 @@ data class RemoteState(
     val lastActivity: String = "",
     val error: String = ""
 )
+
+/** State of the in-app client: this device drives another phone's chat. */
+data class PeerState(
+    val address: String = "",
+    val code: String = "",
+    val connected: Boolean = false,
+    val connecting: Boolean = false,
+    val error: String = "",
+    val agent: String = "",
+    val connection: String = "",
+    val model: String = "",
+    val busy: Boolean = false,
+    val streaming: String = "",
+    val conversationId: String = "",
+    val conversations: List<RemoteConversation> = emptyList(),
+    val messages: List<RemoteMessage> = emptyList(),
+    val input: String = ""
+) {
+    fun apply(snapshot: PeerSnapshot): PeerState = copy(
+        agent = snapshot.agent,
+        connection = snapshot.connection,
+        model = snapshot.model,
+        busy = snapshot.busy,
+        streaming = snapshot.streaming,
+        conversationId = snapshot.conversationId,
+        conversations = snapshot.conversations,
+        messages = snapshot.messages,
+        error = snapshot.error
+    )
+}
 
 data class UiState(
     val data: AppData = AppData(),
@@ -79,6 +113,8 @@ data class UiState(
     val modelsLoading: Boolean = false,
     // remote control from another device
     val remote: RemoteState = RemoteState(),
+    // this device driving another one, from inside the app
+    val peer: PeerState = PeerState(),
     // team mission
     val selectedTeamId: String = "",
     val missionTask: String = "",
@@ -105,12 +141,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var chatJob: Job? = null
     private var missionJob: Job? = null
     private var remoteServer: RemoteServer? = null
+    private var peerClient: RemoteClient? = null
+    private var peerJob: Job? = null
     private val autoCache = java.util.concurrent.ConcurrentHashMap<String, AutoPick>()
 
     private val langKey = "ui.language"
     private val autoKey = "chat.auto"
     private val modelKey = "chat.model"
     private val themeKey = "ui.theme"
+    private val peerKey = "remote.address"
 
     init {
         viewModelScope.launch { load() }
@@ -138,6 +177,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 theme = theme,
                 autoModel = data.settings[autoKey] == "1",
                 manualModel = data.settings[modelKey].orEmpty(),
+                peer = it.peer.copy(address = data.settings[peerKey].orEmpty()),
                 agentId = it.agentId.ifEmpty { data.agents.firstOrNull()?.id ?: "" },
                 selectedTeamId = it.selectedTeamId.ifEmpty { data.teams.firstOrNull()?.id ?: "" }
             )
@@ -716,6 +756,141 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         )
     }
 
+    // ── in-app remote client: this device drives another one ────────────────
+    fun setPeerAddress(value: String) = _state.update {
+        it.copy(peer = it.peer.copy(address = value, error = ""))
+    }
+
+    fun setPeerCode(value: String) = _state.update {
+        it.copy(peer = it.peer.copy(code = value.filter { char -> char.isDigit() }.take(6), error = ""))
+    }
+
+    fun setPeerInput(value: String) = _state.update { it.copy(peer = it.peer.copy(input = value)) }
+
+    /** Pairs with the phone showing the same 6-digit code; no browser involved. */
+    fun connectPeer() = viewModelScope.launch(Dispatchers.IO) {
+        val s = _state.value
+        if (s.peer.connecting || s.peer.connected) return@launch
+        val target = RemoteClient.parseTarget(s.peer.address)
+        if (target == null) {
+            _state.update { it.copy(peer = it.peer.copy(error = t("remote.peerBadAddress"))) }
+            return@launch
+        }
+        if (s.peer.code.length != 6) {
+            _state.update { it.copy(peer = it.peer.copy(error = t("remote.peerBadCode"))) }
+            return@launch
+        }
+        _state.update { it.copy(peer = it.peer.copy(connecting = true, error = "")) }
+        val client = RemoteClient(target.first, target.second, s.peer.code)
+        val opened = runCatching { client.state() }
+        val snapshot = opened.getOrNull()
+        if (snapshot == null) {
+            _state.update {
+                it.copy(
+                    peer = it.peer.copy(
+                        connecting = false,
+                        connected = false,
+                        error = messageOf(opened.exceptionOrNull()).ifEmpty { t("remote.peerOffline") }
+                    )
+                )
+            }
+            return@launch
+        }
+        peerClient = client
+        db.setSetting(peerKey, s.peer.address.trim())
+        // The code stays inside the client only: it is never kept in the form.
+        _state.update {
+            it.copy(
+                peer = it.peer.apply(snapshot).copy(connecting = false, connected = true, code = "", error = "")
+            )
+        }
+        startPeerPolling(client)
+    }
+
+    private fun startPeerPolling(client: RemoteClient) {
+        peerJob?.cancel()
+        peerJob = viewModelScope.launch(Dispatchers.IO) {
+            while (isActive && peerClient === client) {
+                delay(PEER_POLL_MS)
+                val result = runCatching { client.state() }
+                val snapshot = result.getOrNull()
+                if (snapshot == null) {
+                    peerClient = null
+                    peerJob = null
+                    _state.update {
+                        it.copy(
+                            peer = it.peer.copy(
+                                connected = false,
+                                connecting = false,
+                                busy = false,
+                                error = messageOf(result.exceptionOrNull()).ifEmpty { t("remote.peerOffline") }
+                            )
+                        )
+                    }
+                    return@launch
+                }
+                _state.update { it.copy(peer = it.peer.apply(snapshot)) }
+            }
+        }
+    }
+
+    fun peerSend() {
+        val text = _state.value.peer.input.trim()
+        if (text.isEmpty()) return
+        _state.update { it.copy(peer = it.peer.copy(input = "", busy = true, error = "")) }
+        viewModelScope.launch(Dispatchers.IO) {
+            val client = peerClient ?: return@launch
+            val result = runCatching { client.send(text) }
+            val error = messageOf(result.exceptionOrNull())
+                .ifEmpty { result.getOrNull()?.error.orEmpty() }
+            _state.update { state ->
+                state.copy(
+                    peer = state.peer.copy(busy = if (error.isEmpty()) state.peer.busy else false, error = error)
+                )
+            }
+        }
+    }
+
+    fun peerStop() = peerAction { client -> client.stop() }
+
+    fun peerNewChat() = peerAction { client -> client.newChat() }
+
+    fun peerOpen(id: String) = peerAction { client -> client.open(id) }
+
+    private fun peerAction(block: (RemoteClient) -> PeerSnapshot) = viewModelScope.launch(Dispatchers.IO) {
+        val client = peerClient ?: return@launch
+        val result = runCatching { block(client) }
+        val snapshot = result.getOrNull()
+        _state.update {
+            if (snapshot == null) {
+                it.copy(
+                    peer = it.peer.copy(
+                        busy = false, error = messageOf(result.exceptionOrNull()).ifEmpty { t("remote.peerOffline") }
+                    )
+                )
+            } else {
+                it.copy(peer = it.peer.apply(snapshot))
+            }
+        }
+    }
+
+    fun disconnectPeer() {
+        peerJob?.cancel()
+        peerJob = null
+        peerClient = null
+        _state.update {
+            it.copy(
+                peer = it.peer.copy(
+                    connected = false, connecting = false, busy = false, streaming = "",
+                    messages = emptyList(), conversations = emptyList(), conversationId = "", error = ""
+                )
+            )
+        }
+    }
+
+    private fun messageOf(error: Throwable?): String =
+        error?.message?.trim().orEmpty()
+
     // ── teams ───────────────────────────────────────────────────────────────
     fun saveTeam(name: String, agentIds: List<String>, folders: List<String>, id: String? = null) =
         viewModelScope.launch {
@@ -922,10 +1097,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     override fun onCleared() {
         remoteServer?.stop()
         remoteServer = null
+        peerJob?.cancel()
+        peerJob = null
+        peerClient = null
         super.onCleared()
     }
 
     private companion object {
         const val AUTO_MODEL_TTL_MS = 10 * 60 * 1000L
+        const val PEER_POLL_MS = 1_200L
     }
 }

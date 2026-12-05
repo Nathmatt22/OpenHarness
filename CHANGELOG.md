@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.3 - Le mode distant se pilote depuis l’app, et les trois espaces partout (Android)
+
+- **Mode distant sans navigateur** : l’écran « Mode distant » contient désormais un client complet (« Piloter un appareil depuis cette app »). On saisit l’adresse de l’autre téléphone (`192.168.1.24:8787`, `http://…` accepté, port 8787 par défaut) et le code à 6 chiffres, et la conversation de l’autre appareil s’ouvre dans l’app : messages en direct, texte diffusé, composeur, bouton Arrêter, nouvelle conversation et sélecteur de conversations. `net/RemoteClient.kt` parle les mêmes routes `/api/*` sur une socket simple — pas de dépendance ajoutée, et le blocage du HTTP en clair par Android ne s’applique pas, ce qui était la raison du navigateur.
+- La page web du serveur reste disponible pour un ordinateur, mais elle n’est plus nécessaire entre deux téléphones. Les textes de l’écran Distant le disent, et la note de sécurité parle de « l’autre appareil » plutôt que du navigateur.
+- **Claude et ChatGPT ont les trois espaces** : leur tiroir latéral reçoit la section « Espaces » avec Individuel, Équipe et Distant, l’espace actif surligné et pastillé, comme le tiroir OpenHarness. Les écrans Équipe et Distant s’ouvrent donc aussi depuis ces thèmes.
+- Vérifié sur un émulateur Pixel 6 (Android 14) : connexion à un serveur distant simulé depuis l’app, envoi d’un message reçu côté serveur, réponse et texte diffusé affichés, nouvelle conversation, arrêt, déconnexion ; tiroirs Claude et ChatGPT avec les trois espaces.
+
 ## 0.7.2 - Sélecteur de modèle dans le chat (Android)
 
 - Le modèle affiché dans l'en-tête ChatGPT et sous le composeur Claude est désormais un vrai sélecteur : il ouvre la liste des identifiants que l'API de la connexion active expose (`GET /models`, formats OpenAI et Anthropic), avec « Automatique » en tête et une entrée pour relancer la liste quand elle est indisponible.

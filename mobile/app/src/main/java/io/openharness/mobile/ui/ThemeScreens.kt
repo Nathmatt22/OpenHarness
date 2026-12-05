@@ -650,6 +650,8 @@ fun ClaudeSidebar(state: UiState, vm: AppViewModel, close: () -> Unit) {
         Text("Claude", color = tokens.text, fontSize = 21.sp, fontFamily = FontFamily.Serif)
         Spacer(Modifier.height(16.dp))
         SidebarAction("plus", vm.t("side.newChat"), tokens) { vm.newChat(); close() }
+        Spacer(Modifier.height(14.dp))
+        SidebarModes(state, vm, tokens, close)
         Spacer(Modifier.height(18.dp))
         Text(vm.t("side.chats"), color = tokens.text3, fontSize = 11.sp)
         Spacer(Modifier.height(6.dp))
@@ -682,6 +684,8 @@ fun GptSidebar(state: UiState, vm: AppViewModel, close: () -> Unit) {
         Text("ChatGPT", color = tokens.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(14.dp))
         SidebarAction("plus", vm.t("side.newChat"), tokens, primary = true) { vm.newChat(); close() }
+        Spacer(Modifier.height(14.dp))
+        SidebarModes(state, vm, tokens, close)
         Spacer(Modifier.height(16.dp))
         Text(vm.t("side.chats"), color = tokens.text3, fontSize = 11.sp)
         Spacer(Modifier.height(6.dp))
@@ -700,6 +704,64 @@ fun GptSidebar(state: UiState, vm: AppViewModel, close: () -> Unit) {
             tokens
         ) { vm.toggleTheme() }
     }
+}
+
+/**
+ * Individual / Team / Remote, the three spaces the OpenHarness sidebar has.
+ * Claude and ChatGPT keep their own sidebar look, so this is a quiet list
+ * rather than the segmented control of the Harness theme.
+ */
+@Composable
+private fun SidebarModes(state: UiState, vm: AppViewModel, tokens: Tokens, close: () -> Unit) {
+    Text(vm.t("side.workspace"), color = tokens.text3, fontSize = 11.sp)
+    Spacer(Modifier.height(6.dp))
+    SidebarModeRow("chat", vm.t("side.solo"), state.screen == Screen.CHAT, tokens) {
+        vm.go(Screen.CHAT); close()
+    }
+    SidebarModeRow("users", vm.t("side.team"), state.screen == Screen.TEAM, tokens) {
+        vm.go(Screen.TEAM); close()
+    }
+    SidebarModeRow("globe", vm.t("side.remote"), state.screen == Screen.REMOTE, tokens) {
+        vm.go(Screen.REMOTE); close()
+    }
+}
+
+@Composable
+private fun SidebarModeRow(
+    icon: String,
+    label: String,
+    active: Boolean,
+    tokens: Tokens,
+    onClick: () -> Unit
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (active) tokens.surface2 else tokens.bg)
+            .clickable { onClick() }
+            .padding(horizontal = 10.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            HarnessIcons.of(icon),
+            contentDescription = null,
+            tint = if (active) tokens.accent else tokens.text3,
+            modifier = Modifier.size(14.dp)
+        )
+        Spacer(Modifier.width(9.dp))
+        Text(
+            label,
+            color = if (active) tokens.text else tokens.text2,
+            fontSize = 12.5.sp,
+            fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
+            modifier = Modifier.weight(1f)
+        )
+        if (active) {
+            Box(Modifier.size(5.dp).clip(CircleShape).background(tokens.accent))
+        }
+    }
+    Spacer(Modifier.height(2.dp))
 }
 
 @Composable
