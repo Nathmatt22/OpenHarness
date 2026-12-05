@@ -12,15 +12,35 @@ android {
         applicationId = "io.openharness.mobile"
         minSdk = 24 // Android 7.0 (Nougat); 7.1 is API 25 and is covered too.
         targetSdk = 34
-        versionCode = 11
-        versionName = "0.7.4"
+        versionCode = 12
+        versionName = "0.8.0"
+    }
+
+    // One key for every build, committed on purpose: the in-app updater replaces
+    // the installed APK, and Android refuses that when the signatures differ.
+    // A CI runner generating a fresh debug key per run (the old behaviour) would
+    // make every update require a manual uninstall.
+    val releaseStore = rootProject.file("keystore/openharness-release.jks")
+    signingConfigs {
+        if (releaseStore.exists()) {
+            create("release") {
+                storeFile = releaseStore
+                storePassword = "openharness"
+                keyAlias = "openharness"
+                keyPassword = "openharness"
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (releaseStore.exists()) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
         debug {
             applicationIdSuffix = ".debug"
@@ -41,6 +61,8 @@ android {
 
     buildFeatures {
         compose = true
+        // VERSION_NAME / VERSION_CODE, shown by the in-app updater.
+        buildConfig = true
     }
 
     packaging {

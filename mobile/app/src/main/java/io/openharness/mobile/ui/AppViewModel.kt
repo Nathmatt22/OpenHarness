@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import io.openharness.mobile.BuildConfig
 import io.openharness.mobile.data.AppData
 import io.openharness.mobile.data.Automation
 import io.openharness.mobile.data.FolderListing
@@ -20,6 +21,8 @@ import io.openharness.mobile.net.Providers
 import io.openharness.mobile.net.ToolCall
 import io.openharness.mobile.net.PeerSnapshot
 import io.openharness.mobile.net.RemoteClient
+import io.openharness.mobile.net.UpdateInfo
+import io.openharness.mobile.net.Updater
 import io.openharness.mobile.net.RemoteConversation
 import io.openharness.mobile.net.RemoteMessage
 import io.openharness.mobile.net.RemoteServer
@@ -42,6 +45,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 
 enum class Screen { CHAT, TEAM, REMOTE, SETTINGS }
 
@@ -54,6 +58,22 @@ data class RemoteState(
     val clients: Int = 0,
     val turns: Int = 0,
     val lastActivity: String = "",
+    val error: String = ""
+)
+
+/** State of the in-app updater (GitHub releases → APK → system installer). */
+data class UpdateState(
+    val version: String = BuildConfig.VERSION_NAME,
+    val code: Int = BuildConfig.VERSION_CODE,
+    val checking: Boolean = false,
+    val checked: Boolean = false,
+    val available: String = "",
+    val notes: String = "",
+    val size: Long = 0L,
+    val downloading: Boolean = false,
+    val progress: Int = 0,
+    val ready: Boolean = false,
+    val needsPermission: Boolean = false,
     val error: String = ""
 )
 
@@ -121,6 +141,8 @@ data class UiState(
     val remote: RemoteState = RemoteState(),
     // this device driving another one, from inside the app
     val peer: PeerState = PeerState(),
+    // in-app update
+    val update: UpdateState = UpdateState(),
     // team mission
     val selectedTeamId: String = "",
     val missionTask: String = "",
@@ -149,6 +171,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var remoteServer: RemoteServer? = null
     private var peerClient: RemoteClient? = null
     private var peerJob: Job? = null
+    private var updateJob: Job? = null
+    private var pendingUpdate: UpdateInfo? = null
+    private var updateFile: File? = null
     private val autoCache = java.util.concurrent.ConcurrentHashMap<String, AutoPick>()
 
     private val langKey = "ui.language"
@@ -190,6 +215,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         VeilleScheduler.sync(context, data.automations.any { it.enabled })
         refreshWorkspace()
+        // One quiet check per launch: the card in Settings is the only UI.
+        checkUpdates(silent = true)
     }
 
     fun refresh() = viewModelScope.launch { load() }
@@ -762,6 +789,94 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         )
     }
 
+    // ── in-app updates ──────────────────────────────────────────────────────
+    /** Asks this repository's latest release; silent checks never surface errors. */
+    fun checkUpdates(silent: Boolean = false) {
+        if (_state.value.update.checking) return
+        updateJob?.cancel()
+        _state.update { it.copy(update = it.update.copy(checking = true, error = "")) }
+        updateJob = viewModelScope.launch(Dispatchers.IO) {
+            val result = runCatching { Updater.latest(BuildConfig.VERSION_NAME) }
+            val info = result.getOrNull()
+            pendingUpdate = info
+            if (info == null) updateFile = null
+            _state.update { state ->
+                when {
+                    info != null -> state.copy(
+                        update = state.update.copy(
+                            checking = false, checked = true, available = info.version,
+                            notes = info.notes.take(1200), size = info.size,
+                            progress = 0, ready = false, needsPermission = false, error = ""
+                        )
+                    )
+                    result.isFailure && !silent -> state.copy(
+                        update = state.update.copy(
+                            checking = false, checked = true,
+                            error = t("set.updateFailed", mapOf("error" to messageOf(result.exceptionOrNull())))
+                        )
+                    )
+                    else -> state.copy(
+                        update = state.update.copy(
+                            checking = false, checked = true, available = "", notes = "",
+                            size = 0L, progress = 0, ready = false, error = ""
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun downloadUpdate() = viewModelScope.launch(Dispatchers.IO) {
+        val info = pendingUpdate ?: return@launch
+        if (_state.value.update.downloading) return@launch
+        _state.update {
+            it.copy(update = it.update.copy(downloading = true, progress = 0, ready = false, error = ""))
+        }
+        val result = runCatching {
+            Updater.download(context, info) { percent ->
+                _state.update { it.copy(update = it.update.copy(progress = percent)) }
+            }
+        }
+        val file = result.getOrNull()
+        updateFile = file
+        _state.update { state ->
+            state.copy(
+                update = state.update.copy(
+                    downloading = false,
+                    ready = file != null,
+                    progress = if (file != null) 100 else state.update.progress,
+                    error = if (file == null) {
+                        t("set.updateFailed", mapOf("error" to messageOf(result.exceptionOrNull())))
+                    } else {
+                        ""
+                    }
+                )
+            )
+        }
+    }
+
+    /** Hands the APK to the system installer, asking for the app-install toggle first. */
+    fun installUpdate() {
+        val file = updateFile
+        if (file == null || !file.exists()) {
+            _state.update { it.copy(update = it.update.copy(ready = false, error = t("set.updateMissing"))) }
+            return
+        }
+        if (!Updater.canInstall(context)) {
+            _state.update {
+                it.copy(update = it.update.copy(needsPermission = true, error = t("set.updateAllowInstall")))
+            }
+            Updater.openInstallSettings(context)
+            return
+        }
+        val opened = runCatching { Updater.install(context, file) }
+        if (opened.isFailure) {
+            _state.update {
+                it.copy(update = it.update.copy(error = messageOf(opened.exceptionOrNull())))
+            }
+        }
+    }
+
     // ── in-app remote client: this device drives another one ────────────────
     fun setPeerAddress(value: String) = _state.update {
         it.copy(peer = it.peer.copy(address = value, error = ""))
@@ -1112,6 +1227,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         peerJob?.cancel()
         peerJob = null
         peerClient = null
+        updateJob?.cancel()
+        updateJob = null
         super.onCleared()
     }
 

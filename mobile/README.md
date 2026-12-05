@@ -14,9 +14,10 @@ repository root.
   previous results folded into the next prompt.
 - **Read-only assigned folders** using the Storage Access Framework, with the `READ: <file>` request
   cycle, exactly like the desktop orchestrator.
-- **Remote mode**: a built-in web client lets another device on the same Wi‑Fi drive the
-  conversation — send messages, stop a generation, switch conversations — after pairing with the
-  6-digit code shown on the phone.
+- **Remote mode**: another device on the same Wi‑Fi drives the conversation — send messages, stop a
+  generation, switch conversations — after pairing with the 6-digit code shown on the phone. The app
+  carries the client itself (address + code, then the peer's chat opens in-app); a small web client
+  stays available for a computer.
 - **Automatic model mode**: asks the configured API for its model list and picks the strongest
   general-purpose chat model, falling back to the configured Model ID when the list is unavailable.
 - **Three interface themes** with dark and light variants: OpenHarness, **Claude** (charcoal/oat,
@@ -28,6 +29,10 @@ repository root.
 - **24/7 agents**: recurring tasks run in the background through WorkManager (even with the app
   closed), store their last result and notify when allowed. Android gives no permanent process: the
   cadence is 15 minutes at best and Doze may delay it.
+- **In-app updates**: Settings asks this repository's latest release, compares it with the running
+  build, downloads `OpenHarness-release.apk` and hands it to the Android installer — no store, no
+  browser. The APK is signed with the key committed in `mobile/keystore`, so it installs over the
+  existing app and keeps every setting.
 - Dark and light themes, French and English interface.
 
 Nothing is mocked: every response comes from a real provider call.
@@ -39,10 +44,25 @@ Requires JDK 17 and the Android SDK.
 ```bash
 cd mobile
 ./gradlew assembleDebug        # debug APK
-./gradlew assembleRelease      # release APK (debug-signed)
+./gradlew assembleRelease      # release APK, signed with mobile/keystore
 ```
 
 APKs land in `app/build/outputs/apk/`.
+
+## Signing and updates
+
+`mobile/keystore/openharness-release.jks` (alias, store and key password `openharness`) is committed
+on purpose. Android only installs an APK over an existing app when both are signed with the same
+key, so the in-app updater is only possible with a stable key: a keystore generated per CI run — the
+old behaviour — would force a manual uninstall for every update.
+
+The trade-off is explicit: anyone with this repository can build an APK Android accepts as an
+update. That is the price of distributing outside a store without secrets in CI; rotate the keystore
+here if that ever matters more than automatic updates. If the file is missing, `assembleRelease`
+falls back to the debug key so a checkout still builds.
+
+Version bumps go through `package.json` (desktop) and `app/build.gradle.kts` (Android); the release
+workflow publishes `v<version>` with the APKs and the desktop installers.
 
 ## Continuous integration
 
@@ -68,7 +88,8 @@ The database schema is identical, so a desktop database can be read by the mobil
 
 API keys are sealed with an AES/GCM key in the Android Keystore and never returned to the UI layer.
 Folder access is confined to the SAF tree grants the user explicitly hands over; the app can never
-see outside them. The app requests only `INTERNET` and `ACCESS_NETWORK_STATE`.
+see outside them. The app requests `INTERNET`, `ACCESS_NETWORK_STATE`, `POST_NOTIFICATIONS` (optional,
+for background agents) and `REQUEST_INSTALL_PACKAGES` (only used when you ask for an update).
 
 Remote mode (port 8787) listens on local addresses only, requires the 6-digit pairing code on every
 API call, never ships the code inside the served page, and never exposes provider keys to the

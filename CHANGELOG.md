@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.0 - Mise à jour depuis l’app, avec une signature stable (Android)
+
+- **Mise à jour intégrée** (Paramètres → Mise à jour de l’application) : l’app interroge la dernière release de ce dépôt, compare avec la version installée, affiche la version disponible, sa taille et les nouveautés, télécharge `OpenHarness-release.apk` avec une barre de progression, puis confie l’APK à l’installateur Android. Aucun store, aucun navigateur. Une vérification silencieuse a lieu à chaque démarrage ; le bouton « Vérifier » la relance à la demande.
+- **Même signature partout** : `mobile/keystore/openharness-release.jks` est désormais versionné et les APK release sont signés avec (empreinte SHA‑256 `4D:CA:54:20:9E:AA:75:65:C0:31:C6:D9:27:CD:AD:2A:54:55:51:42:20:48:0F:71:6E:45:38:79:79:1D:C2:88`). Avant, chaque exécution du CI générait une clé de debug différente : Android refusait alors toute mise à jour par-dessus une version publiée. Si le fichier manque, la compilation retombe sur la clé de debug plutôt que d’échouer.
+  - Conséquence assumée et documentée : la clé est publique. Pour une distribution hors store sans secret dans le CI, c’est le seul moyen d’obtenir une signature identique entre le CI et un poste local. Les APK publiés jusqu’en 0.7.4 ayant été signés par des clés éphémères, une seule réinstallation manuelle est necessaire pour passer à 0.8.0 ; les suivantes se font depuis l’app.
+  - L’app demande `REQUEST_INSTALL_PACKAGES` et ouvre le réglage « Installer des applications inconnues » quand il manque, puis reprend l’installation au retour.
+- Vérifié sur émulateur Pixel 6 (Android 14) : signature de l’APK release contrôlée avec `apksigner` (empreinte identique à la clé versionnée), carte de mise à jour alimentée par la vraie API GitHub, puis parcours complet téléchargement → installateur → version installée mise à jour, sans désinstallation.
+
 ## 0.7.4 - Une erreur distante reste affichée
 
 - Dans le client distant intégré, le message d’erreur renvoyé par l’autre appareil (par exemple « Aucune connexion API configurée sur le téléphone ») était effacé par le rafraîchissement de l’état une seconde plus tard. Il reste maintenant affiché jusqu’à l’action suivante, et l’erreur éventuelle du chat de l’autre appareil est affichée séparément.

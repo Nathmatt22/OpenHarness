@@ -19,6 +19,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -83,6 +84,8 @@ fun SettingsScreen(
             }
         }
 
+        UpdateCard(state, vm)
+
         LanguageCard(state, vm)
 
         ThemeCard(state, vm)
@@ -101,6 +104,123 @@ fun SettingsScreen(
 
         Spacer(Modifier.height(24.dp))
     }
+}
+
+/** Checks this repository's releases, downloads the APK and hands it to Android. */
+@Composable
+private fun UpdateCard(state: UiState, vm: AppViewModel) {
+    val tokens = LocalTokens.current
+    val update = state.update
+
+    HarnessCard(tokens) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            SectionHeader(vm.t("set.update"), tokens)
+            Spacer(Modifier.width(8.dp))
+            Pill("v${update.version}", tokens, ok = update.available.isEmpty())
+        }
+        Caption(vm.t("set.updateSub"), tokens)
+        Spacer(Modifier.height(8.dp))
+        Text(
+            vm.t("set.updateCurrent", mapOf("version" to update.version, "code" to update.code.toString())),
+            color = tokens.text2, fontSize = 11.5.sp
+        )
+        Spacer(Modifier.height(10.dp))
+
+        when {
+            update.downloading -> {
+                Text(
+                    vm.t("set.updateDownloading", mapOf("percent" to update.progress.toString())),
+                    color = tokens.accent, fontSize = 12.sp
+                )
+                Spacer(Modifier.height(6.dp))
+                LinearProgressIndicator(
+                    progress = { update.progress / 100f },
+                    color = tokens.accent,
+                    trackColor = tokens.surface3,
+                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(99.dp))
+                )
+            }
+
+            update.ready -> {
+                Text(vm.t("set.updateReady"), color = tokens.ok, fontSize = 12.sp)
+                Spacer(Modifier.height(10.dp))
+                HarnessButton(
+                    vm.t("set.updateInstall"), tokens, primary = true,
+                    icon = HarnessIcons.of("check"),
+                    onClick = { vm.installUpdate() }
+                )
+            }
+
+            update.available.isNotEmpty() -> {
+                Text(
+                    vm.t(
+                        "set.updateAvailable",
+                        mapOf("version" to update.available, "size" to sizeLabel(update.size))
+                    ),
+                    color = tokens.accent, fontSize = 12.5.sp
+                )
+                if (update.notes.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(vm.t("set.updateNotes"), color = tokens.text2, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        update.notes,
+                        color = tokens.text3, fontSize = 11.sp,
+                        maxLines = 6, lineHeight = 15.sp
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    HarnessButton(
+                        vm.t("set.updateDownload"), tokens, primary = true,
+                        onClick = { vm.downloadUpdate() },
+                        modifier = Modifier.weight(1f)
+                    )
+                    HarnessButton(
+                        vm.t("set.updateCheck"), tokens,
+                        enabled = !update.checking,
+                        onClick = { vm.checkUpdates() },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+
+            else -> {
+                if (update.checked) {
+                    Text(vm.t("set.updateUpToDate"), color = tokens.ok, fontSize = 12.sp)
+                    Spacer(Modifier.height(10.dp))
+                }
+                HarnessButton(
+                    if (update.checking) vm.t("set.updateChecking") else vm.t("set.updateCheck"),
+                    tokens,
+                    icon = HarnessIcons.of("globe"),
+                    enabled = !update.checking,
+                    onClick = { vm.checkUpdates() }
+                )
+            }
+        }
+
+        if (update.error.isNotEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(tokens.danger.copy(alpha = 0.12f))
+                    .padding(11.dp)
+            ) {
+                Text(update.error, color = tokens.danger, fontSize = 11.5.sp)
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Caption(vm.t("set.updateSignature"), tokens)
+    }
+}
+
+private fun sizeLabel(bytes: Long): String = when {
+    bytes <= 0L -> "—"
+    bytes >= 1024L * 1024L -> String.format(java.util.Locale.US, "%.1f Mo", bytes / (1024.0 * 1024.0))
+    else -> "${bytes / 1024} Ko"
 }
 
 @Composable
