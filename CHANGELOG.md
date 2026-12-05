@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.4 - Une erreur distante reste affichée
+
+- Dans le client distant intégré, le message d’erreur renvoyé par l’autre appareil (par exemple « Aucune connexion API configurée sur le téléphone ») était effacé par le rafraîchissement de l’état une seconde plus tard. Il reste maintenant affiché jusqu’à l’action suivante, et l’erreur éventuelle du chat de l’autre appareil est affichée séparément.
+- Vérifié sur émulateur contre le vrai serveur `RemoteServer` de l’application (`127.0.0.1:8787`, code d’appairage) : connexion, état de l’agent, puis envoi d’un message et erreur du serveur toujours visible après plusieurs rafraîchissements.
+
 ## 0.7.3 - Le mode distant se pilote depuis l’app, et les trois espaces partout (Android)
 
 - **Mode distant sans navigateur** : l’écran « Mode distant » contient désormais un client complet (« Piloter un appareil depuis cette app »). On saisit l’adresse de l’autre téléphone (`192.168.1.24:8787`, `http://…` accepté, port 8787 par défaut) et le code à 6 chiffres, et la conversation de l’autre appareil s’ouvre dans l’app : messages en direct, texte diffusé, composeur, bouton Arrêter, nouvelle conversation et sélecteur de conversations. `net/RemoteClient.kt` parle les mêmes routes `/api/*` sur une socket simple — pas de dépendance ajoutée, et le blocage du HTTP en clair par Android ne s’applique pas, ce qui était la raison du navigateur.

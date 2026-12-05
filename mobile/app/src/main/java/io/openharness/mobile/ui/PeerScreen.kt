@@ -133,7 +133,8 @@ fun PeerClient(state: UiState, vm: AppViewModel) {
             }
         }
 
-        if (peer.error.isNotEmpty()) {
+        val error = peer.error.ifEmpty { peer.peerError }
+        if (error.isNotEmpty()) {
             Box(
                 Modifier
                     .fillMaxWidth()
@@ -142,7 +143,7 @@ fun PeerClient(state: UiState, vm: AppViewModel) {
                     .background(tokens.danger.copy(alpha = 0.12f))
                     .padding(10.dp)
             ) {
-                Text(peer.error, color = tokens.danger, fontSize = 11.5.sp)
+                Text(error, color = tokens.danger, fontSize = 11.5.sp)
             }
         }
 

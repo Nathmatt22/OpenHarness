@@ -72,8 +72,14 @@ data class PeerState(
     val conversationId: String = "",
     val conversations: List<RemoteConversation> = emptyList(),
     val messages: List<RemoteMessage> = emptyList(),
-    val input: String = ""
+    val input: String = "",
+    /** What the peer itself reports (its chat error), refreshed with the state. */
+    val peerError: String = ""
 ) {
+    /**
+     * The refresh only carries the peer's own state: a pairing or send error
+     * shown here must survive the next poll instead of blinking for a second.
+     */
     fun apply(snapshot: PeerSnapshot): PeerState = copy(
         agent = snapshot.agent,
         connection = snapshot.connection,
@@ -83,7 +89,7 @@ data class PeerState(
         conversationId = snapshot.conversationId,
         conversations = snapshot.conversations,
         messages = snapshot.messages,
-        error = snapshot.error
+        peerError = snapshot.error
     )
 }
 
@@ -801,7 +807,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // The code stays inside the client only: it is never kept in the form.
         _state.update {
             it.copy(
-                peer = it.peer.apply(snapshot).copy(connecting = false, connected = true, code = "", error = "")
+                peer = it.peer.apply(snapshot).copy(
+                    connecting = false, connected = true, code = "", error = ""
+                )
             )
         }
         startPeerPolling(client)
@@ -845,7 +853,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 .ifEmpty { result.getOrNull()?.error.orEmpty() }
             _state.update { state ->
                 state.copy(
-                    peer = state.peer.copy(busy = if (error.isEmpty()) state.peer.busy else false, error = error)
+                    peer = state.peer.copy(
+                        busy = if (error.isEmpty()) state.peer.busy else false,
+                        error = error
+                    )
                 )
             }
         }
@@ -869,7 +880,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     )
                 )
             } else {
-                it.copy(peer = it.peer.apply(snapshot))
+                it.copy(peer = it.peer.apply(snapshot).copy(error = ""))
             }
         }
     }
@@ -882,7 +893,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             it.copy(
                 peer = it.peer.copy(
                     connected = false, connecting = false, busy = false, streaming = "",
-                    messages = emptyList(), conversations = emptyList(), conversationId = "", error = ""
+                    messages = emptyList(), conversations = emptyList(), conversationId = "",
+                    error = "", peerError = ""
                 )
             )
         }
