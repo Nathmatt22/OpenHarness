@@ -14,7 +14,6 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
 }) {
   const [testing, setTesting] = useState('');
   const [testResult, setTestResult] = useState<Record<string, 'ok' | 'err'>>({});
-  const [showAgentForm, setShowAgentForm] = useState(false);
   const [teamFolders, setTeamFolders] = useState<string[]>([]);
   const [teamAllowRun, setTeamAllowRun] = useState(false);
   const [teamVme, setTeamVme] = useState('');
@@ -28,12 +27,11 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
   const endpoints: Endpoints | undefined = data.endpoints;
   const connectionFormRef = useRef<HTMLFormElement>(null);
   const teamFormRef = useRef<HTMLFormElement>(null);
-  const agentFormRef = useRef<HTMLFormElement>(null);
   const vmeFormRef = useRef<HTMLFormElement>(null);
   const mcpFormRef = useRef<HTMLFormElement>(null);
   const noticeType = notice.startsWith('✓') ? '' : 'error';
 
-  // The sidebar's “Agents” / “Connexions” entries open this page on a section.
+  // The sidebar's “Paramètres” entry opens this page; anchors target a section.
   useEffect(() => {
     if (!anchor) return;
     document.getElementById(anchor)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -325,7 +323,6 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
           {[
             ['set-connections', t('set.connections')],
             ['set-teams', t('set.teams')],
-            ['set-agents', t('set.agents')],
             ['set-vme', t('set.vme')],
             ['set-mcp', t('set.mcp')],
             ['set-skills', t('set.skills')],
@@ -618,46 +615,6 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
                     </div>
                   );
                 })}
-              </div>
-            </div>
-
-            <div className="card" id="set-agents">
-              <h2>{t('set.agents')}</h2>
-              <p className="card-sub">{t('set.agentsSub')}</p>
-              {!showAgentForm && <button className="btn btn-ghost" onClick={() => setShowAgentForm(true)}><PapIcon name="plus" size={14} /> {t('set.createAgent')}</button>}
-              {showAgentForm && (
-                <form className="form" ref={agentFormRef} onSubmit={async (e) => {
-                  e.preventDefault();
-                  const form = e.currentTarget;
-                  const f = new FormData(form);
-                  try {
-                    await api()('agent:save', {
-                      name: String(f.get('name') || ''), description: String(f.get('description') || ''), instructions: String(f.get('instructions') || '')
-                    });
-                    setShowAgentForm(false);
-                    await refresh();
-                    setNotice(t('set.savedAgent'));
-                  } catch (err) { setNotice(String(err instanceof Error ? err.message : err)); }
-                }}>
-                  <label>{t('set.name')}<input className="field" name="name" required /></label>
-                  <label>{t('set.description')}<input className="field" name="description" /></label>
-                  <label>{t('set.instructions')}<textarea className="field" name="instructions" required rows={4} /></label>
-                  <div className="form-actions">
-                    <button className="btn btn-primary">{t('set.save')}</button>
-                    <button type="button" className="btn btn-ghost" onClick={() => setShowAgentForm(false)}>{t('set.cancel')}</button>
-                  </div>
-                </form>
-              )}
-              <div className="connection-list">
-                {data.agents.filter((a: Agent) => a.custom === 1).map((a: Agent) => (
-                  <div className="connection-row" key={a.id}>
-                    <div className="meta">
-                      <div className="name"><PapIcon name={a.icon} size={13} /> {a.name}</div>
-                      <div className="sub">{a.description || t('set.noDescription')}</div>
-                    </div>
-                    <button className="text-btn danger" onClick={async () => { await api()('agent:delete', { id: a.id }); await refresh(); }}>{t('set.delete')}</button>
-                  </div>
-                ))}
               </div>
             </div>
 

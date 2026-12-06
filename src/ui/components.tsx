@@ -1,11 +1,13 @@
-import { Fragment, useEffect, useRef } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { PapIcon } from './icons';
 import { renderMarkdown } from './markdown';
-import { Agent, ChatMessage, Connection, Conversation, type AgentStep } from './types';
+import { Agent, ChatMessage, Connection, Conversation, Folder, type AgentStep } from './types';
 import { ActivityBadge, ActivitySteps, stepsFromToolMessage } from './ActivitySteps';
 import { isToolResultsMessage, stripActionLines } from '../../shared/tool-results';
 import { stripHarnessIntro } from '../../shared/harness-intro';
 import { ConversationUsage, UsageNote } from './Usage';
+import { useSmoothStream } from './useSmoothStream';
 import type { Activity } from './hooks';
 import type { TFunction } from './i18n';
 
@@ -34,13 +36,120 @@ export function AgentAvatar({ name, index, size = 28 }: { name: string; index?: 
   );
 }
 
-export function Sidebar({ data, nav, connectionLabel, connected, light, open, onClose, onNewChat, onOpenConversation, onDeleteConversation, onChat, onTeams, onAgents, onConnections, onThemeToggle, t } : {
+export function Sidebar({ data, nav, connectionLabel, connected, light, open, onClose, onNewChat, onOpenConversation, onDeleteConversation, onRenameConversation, onMoveConversation, onCreateFolder, onRenameFolder, onDeleteFolder, onChat, onTeams, onAgents, onSettings, onThemeToggle, t } : {
   data: any; nav: Nav; connectionLabel: string; connected: boolean; light: boolean;
   open?: boolean; onClose?: () => void; onNewChat: () => void;
   onOpenConversation: (id: string) => void; onDeleteConversation: (id: string) => void;
-  onChat: () => void; onTeams: () => void; onAgents: () => void; onConnections: () => void;
+  onRenameConversation: (id: string, title: string) => Promise<void>;
+  onMoveConversation: (id: string, folderId: string | null) => Promise<void>;
+  onCreateFolder: (name: string, conversationId?: string) => Promise<void>;
+  onRenameFolder: (id: string, name: string) => Promise<void>;
+  onDeleteFolder: (id: string) => Promise<void>;
+  onChat: () => void; onTeams: () => void; onAgents: () => void; onSettings: () => void;
   onThemeToggle: () => void; t: TFunction;
 }) {
+  const folders: Folder[] = data.folders ?? [];
+  const conversations: Conversation[] = data.conversations ?? [];
+  const [closed, setClosed] = useState<Set<string>>(new Set());
+  const [menu, setMenu] = useState<{ x: number; y: number; conv?: Conversation; folder?: Folder } | null>(null);
+  const [dialog, setDialog] = useState<
+    | { mode: 'folder' | 'move' | 'rename' | 'delete'; conv: Conversation }
+    | { mode: 'renameFolder' | 'deleteFolder'; folder: Folder }
+    | null>(null);
+  const [value, setValue] = useState('');
+  const [dialogError, setDialogError] = useState('');
+
+  useEffect(() => {
+    if (!menu) return;
+    const close = () => setMenu(null);
+    const escape = (e: KeyboardEvent) => { if (e.key === 'Escape') { setMenu(null); setDialog(null); } };
+    window.addEventListener('click', close);
+    window.addEventListener('scroll', close, true);
+    window.addEventListener('keydown', escape);
+    return () => {
+      window.removeEventListener('click', close);
+      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('keydown', escape);
+    };
+  }, [menu]);
+
+  const toggleFolder = (id: string) => setClosed((prev) => {
+    const next = new Set(prev);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  });
+
+  const openConvDialog = (mode: 'folder' | 'move' | 'rename' | 'delete', conv: Conversation) => {
+    setDialog({ mode, conv });
+    setValue(mode === 'rename' ? conv.title : '');
+    setDialogError('');
+    setMenu(null);
+  };
+
+  const openFolderDialog = (mode: 'renameFolder' | 'deleteFolder', folder: Folder) => {
+    setDialog({ mode, folder });
+    setValue(mode === 'renameFolder' ? folder.name : '');
+    setDialogError('');
+    setMenu(null);
+  };
+
+  const submitDialog = async () => {
+    if (!dialog) return;
+    try {
+      if (dialog.mode === 'folder') {
+        const name = value.trim();
+        if (!name) return;
+        await onCreateFolder(name, dialog.conv.id);
+      } else if (dialog.mode === 'rename') {
+        const title = value.trim();
+        if (!title) return;
+        await onRenameConversation(dialog.conv.id, title);
+      } else if (dialog.mode === 'delete') {
+        await onDeleteConversation(dialog.conv.id);
+      } else if (dialog.mode === 'renameFolder') {
+        const name = value.trim();
+        if (!name) return;
+        await onRenameFolder(dialog.folder.id, name);
+      } else if (dialog.mode === 'deleteFolder') {
+        await onDeleteFolder(dialog.folder.id);
+      }
+      setDialog(null);
+    } catch (e) {
+      setDialogError(String(e instanceof Error ? e.message : e));
+    }
+  };
+
+  const moveTo = async (folderId: string | null) => {
+    if (!dialog || dialog.mode !== 'move') return;
+    try {
+      await onMoveConversation(dialog.conv.id, folderId);
+      setDialog(null);
+    } catch (e) {
+      setDialogError(String(e instanceof Error ? e.message : e));
+    }
+  };
+
+  const conversationRow = (c: Conversation) => (
+    <button
+      key={c.id}
+      className="history-item"
+      onClick={() => onOpenConversation(c.id)}
+      title={c.team_id ? t('side.teamChat') : t('side.historyTitle')}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        setMenu({
+          x: Math.min(e.clientX, Math.max(12, window.innerWidth - 224)),
+          y: Math.min(e.clientY, Math.max(12, window.innerHeight - 196)),
+          conv: c
+        });
+      }}
+    >
+      <span className="label">{c.title || t('side.newChat')}</span>
+    </button>
+  );
+
+  const unfiled = conversations.filter((c) => !c.folder_id);
+
   return (
     <aside className={`sidebar ${open ? 'open' : ''}`}>
       <div className="brand">
@@ -58,33 +167,140 @@ export function Sidebar({ data, nav, connectionLabel, connected, light, open, on
         <NavItem icon="chat" label={t('side.chat')} active={nav === 'chat'} onClick={onChat} />
         <NavItem icon="users" label={t('side.team')} active={nav === 'team'} onClick={onTeams} />
         <NavItem icon="sparkles" label={t('side.agents')} active={nav === 'agents'} onClick={onAgents} />
-        <NavItem icon="settings" label={t('side.connectionsNav')} active={nav === 'connections'} onClick={onConnections} />
+        <NavItem icon="settings" label={t('side.settings')} active={nav === 'connections'} onClick={onSettings} />
       </nav>
 
-      <div className="side-section">{t('side.recent')}</div>
-      <div className="history">
-        {data.conversations.length === 0 && <div className="history-empty">{t('side.noConversations')}</div>}
-        {data.conversations.slice(0, 30).map((c: Conversation) => (
-          <button
-            key={c.id}
-            className="history-item"
-            onClick={() => onOpenConversation(c.id)}
-            title={c.team_id ? t('side.teamChat') : t('side.historyTitle')}
-            onContextMenu={(e) => { e.preventDefault(); onDeleteConversation(c.id); }}
-          >
-            <span className="label">{c.title || t('side.newChat')}</span>
-            <span
-              className="history-delete"
-              role="button"
-              title={t('set.delete')}
-              onClick={(e) => { e.stopPropagation(); onDeleteConversation(c.id); }}
-            >
-              <PapIcon name="stop" size={9} />
-            </span>
-          </button>
-        ))}
-        {data.conversations.length > 30 && <div className="history-empty">+ {data.conversations.length - 30} {t('side.olderConversations')}</div>}
+      <div className="side-section">
+        <span>{t('side.recent')}</span>
       </div>
+      <div className="history">
+        {folders.map((folder) => {
+          const items = conversations.filter((c) => c.folder_id === folder.id);
+          const collapsed = closed.has(folder.id);
+          return (
+            <div className="history-folder" key={folder.id}>
+              <button
+                className="folder-head"
+                onClick={() => toggleFolder(folder.id)}
+                aria-expanded={!collapsed}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  setMenu({
+                    x: Math.min(e.clientX, Math.max(12, window.innerWidth - 224)),
+                    y: Math.min(e.clientY, Math.max(12, window.innerHeight - 128)),
+                    folder
+                  });
+                }}
+              >
+                <span className="folder-caret">{collapsed ? '▸' : '▾'}</span>
+                <PapIcon name="layers" size={13} />
+                <span className="label">{folder.name}</span>
+                <span className="count">{items.length}</span>
+              </button>
+              {!collapsed && items.map(conversationRow)}
+            </div>
+          );
+        })}
+        {unfiled.slice(0, 30).map(conversationRow)}
+        {conversations.length === 0 && <div className="history-empty">{t('side.noConversations')}</div>}
+        {conversations.length > 30 && <div className="history-empty">+ {conversations.length - 30} {t('side.olderConversations')}</div>}
+      </div>
+
+      {menu && createPortal(
+        <div
+          className="context-menu"
+          style={{ left: menu.x, top: menu.y }}
+          onClick={(e) => e.stopPropagation()}
+          role="menu"
+        >
+          {menu.conv ? (
+            <>
+              <button className="context-item" role="menuitem" onClick={() => openConvDialog('folder', menu.conv!)}>
+                <PapIcon name="plus" size={13} /> {t('side.createFolder')}
+              </button>
+              <button
+                className="context-item"
+                role="menuitem"
+                disabled={!folders.length}
+                onClick={() => openConvDialog('move', menu.conv!)}
+              >
+                <PapIcon name="layers" size={13} /> {t('side.moveToFolder')}
+              </button>
+              <button className="context-item" role="menuitem" onClick={() => openConvDialog('rename', menu.conv!)}>
+                <PapIcon name="edit" size={13} /> {t('side.rename')}
+              </button>
+              <div className="context-sep" />
+              <button className="context-item danger" role="menuitem" onClick={() => openConvDialog('delete', menu.conv!)}>
+                <PapIcon name="stop" size={13} /> {t('side.delete')}
+              </button>
+            </>
+          ) : menu.folder ? (
+            <>
+              <button className="context-item" role="menuitem" onClick={() => openFolderDialog('renameFolder', menu.folder!)}>
+                <PapIcon name="edit" size={13} /> {t('side.renameFolder')}
+              </button>
+              <div className="context-sep" />
+              <button className="context-item danger" role="menuitem" onClick={() => openFolderDialog('deleteFolder', menu.folder!)}>
+                <PapIcon name="stop" size={13} /> {t('side.deleteFolder')}
+              </button>
+            </>
+          ) : null}
+        </div>,
+        document.body
+      )}
+
+      {dialog && createPortal(
+        <div className="modal-scrim" onClick={() => setDialog(null)}>
+          <div className="modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+            <h3>
+              {dialog.mode === 'folder' ? t('side.createFolder')
+                : dialog.mode === 'move' ? t('side.moveToFolder')
+                : dialog.mode === 'rename' ? t('side.rename')
+                : dialog.mode === 'renameFolder' ? t('side.renameFolder')
+                : dialog.mode === 'deleteFolder' ? t('side.deleteFolder')
+                : t('side.delete')}
+            </h3>
+            {dialog.mode === 'move' ? (
+              <div className="modal-list">
+                {folders.map((folder) => (
+                  <button key={folder.id} className="modal-option" onClick={() => { void moveTo(folder.id); }}>
+                    <PapIcon name="layers" size={13} /> {folder.name}
+                  </button>
+                ))}
+                <button className="modal-option" onClick={() => { void moveTo(null); }}>
+                  {t('side.noFolder')}
+                </button>
+              </div>
+            ) : dialog.mode === 'delete' ? (
+              <p className="modal-text">{t('side.deleteBody', { title: dialog.conv.title })}</p>
+            ) : dialog.mode === 'deleteFolder' ? (
+              <p className="modal-text">{t('side.deleteFolderBody', { name: dialog.folder.name })}</p>
+            ) : (
+              <input
+                className="field"
+                autoFocus
+                value={value}
+                onChange={(e) => setValue(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter') void submitDialog(); }}
+                placeholder={dialog.mode === 'rename' ? t('side.renamePlaceholder') : t('side.folderName')}
+              />
+            )}
+            {dialogError && <div className="modal-error">{dialogError}</div>}
+            <div className="form-actions">
+              {dialog.mode !== 'move' && (
+                <button
+                  className={`btn ${dialog.mode === 'delete' || dialog.mode === 'deleteFolder' ? 'btn-danger' : 'btn-primary'}`}
+                  onClick={() => { void submitDialog(); }}
+                >
+                  {dialog.mode === 'delete' || dialog.mode === 'deleteFolder' ? t('side.delete') : t('set.save')}
+                </button>
+              )}
+              <button className="btn btn-ghost" onClick={() => setDialog(null)}>{t('set.cancel')}</button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
 
       <div className="side-footer">
         <div className="side-status" title={connectionLabel}>
@@ -146,9 +362,11 @@ export function ChatView({ agent, agents, onAgent, messages, streaming, busy, er
     return m;
   });
   const live = steps ?? [];
+  // Reveal tokens at a steady pace: the answer flows instead of popping in chunks.
+  const smoothStream = useSmoothStream(stripActionLines(streaming));
   const visible: ChatMessage[] = streaming
     ? [...cleaned.filter((m) => m.content.trim() !== ''),
-       { id: 'streaming', role: 'assistant', content: stripActionLines(streaming) }]
+       { id: 'streaming', role: 'assistant', content: smoothStream }]
     : cleaned.filter((m) => m.content.trim() !== '');
   const empty = !visible.length;
   const messagesRef = useRef<HTMLDivElement>(null);
@@ -214,7 +432,7 @@ export function ChatView({ agent, agents, onAgent, messages, streaming, busy, er
                 <Fragment key={m.id || `msg-${i}`}>
                   {streamingBubble && live.length > 0 && <ActivitySteps steps={live} live t={t} />}
                   <article
-                    className={`message ${m.role === 'user' ? 'user' : 'assistant'}`}
+                    className={`message ${m.role === 'user' ? 'user' : 'assistant'} ${streamingBubble ? 'streaming' : ''}`}
                     ref={m.role === 'user' && m.id === lastUserId ? lastUserRef : undefined}
                   >
                     <div className="avatar">

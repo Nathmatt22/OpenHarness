@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.9.0 - Agents dédiés, dossiers de discussions et texte fluide
+
+- **Page Agents** : « Agents » quitte les paramètres pour une page dédiée. On y crée un agent (nom, rôle, icône, instructions système), on le modifie et on le supprime depuis sa carte, avec un état vide clair. Les agents personnalisés restent disponibles dans le sélecteur de conversation.
+- **Paramètres** : l’entrée « Connexions » devient « Paramètres » et ouvre simplement la page. La mise en page passe en une seule colonne lisible (au lieu de deux colonnes qui poussaient les cartes à droite) et les explications les plus longues sont raccourcies.
+- **Dossiers de discussions** : créez des dossiers nommés pour ranger vos conversations ; ils apparaissent dans la barre latérale, se replient, se renomment et se suppriment (les conversations reviennent alors dans la liste principale).
+- **Clic droit sur une conversation** : menu contextuel avec « Créer un dossier », « Mettre dans un dossier existant » (ou « Sans dossier »), « Renommer » et « Supprimer » en rouge, avec boîtes de dialogue intégrées.
+- **Génération plus fluide** : le texte diffusé est révélé image par image à un rythme régulier au lieu d’apparaître par paquets réseau, avec un curseur qui respire, une transition douce sur le dernier bloc et des animations d’apparition retravaillées — désactivées si le système demande moins de mouvement.
+- **Base de données** : nouvelle table `folders` et colonne `conversations.folder_id`, migrées automatiquement au démarrage.
+- **Android** : `versionCode` 14 et `versionName` 0.9.0 pour que la mise à jour intégrée propose cette release.
+
 ## 0.8.2 - Interface menthe et ardoise, activité dépliable
 
 - **Nouvelle identité visuelle** sur le bureau et sur Android, reprise des maquettes de référence : ardoise sombre et accent menthe, surfaces plates à filets fins, rayons resserrés, un seul bouton principal par écran. Les thèmes Claude (terracotta, titres serif) et GPT (vert) gardent leur identité et suivent la même structure.
