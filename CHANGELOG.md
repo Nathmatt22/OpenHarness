@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.2 - Titres automatiques, mode incognito et journal de débogage
+
+- **Titres automatiques** : après le premier échange, l’IA nomme la conversation en 2 à 5 mots. Un titre choisi à la main n’est jamais écrasé, et les conversations incognito et les tchats d’équipe sont exclus. La barre latérale se met à jour dès que le titre arrive.
+- **Mode incognito** : un bouton « Nouvelle conversation » avec l’icône fantôme ouvre une conversation masquée de l’historique, supprimée dès qu’on la quitte (autre conversation, équipe, agents, paramètres, nouvelle conversation) et purgée au démarrage comme à la fermeture de l’application. Une bannière le signale dans le chat.
+- **Journal de débogage** : dans Paramètres → Journal de débogage, un journal local facultatif et désactivé par défaut. Il enregistre requêtes et réponses complètes des modèles, usage et durée, actions des agents (recherche web, MCP, skills, fichiers, VM), navigations web (DNS, redirections, contenu brut et extrait), ouvertures de liens et erreurs IPC ou de rendu avec pile d’appels. Fichier `<userData>/logs/openharness-debug.log`, rotation à 25 Mo, boutons Ouvrir le dossier / Rafraîchir / Effacer et aperçu des dernières entrées.
+- **Journal et sécurité** : clés API, jetons, cookies, mots de passe et identifiants d’URL masqués, pièces jointes binaires remplacées par leur taille, et les conversations incognito ne sont jamais journalisées.
+- **Android** : `versionCode` 18 et `versionName` 0.9.2.
+
 ## 0.9.1 - Réponses naturelles, pièces jointes et annulation des écritures
 
 - **Réponses naturelles** : les agents intégrés ne récitent plus le gabarit « Faits / Incertitudes / Hypothèses ». Leurs instructions sont rafraîchies au démarrage, les étiquettes sont interdites dans le contrat commun, le prompt demande d’enchaîner les recherches avant de rédiger, et les réponses intermédiaires entre deux actions ne s’affichent plus comme des bulles séparées.
