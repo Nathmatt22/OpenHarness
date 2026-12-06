@@ -2,9 +2,10 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { HttpMcpTransport, McpError } from './mcp-http';
 
 /**
- * Minimal MCP (Model Context Protocol) client over stdio.
+ * Minimal MCP (Model Context Protocol) client over stdio or Streamable HTTP.
  *
  * Speaks the official JSON-RPC 2.0 lifecycle — `initialize`, `notifications/initialized`,
  * `tools/list`, `tools/call` and `ping` — against a server launched as a child
@@ -14,7 +15,9 @@ import { randomUUID } from 'node:crypto';
  *
  * Config is a JSON file (docs/MCP.md): `{ "mcpServers": { "<name>": { "command": …,
  * "args": […], "env": {…} } } }` — the same shape as Claude Desktop / Cursor,
- * so existing server definitions can be reused as-is.
+ * so existing server definitions can be reused as-is. An entry may instead be
+ * `{ "url": "https://…", "headers": { "Authorization": "Bearer …" } }` for a
+ * remote Streamable HTTP server (bearer headers only, no OAuth flow).
  */
 
 /** Hard cap on one JSON-RPC frame (protects against a runaway server). */
@@ -24,12 +27,15 @@ export const MCP_TIMEOUT_MS = 120_000;
 /** Time budget for `initialize` (milliseconds). */
 export const MCP_INIT_TIMEOUT_MS = 30_000;
 
-export class McpError extends Error {}
+export { McpError };
 
 function fail(message: string): never { throw new McpError(message); }
 
 export interface McpServerConfig {
-  /** Executable to launch (bare name resolved on PATH, or an absolute path). */
+  /**
+   * Executable to launch (bare name resolved on PATH, or an absolute path).
+   * Empty string for a remote HTTP server configured with `url`.
+   */
   command: string;
   /** Command arguments. */
   args?: string[];
@@ -37,6 +43,10 @@ export interface McpServerConfig {
   env?: Record<string, string>;
   /** Optional working directory (must exist). */
   cwd?: string;
+  /** Streamable HTTP endpoint (http/https). When set, no process is spawned. */
+  url?: string;
+  /** Extra HTTP headers, e.g. `{ "Authorization": "Bearer …" }`. */
+  headers?: Record<string, string>;
 }
 
 export interface McpTool {
@@ -66,14 +76,30 @@ export function parseMcpConfig(raw: string): Record<string, McpServerConfig> {
   for (const [name, value] of Object.entries(servers)) {
     const cfg = value as any;
     if (!cfg || typeof cfg !== 'object') continue;
-    if (typeof cfg.command !== 'string' || !cfg.command.trim()) continue; // not a server entry
+    // A server entry is a stdio command or an HTTP endpoint; anything else is skipped.
+    const hasCommand = typeof cfg.command === 'string' && !!cfg.command.trim();
+    let endpoint: string | undefined;
+    if (typeof cfg.url === 'string' && cfg.url.trim()) {
+      try {
+        const parsed = new URL(cfg.url.trim());
+        if (parsed.protocol === 'http:' || parsed.protocol === 'https:') endpoint = parsed.toString();
+      } catch { /* invalid URL: not a server entry */ }
+    }
+    if (!hasCommand && !endpoint) continue;
+    const headers = cfg.headers && typeof cfg.headers === 'object' && !Array.isArray(cfg.headers)
+      ? Object.fromEntries(Object.entries(cfg.headers)
+          .slice(0, 32)
+          .map(([k, v]) => [String(k).slice(0, 128), String(v).slice(0, 4096)]))
+      : undefined;
     out[name.trim().slice(0, 64)] = {
-      command: cfg.command.trim(),
-      args: Array.isArray(cfg.args) ? cfg.args.map(String).slice(0, 32) : [],
+      command: hasCommand ? cfg.command.trim() : '',
+      args: hasCommand && Array.isArray(cfg.args) ? cfg.args.map(String).slice(0, 32) : [],
       env: cfg.env && typeof cfg.env === 'object' && !Array.isArray(cfg.env)
         ? Object.fromEntries(Object.entries(cfg.env).map(([k, v]) => [String(k).slice(0, 128), String(v).slice(0, 4096)]))
         : undefined,
-      cwd: typeof cfg.cwd === 'string' && cfg.cwd.trim() ? cfg.cwd.trim() : undefined
+      cwd: typeof cfg.cwd === 'string' && cfg.cwd.trim() ? cfg.cwd.trim() : undefined,
+      // Keep stdio entries byte-identical to the previous shape.
+      ...(endpoint ? { url: endpoint, headers } : {})
     };
   }
   if (!Object.keys(out).length) fail('Aucun serveur MCP défini dans la configuration.');
@@ -91,6 +117,7 @@ interface Pending {
 /** One connected stdio server process. */
 export class McpConnection {
   private child: ChildProcessWithoutNullStreams | null = null;
+  private http: HttpMcpTransport | null = null;
   private buffer = '';
   private nextId = 1;
   private pending = new Map<number, Pending>();
@@ -116,8 +143,9 @@ export class McpConnection {
 
   /** Launch the process and perform the MCP `initialize` handshake. */
   async start(signal?: AbortSignal): Promise<void> {
-    if (this.child) return;
+    if (this.child || this.http) return;
     if (signal?.aborted) fail('Démarrage du serveur MCP interrompu.');
+    if (this.config.url) return this.startHttp(signal);
     this.setState('starting');
     try {
       this.child = spawn(this.config.command, this.config.args ?? [], {
@@ -162,6 +190,32 @@ export class McpConnection {
       this.setState('ready');
     } catch (e) {
       this.kill();
+      this.setState('error', e instanceof Error ? e.message : String(e));
+      throw e;
+    }
+  }
+
+  /** Initialize a remote Streamable HTTP server (no child process). */
+  private async startHttp(signal?: AbortSignal): Promise<void> {
+    this.setState('starting');
+    const transport = new HttpMcpTransport({ url: this.config.url!, headers: this.config.headers });
+    this.http = transport;
+    try {
+      const init = await transport.request('initialize', {
+        protocolVersion: '2025-03-26',
+        capabilities: {},
+        clientInfo: { name: 'OpenHarness', version: '0.5.0' }
+      }, MCP_INIT_TIMEOUT_MS, signal);
+      transport.setProtocolVersion(init?.protocolVersion);
+      this.serverInfo = init?.serverInfo?.name
+        ? `${init.serverInfo.name}${init.serverInfo.version ? ` ${init.serverInfo.version}` : ''}`
+        : '';
+      await transport.notify('notifications/initialized', {}, signal);
+      this.tools = await this.listTools(signal);
+      this.setState('ready');
+    } catch (e) {
+      this.http = null;
+      void transport.close();
       this.setState('error', e instanceof Error ? e.message : String(e));
       throw e;
     }
@@ -212,6 +266,7 @@ export class McpConnection {
   }
 
   private request(method: string, params: unknown, timeoutMs: number, signal?: AbortSignal): Promise<any> {
+    if (this.http) return this.http.request(method, params, timeoutMs, signal);
     if (!this.child) return Promise.reject(new McpError(`Serveur MCP « ${this.name} » non démarré.`));
     const id = this.nextId++;
     const frame = JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n';
@@ -261,7 +316,7 @@ export class McpConnection {
    * call is sent.
    */
   async callTool(toolName: string, argsJson: string, signal?: AbortSignal): Promise<{ text: string; isError: boolean }> {
-    if (!this.child) fail(`Serveur MCP « ${this.name} » non démarré.`);
+    if (!this.child && !this.http) fail(`Serveur MCP « ${this.name} » non démarré.`);
     const tool = this.tools.find((t) => t.name === toolName);
     if (!tool) fail(`Outil « ${toolName} » introuvable sur « ${this.name} ».`);
     let args: unknown;
@@ -282,6 +337,9 @@ export class McpConnection {
   /** Stop the process (idempotent). */
   kill() {
     this.closed = true;
+    const transport = this.http;
+    this.http = null;
+    if (transport) void transport.close();
     const child = this.child;
     this.child = null;
     if (!child) { this.setState('stopped'); return; }

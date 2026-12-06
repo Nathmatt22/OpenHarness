@@ -1,7 +1,8 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import http from 'node:http';
 import {
   parseMcpConfig, McpConnection, defaultConfigPath, readConfigFile, writeConfigFile, schemaHint
 } from './mcp';
@@ -90,6 +91,23 @@ describe('MCP config', () => {
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
+  it('accepts a remote Streamable HTTP entry with bearer headers', () => {
+    const servers = parseMcpConfig(JSON.stringify({
+      mcpServers: {
+        remote: { url: 'https://mcp.example.org/mcp', headers: { Authorization: 'Bearer token' } },
+        local: { command: 'node', args: ['server.js'] },
+        invalid: { url: 'ftp://example.org' }
+      }
+    }));
+    expect(Object.keys(servers)).toEqual(['remote', 'local']);
+    expect(servers.remote).toEqual({
+      command: '', args: [], env: undefined, cwd: undefined,
+      url: 'https://mcp.example.org/mcp', headers: { Authorization: 'Bearer token' }
+    });
+    // stdio entries keep their original shape (no url/headers keys).
+    expect(servers.local).not.toHaveProperty('url');
+  });
+
   it('renders compact schema hints', () => {
     expect(schemaHint({
       type: 'object',
@@ -98,6 +116,104 @@ describe('MCP config', () => {
     })).toBe('path:string, limit?:number');
     expect(schemaHint(null)).toBe('');
   });
+});
+
+/* ── Streamable HTTP: a tiny HTTP + SSE MCP server ─────────────────── */
+
+interface HttpStub {
+  url: string;
+  sessions: string[];
+  authorizations: string[];
+  deletes: number;
+  close: () => Promise<void>;
+}
+
+function startHttpStub(): Promise<HttpStub> {
+  const stub: HttpStub = { url: '', sessions: [], authorizations: [], deletes: 0, close: async () => undefined };
+  const server = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', (chunk) => { body += chunk; });
+    req.on('end', () => {
+      stub.authorizations.push(String(req.headers.authorization ?? ''));
+      if (req.method === 'DELETE') {
+        stub.deletes += 1;
+        res.writeHead(200); res.end(); return;
+      }
+      let message: any = {};
+      try { message = body ? JSON.parse(body) : {}; } catch { res.writeHead(400); res.end(); return; }
+      if (message.method === 'initialize') {
+        res.writeHead(200, { 'content-type': 'application/json', 'mcp-session-id': 'sess-42' });
+        res.end(JSON.stringify({
+          jsonrpc: '2.0', id: message.id,
+          result: { protocolVersion: '2025-03-26', serverInfo: { name: 'http-stub', version: '2.0.0' } }
+        }));
+        return;
+      }
+      stub.sessions.push(String(req.headers['mcp-session-id'] ?? ''));
+      if (message.method === 'notifications/initialized') { res.writeHead(202); res.end(); return; }
+      if (message.method === 'tools/list') {
+        res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
+        res.write('event: message\n');
+        res.write(`data: ${JSON.stringify({
+          jsonrpc: '2.0', id: message.id,
+          result: { tools: [{ name: 'remote_echo', description: 'Écho distant', inputSchema: { type: 'object', properties: { text: { type: 'string' } } } }] }
+        })}\n\n`);
+        res.end();
+        return;
+      }
+      if (message.method === 'tools/call') {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({
+          jsonrpc: '2.0', id: message.id,
+          result: { content: [{ type: 'text', text: `remote:${message.params?.arguments?.text ?? ''}` }] }
+        }));
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ jsonrpc: '2.0', id: message.id, result: {} }));
+    });
+  });
+  return new Promise((resolve) => {
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address() as { port: number };
+      stub.url = `http://127.0.0.1:${address.port}/mcp`;
+      stub.close = () => new Promise((done) => server.close(() => done()));
+      resolve(stub);
+    });
+  });
+}
+
+describe('MCP connection (Streamable HTTP + SSE)', () => {
+  let stub: HttpStub;
+  beforeAll(async () => { stub = await startHttpStub(); });
+  afterAll(async () => { await stub.close(); });
+
+  it('initializes, lists tools over SSE and calls them over JSON', async () => {
+    const connection = new McpConnection('remote', {
+      command: '', url: stub.url, headers: { Authorization: 'Bearer test-token' }
+    });
+    await connection.start();
+    expect(connection.state).toBe('ready');
+    expect(connection.serverInfo).toContain('http-stub');
+    expect(connection.tools.map((tool) => tool.name)).toEqual(['remote_echo']);
+    // Every request carried the configured header; later ones carried the session.
+    expect(stub.authorizations.every((value) => value === 'Bearer test-token')).toBe(true);
+    expect(stub.sessions).toContain('sess-42');
+
+    const result = await connection.callTool('remote_echo', JSON.stringify({ text: 'salut' }));
+    expect(result.isError).toBe(false);
+    expect(result.text).toBe('remote:salut');
+
+    connection.kill();
+    await new Promise((done) => setTimeout(done, 10));
+    expect(stub.deletes).toBe(1);
+  }, 30000);
+
+  it('reports an HTTP failure as a connection error', async () => {
+    const failing = new McpConnection('failing', { command: '', url: 'http://127.0.0.1:1/mcp' });
+    await expect(failing.start()).rejects.toThrow();
+    expect(failing.state).toBe('error');
+  }, 30000);
 });
 
 describe('MCP connection (real stdio server)', () => {
@@ -128,7 +244,7 @@ describe('MCP connection (real stdio server)', () => {
     const failure = await connection.callTool('boom', '{}');
     expect(failure.isError).toBe(true);
     expect(failure.text).toContain('échec demandé');
-    expect(() => connection.callTool('inconnu', '{}')).rejects.toThrow(/introuvable/);
+    await expect(connection.callTool('inconnu', '{}')).rejects.toThrow(/introuvable/);
     connection.kill();
   }, 30000);
 
