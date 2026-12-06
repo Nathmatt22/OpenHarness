@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { PapIcon } from './icons';
 import { renderMarkdown } from './markdown';
-import { Agent, ChatMessage, Conversation, Team, Vme, api, type AgentStep } from './types';
+import { Agent, ChatMessage, Conversation, Team, Vme, api, type AgentStep, type Attachment } from './types';
+import { AttachmentList } from './components';
 import { parseFolderFlags } from '../../shared/workspace-flags';
 import { isToolResultsMessage, stripActionLines } from '../../shared/tool-results';
 import { useSmoothStream } from './useSmoothStream';
@@ -20,7 +21,7 @@ import type { TFunction } from './i18n';
 export function TeamChatView({ teams, agents, vmes, teamConversations, activeId, onActive, onStarted, onSend, onStop, streaming, streamingAgent, busy, activity, steps, showUsage, sentTick, error, onClearError, t } : {
   teams: Team[]; agents: Agent[]; vmes?: Vme[]; teamConversations: Conversation[];
   activeId: string; onActive: (id: string) => void; onStarted: () => void;
-  onSend: (convId: string, content: string, mention: string | null) => Promise<void>;
+  onSend: (convId: string, content: string, mention: string | null, attachments?: Attachment[]) => Promise<void>;
   onStop: () => void;
   streaming: string; streamingAgent?: string; busy: boolean;
   activity?: { agentId?: string; activity: Activity };
@@ -33,6 +34,7 @@ export function TeamChatView({ teams, agents, vmes, teamConversations, activeId,
   const [teamId, setTeamId] = useState('');
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [text, setText] = useState('');
+  const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [mention, setMention] = useState('');
   const [localError, setLocalError] = useState('');
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -71,6 +73,15 @@ export function TeamChatView({ teams, agents, vmes, teamConversations, activeId,
   }, [activeId]);
 
   const smoothStream = useSmoothStream(stripActionLines(streaming));
+  // File changes made by the agents in this thread, with one-click undo.
+  const [edits, setEdits] = useState<{ id: string; path: string; kind: string }[]>([]);
+  const loadEdits = async (id = activeId) => {
+    if (!id) { setEdits([]); return; }
+    try { setEdits(await api()('edits:list', { conversationId: id })); }
+    catch { setEdits([]); }
+  };
+  useEffect(() => { void loadEdits(); }, [activeId]);
+  useEffect(() => { if (!busy) void loadEdits(); }, [busy]);
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -91,7 +102,8 @@ export function TeamChatView({ teams, agents, vmes, teamConversations, activeId,
 
   const send = async () => {
     const content = text.trim();
-    if (!content || busy || !selectedTeam) return;
+    const files = attachments;
+    if ((!content && !files.length) || busy || !selectedTeam) return;
     setLocalError('');
     onClearError();
     let convId = activeId;
@@ -102,9 +114,9 @@ export function TeamChatView({ teams, agents, vmes, teamConversations, activeId,
         onActive(convId);
         onStarted();
       }
-      setText('');
-      setMessages((prev) => [...prev, { id: 'local', role: 'user', content }]);
-      await onSend(convId, content, mention || null);
+      setText(''); setAttachments([]);
+      setMessages((prev) => [...prev, { id: 'local', role: 'user', content, attachments: files }]);
+      await onSend(convId, content, mention || null, files);
       setMessages(await api()('teamchat:messages', { id: convId }));
     } catch (e) {
       setLocalError(String(e instanceof Error ? e.message : e));
@@ -240,6 +252,7 @@ export function TeamChatView({ teams, agents, vmes, teamConversations, activeId,
                     </div>
                     <div className="message-body">
                       <div className="message-author">{speaker(m)}</div>
+                      <AttachmentList files={m.attachments} />
                       <div className="message-text markdown" dangerouslySetInnerHTML={{ __html: renderMarkdown(m.content) }} />
                       {showUsage && m.role === 'assistant' && <UsageNote message={m} t={t} />}
                     </div>
@@ -273,6 +286,26 @@ export function TeamChatView({ teams, agents, vmes, teamConversations, activeId,
             )}
           </div>
 
+          {edits.length > 0 && (
+            <div className="edits-bar">
+              <span className="edits-label">{t('edits.title')}</span>
+              {edits.slice(0, 3).map((edit) => (
+                <button
+                  key={edit.id}
+                  className="edits-action"
+                  title={`${edit.path} — ${t('edits.undo')}`}
+                  onClick={async () => {
+                    try { await api()('edits:undo', { id: edit.id }); await loadEdits(); }
+                    catch (e) { setLocalError(String(e instanceof Error ? e.message : e)); }
+                  }}
+                >
+                  ↺ {edit.path.split(/[\\/]/).pop()}
+                  <span className="edits-kind">{t(`edits.${edit.kind}`)}</span>
+                </button>
+              ))}
+            </div>
+          )}
+
           {(localError || error) && (
             <div className="composer-wrap" style={{ paddingTop: 0 }}>
               <div className="banner"><PapIcon name="shield" size={13} /> {localError || error}</div>
@@ -283,6 +316,7 @@ export function TeamChatView({ teams, agents, vmes, teamConversations, activeId,
             {teams.length > 0 && (
               <>
                 <div className="composer">
+                  <AttachmentList files={attachments} onRemove={(index) => setAttachments((current) => current.filter((_, i) => i !== index))} />
                   <textarea
                     value={text}
                     rows={1}
@@ -291,6 +325,20 @@ export function TeamChatView({ teams, agents, vmes, teamConversations, activeId,
                     onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send(); } }}
                   />
                   <div className="composer-tools">
+                    <button
+                      type="button"
+                      className="composer-attach"
+                      title={t('chat.attach')}
+                      aria-label={t('chat.attach')}
+                      onClick={async () => {
+                        try { const picked = await api()('files:pick'); setAttachments((current) => [...current, ...picked].slice(0, 4)); }
+                        catch (e) { setLocalError(String(e instanceof Error ? e.message : e)); }
+                      }}
+                    >
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                        <path d="M8.5 12.5l6.2-6.2a3.4 3.4 0 014.8 4.8l-8 8a5.4 5.4 0 01-7.6-7.6l7.4-7.4" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+                      </svg>
+                    </button>
                     <label className="composer-context" title={t('tchat.mention')}>
                       <PapIcon name="users" size={12} />
                       <select className="select mini" value={mention} onChange={(e) => setMention(e.target.value)}>
@@ -302,7 +350,7 @@ export function TeamChatView({ teams, agents, vmes, teamConversations, activeId,
                       <span className="composer-key">{t('chat.enterHintShort')}</span>
                       {busy
                         ? <button className="composer-send stop" title={t('chat.stop')} onClick={stop}><PapIcon name="stop" size={15} /></button>
-                        : <button className="composer-send" disabled={!text.trim()} title={t('chat.send')} onClick={() => void send()}><PapIcon name="send" size={15} /></button>}
+                        : <button className="composer-send" disabled={!text.trim() && !attachments.length} title={t('chat.send')} onClick={() => void send()}><PapIcon name="send" size={15} /></button>}
                     </div>
                   </div>
                 </div>

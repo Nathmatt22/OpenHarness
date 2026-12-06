@@ -106,7 +106,7 @@
 
 /* AMOLED switch: absolute black on every dark theme, absolute white on every
    light theme. Defined last so it wins over the theme blocks above. */
-:root.amoled-root {
+:root.amoled-root:not(.light-root) {
   --bg: #000000;
   --surface: #07090a;
   --surface-2: #101315;
@@ -464,6 +464,55 @@ button { font-family: inherit; }
 }
 .composer textarea::placeholder { color: var(--text-3); }
 .composer-tools { display: flex; align-items: center; gap: 10px; padding: 2px 2px 0; min-width: 0; }
+.composer-attach {
+  display: grid; place-items: center; width: 30px; height: 30px; flex-shrink: 0;
+  border: 1px solid var(--line); border-radius: 8px;
+  background: transparent; color: var(--text-2); cursor: pointer;
+  transition: color .13s, border-color .13s, background .13s;
+}
+.composer-attach:hover { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
+
+.attachments { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; padding: 6px 7px 2px; }
+.attachment-thumb {
+  position: relative; display: block; width: 58px; height: 58px;
+  border-radius: 9px; overflow: hidden; border: 1px solid var(--line);
+}
+.attachment-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.attachment-file {
+  display: inline-flex; align-items: center; gap: 6px; max-width: 230px;
+  padding: 5px 8px; border-radius: 8px; border: 1px solid var(--line);
+  background: var(--surface-2); color: var(--text-2);
+  font: 500 11.5px var(--font-sans); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.attachment-file .pi { color: var(--text-3); flex-shrink: 0; }
+.attachment-remove {
+  border: 0; background: transparent; color: var(--text-3);
+  cursor: pointer; font-size: 14px; line-height: 1; padding: 0 2px;
+}
+.attachment-remove:hover { color: var(--danger); }
+.attachment-thumb .attachment-remove {
+  position: absolute; top: 3px; right: 3px; width: 18px; height: 18px;
+  display: grid; place-items: center; border-radius: 50%;
+  background: #000000a8; color: #fff; font-size: 13px;
+}
+.message.user .attachments { justify-content: flex-end; padding: 0 0 6px; }
+
+.edits-bar {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px;
+  max-width: 820px; margin: 0 auto 8px; padding: 7px 10px;
+  border: 1px solid var(--line); border-radius: 10px;
+  background: var(--surface); font: 400 11.5px var(--font-sans); color: var(--text-3);
+}
+.edits-label { font-weight: 600; color: var(--text-2); margin-right: 4px; }
+.edits-action {
+  display: inline-flex; align-items: center; gap: 5px; max-width: 240px;
+  border: 1px solid var(--line); border-radius: 7px; padding: 4px 8px;
+  background: var(--surface-2); color: var(--text-2); cursor: pointer;
+  font: 500 11px var(--font-sans); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.edits-action:hover { color: var(--accent); border-color: var(--accent); }
+.edits-kind { color: var(--text-3); font-weight: 400; font-size: 10px; }
+.edits-list { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .composer-context { display: inline-flex; align-items: center; gap: 4px; color: var(--text-3); min-width: 0; flex: 1; }
 .composer-context.muted { font: 400 11px var(--font-mono); padding-left: 4px; }
 .composer-send {
@@ -861,6 +910,11 @@ textarea.field { resize: vertical; min-height: 84px; line-height: 1.55; }
   color: var(--text-3); font: 400 10.5px var(--font-mono);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0;
 }
+.activity-step-detail.step-link {
+  color: var(--accent); cursor: pointer; text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.activity-step-detail.step-link:hover { color: var(--text); }
 .activity-step-toggle { margin-left: auto; color: var(--text-3); font-size: 10.5px; white-space: nowrap; }
 .activity-step-failed { color: var(--danger); font-size: 10px; text-transform: uppercase; letter-spacing: .05em; }
 .activity-step.failed .activity-step-label { color: var(--danger); }

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { PapIcon } from './icons';
 import { AgentAvatar } from './components';
 import { Agent, Team, Vme, api } from './types';
@@ -20,6 +20,13 @@ export function TeamView({ teams, agents, vmes, missionRunning, events, setEvent
   const [task, setTask] = useState('');
   const [error, setError] = useState('');
   const [toggling, setToggling] = useState(false);
+  // File changes made by missions, across threads, newest first.
+  const [edits, setEdits] = useState<{ id: string; path: string; kind: string }[]>([]);
+  const loadEdits = async () => {
+    try { setEdits(await api()('edits:list', {})); }
+    catch { setEdits([]); }
+  };
+  useEffect(() => { void loadEdits(); }, [missionDone, events.length]);
   const selectedTeam = teams.find((t_) => t_.id === teamId) || teams[0];
   const roster: string[] = selectedTeam ? JSON.parse(selectedTeam.agent_ids) : [];
   const rosterAgents = roster
@@ -219,6 +226,28 @@ export function TeamView({ teams, agents, vmes, missionRunning, events, setEvent
             <button className="cap-manage" onClick={onSettings}>{t('team.manage')} →</button>
           </aside>
         </div>
+
+        {edits.length > 0 && (
+          <div className="panel" style={{ marginTop: 14 }}>
+            <h2>{t('edits.title')}</h2>
+            <div className="edits-list">
+              {edits.slice(0, 5).map((edit) => (
+                <button
+                  key={edit.id}
+                  className="edits-action"
+                  title={`${edit.path} — ${t('edits.undo')}`}
+                  onClick={async () => {
+                    try { await api()('edits:undo', { id: edit.id }); await loadEdits(); }
+                    catch (e) { setError(String(e instanceof Error ? e.message : e)); }
+                  }}
+                >
+                  ↺ {edit.path.split(/[\\/]/).pop()}
+                  <span className="edits-kind">{t(`edits.${edit.kind}`)}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
     </section>
   );
