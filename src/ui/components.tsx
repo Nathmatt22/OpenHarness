@@ -36,7 +36,7 @@ export function AgentAvatar({ name, index, size = 28 }: { name: string; index?: 
   );
 }
 
-export function Sidebar({ data, nav, connectionLabel, connected, light, open, onClose, onNewChat, onOpenConversation, onDeleteConversation, onRenameConversation, onMoveConversation, onCreateFolder, onRenameFolder, onDeleteFolder, onChat, onTeams, onAgents, onSettings, onThemeToggle, t } : {
+export function Sidebar({ data, nav, connectionLabel, connected, light, open, onClose, onNewChat, onOpenConversation, onDeleteConversation, onRenameConversation, onMoveConversation, onCreateFolder, onRenameFolder, onDeleteFolder, onChat, onTeams, onAgents, onSettings, incognito, onIncognito, onThemeToggle, t } : {
   data: any; nav: Nav; connectionLabel: string; connected: boolean; light: boolean;
   open?: boolean; onClose?: () => void; onNewChat: () => void;
   onOpenConversation: (id: string) => void; onDeleteConversation: (id: string) => void;
@@ -46,6 +46,7 @@ export function Sidebar({ data, nav, connectionLabel, connected, light, open, on
   onRenameFolder: (id: string, name: string) => Promise<void>;
   onDeleteFolder: (id: string) => Promise<void>;
   onChat: () => void; onTeams: () => void; onAgents: () => void; onSettings: () => void;
+  incognito?: boolean; onIncognito: () => void;
   onThemeToggle: () => void; t: TFunction;
 }) {
   const folders: Folder[] = data.folders ?? [];
@@ -163,6 +164,11 @@ export function Sidebar({ data, nav, connectionLabel, connected, light, open, on
 
       <button className="btn btn-primary btn-block new-chat" onClick={onNewChat}>
         {t('side.newChat')}
+      </button>
+      <button className={`incognito-btn ${incognito ? 'active' : ''}`} onClick={onIncognito} aria-pressed={incognito}>
+        <PapIcon name="ghost" size={16} />
+        <span>{t('side.incognito')}</span>
+        {incognito && <span className="incognito-dot" />}
       </button>
 
       <nav className="side-nav">
