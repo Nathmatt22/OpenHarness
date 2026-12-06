@@ -2,7 +2,7 @@ import { Fragment, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { PapIcon } from './icons';
 import { ArtifactPanel, MessageContent, type OpenArtifact } from './ArtifactPanel';
-import { Agent, ChatMessage, Connection, Conversation, Folder, api, type AgentStep, type Attachment, type CheckpointInfo, type BrowserHandoff } from './types';
+import { Agent, ChatMessage, Connection, Conversation, Folder, api, type AgentStep, type Attachment, type CheckpointInfo, type BrowserHandoff, type ApprovalRequest } from './types';
 import { ActivityBadge, ActivitySteps, stepsFromToolMessage } from './ActivitySteps';
 import { isToolResultsMessage, stripActionLines } from '../../shared/tool-results';
 import { stripHarnessIntro } from '../../shared/harness-intro';
@@ -369,7 +369,7 @@ export function AttachmentList({ files, onRemove }: { files?: Attachment[]; onRe
   );
 }
 
-export function ChatView({ agent, agents, onAgent, messages, streaming, busy, error, text, setText, onSend, onStop, onReloadMessages, onReviseArtifact, connections, connectionId, onConnectionChange, hasConnections, activity, steps, showUsage, sentTick, attachments, onPickFiles, onRemoveAttachment, conversationId, projectPath, onPickProject, think, onThinkChange, handoff, onShowBrowser, onDismissHandoff, t } : {
+export function ChatView({ agent, agents, onAgent, messages, streaming, busy, error, text, setText, onSend, onStop, onReloadMessages, onReviseArtifact, connections, connectionId, onConnectionChange, hasConnections, activity, steps, showUsage, sentTick, attachments, onPickFiles, onRemoveAttachment, conversationId, projectPath, onPickProject, think, onThinkChange, handoff, onShowBrowser, onDismissHandoff, approval, onApproval, t } : {
   agent?: Agent; agents: Agent[]; onAgent: (id: string) => void;
   /** Open solo conversation (for per-turn checkpoints). */
   conversationId?: string;
@@ -383,6 +383,9 @@ export function ChatView({ agent, agents, onAgent, messages, streaming, busy, er
   handoff?: BrowserHandoff | null;
   onShowBrowser?: () => void;
   onDismissHandoff?: () => void;
+  /** Sensitive tool waiting for allow/deny. */
+  approval?: ApprovalRequest | null;
+  onApproval?: (approved: boolean, remember: boolean) => void;
   messages: ChatMessage[]; streaming: string; busy: boolean; error: string;
   text: string; setText: (t: string) => void; onSend: () => void; onStop: () => void;
   /** Reload the persisted messages after an artifact edit. */
@@ -579,6 +582,18 @@ export function ChatView({ agent, agents, onAgent, messages, streaming, busy, er
       </div>
 
       <div className="composer-wrap">
+        {approval && (
+          <div className="approval-card" role="alertdialog" aria-label={t('approval.title')}>
+            <strong>{t('approval.title')}</strong>
+            <p>{t('approval.body', { tool: approval.tool, reason: approval.reason })}</p>
+            <code>{approval.detail}</code>
+            <div className="form-actions">
+              <button type="button" className="btn btn-primary" onClick={() => onApproval?.(true, false)}>{t('approval.allow')}</button>
+              <button type="button" className="btn" onClick={() => onApproval?.(true, true)}>{t('approval.always')}</button>
+              <button type="button" className="btn" onClick={() => onApproval?.(false, false)}>{t('approval.deny')}</button>
+            </div>
+          </div>
+        )}
         {handoff && (
           <div className="banner info browser-handoff">
             <PapIcon name="globe" size={13} />

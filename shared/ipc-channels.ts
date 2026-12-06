@@ -18,6 +18,7 @@ export const INVOKE_CHANNELS = [
   'checkpoints:list', 'checkpoints:revert',
   'search:config', 'search:save', 'search:test',
   'browser:status', 'browser:show', 'browser:hide', 'browser:close',
+  'approval:respond',
   'folders:create', 'folders:rename', 'folders:delete',
   // chat turns and attachments
   'link:open', 'files:pick', 'edits:list', 'edits:undo',
@@ -50,5 +51,6 @@ export const EVENT_CHANNELS = [
   'teamchat:turn', 'teamchat:message',
   'conversation:updated',
   'browser:handoff',
+  'approval:request',
   'update:progress'
 ] as const;

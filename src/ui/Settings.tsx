@@ -97,7 +97,8 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
       ['agent.maxRounds', String(f.get('maxRounds') || '12')],
       ['agent.verifyCommand', String(f.get('verifyCommand') || '')],
       ['agent.nativeTools', f.get('nativeTools') ? '1' : '0'],
-      ['agent.sandbox', String(f.get('sandbox') || 'auto')]
+      ['agent.sandbox', String(f.get('sandbox') || 'auto')],
+      ['agent.approvals', f.get('approvals') ? '1' : '0']
     ];
     try {
       for (const [key, value] of values) await api()('settings:set', { key, value });
@@ -1015,6 +1016,11 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
                   </select>
                 </label>
                 <p className="card-sub" style={{ marginTop: 0 }}>{t('set.sandboxHint')}</p>
+                <label className="check-item">
+                  <input type="checkbox" name="approvals" defaultChecked={data?.settings?.['agent.approvals'] === '1'} />
+                  {t('set.approvals')}
+                </label>
+                <p className="card-sub" style={{ marginTop: 0 }}>{t('set.approvalsHint')}</p>
                 <div className="form-actions"><button className="btn btn-primary">{t('set.searchSave')}</button></div>
               </form>
             </div>

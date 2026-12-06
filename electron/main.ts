@@ -42,6 +42,7 @@ import {
   debugLogInfo, readDebugLogTail, clearDebugLog, debugLogPath
 } from './debug-log';
 import { fetchLatest, downloadInstaller, installUpdate } from './updater';
+import { approvalReason, allowedToolsValue } from './approvals';
 import { TOOL_RESULTS_PREFIX, stripActionLines, type StepKind } from '../shared/tool-results';
 import { replaceArtifactCode } from '../shared/artifacts';
 import { EVENT_CHANNELS, INVOKE_CHANNELS } from '../shared/ipc-channels';
@@ -752,6 +753,36 @@ function sandboxModeSetting(): 'off' | 'auto' | 'strict' {
   return value === 'off' || value === 'strict' ? value : 'auto';
 }
 
+function approvalsEnabled(): boolean {
+  return settingValue('agent.approvals', '0') === '1';
+}
+
+/** Tool calls waiting for the user's allow/deny answer. */
+const pendingApprovals = new Map<string, (approved: boolean) => void>();
+
+function setSetting(key: string, value: string) {
+  database().prepare('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value')
+    .run(key, value);
+}
+
+/** Ask the renderer whether a sensitive tool may run; resolve false on timeout. */
+function requestApproval(conversationId: string | undefined, call: ToolCall, input: any): Promise<boolean> {
+  const reason = approvalReason(call.name, input);
+  if (!reason) return Promise.resolve(true);
+  const allowed = new Set(settingValue('agent.approvedTools', '').split(',').map((v) => v.trim()).filter(Boolean));
+  if (!approvalsEnabled() || allowed.has(call.name) || !conversationId || !win) return Promise.resolve(true);
+  const id = randomUUID();
+  return new Promise<boolean>((resolve) => {
+    const timer = setTimeout(() => { pendingApprovals.delete(id); resolve(false); }, 5 * 60_000);
+    pendingApprovals.set(id, (approved) => {
+      clearTimeout(timer);
+      pendingApprovals.delete(id);
+      resolve(approved);
+    });
+    emit('approval:request', { id, conversationId, tool: call.name, reason, detail: toolDetail(call) });
+  });
+}
+
 const MCP_TOOL_PREFIX = 'mcp__';
 const toolNameSafe = (value: string): string => String(value).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48);
 
@@ -895,6 +926,9 @@ async function executeNativeTool(
     return failed(`Arguments JSON invalides pour ${call.name}.`);
   }
   try {
+    if (approvalReason(call.name, input) && !(await requestApproval(ctx.conversationId, call, input))) {
+      return failed('Action refusée par l’utilisateur (approbation). Propose une alternative ou explique ce que tu voulais faire.');
+    }
     if (isProjectTool(call.name)) {
       if (!ctx.root) return failed('Aucun projet ouvert dans cette conversation : demande à l’utilisateur d’ouvrir un dossier.');
       const outcome = await executeProjectTool(call.name, input, {
@@ -1638,6 +1672,17 @@ app.whenReady().then(() => {
     });
     if (result.canceled || !result.filePaths.length) return null;
     return result.filePaths[0];
+  });
+
+  /** Sensitive tool approval: the renderer answers one pending request. */
+  register('approval:respond', (data) => {
+    const id = String(data?.id ?? '');
+    const resolve = pendingApprovals.get(id);
+    if (resolve) resolve(!!data?.approved);
+    if (data?.approved && data?.remember && isString(data?.tool)) {
+      setSetting('agent.approvedTools', allowedToolsValue(settingValue('agent.approvedTools', ''), data.tool));
+    }
+    return { ok: true };
   });
 
   /** Agent browser: status and user-facing window controls. */

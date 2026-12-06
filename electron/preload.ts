@@ -15,6 +15,7 @@ const invokeChannels = new Set<string>([
   'checkpoints:list', 'checkpoints:revert',
   'search:config', 'search:save', 'search:test',
   'browser:status', 'browser:show', 'browser:hide', 'browser:close',
+  'approval:respond',
   'folders:create', 'folders:rename', 'folders:delete',
   'link:open', 'files:pick', 'edits:list', 'edits:undo',
   'chat:send', 'chat:stop',
@@ -39,6 +40,7 @@ const eventChannels = new Set<string>([
   'teamchat:turn', 'teamchat:message',
   'conversation:updated',
   'browser:handoff',
+  'approval:request',
   'update:progress'
 ]);
 

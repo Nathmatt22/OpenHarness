@@ -1353,3 +1353,14 @@ textarea.field { resize: vertical; min-height: 84px; line-height: 1.55; }
 /* Agent browser: human handoff banner */
 .browser-handoff { flex-wrap: wrap; }
 .browser-handoff .btn { padding: 2px 8px; font-size: 11px; margin-left: 4px; }
+
+/* Sensitive tool approval card */
+.approval-card {
+  display: grid; gap: 6px; margin-bottom: 8px; padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, #f0b429 35%, transparent);
+  border-radius: 10px; background: color-mix(in srgb, #f0b429 8%, var(--surface, #15181e));
+  font-size: 12px;
+}
+.approval-card p { margin: 0; color: var(--text-dim, #aab); }
+.approval-card code { display: block; max-height: 90px; overflow: auto; white-space: pre-wrap; }
+.approval-card .form-actions { margin-top: 4px; }

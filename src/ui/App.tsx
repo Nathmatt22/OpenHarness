@@ -7,7 +7,7 @@ import { PapIcon } from './icons';
 import { TeamView } from './TeamView';
 import { TeamChatView } from './TeamChatView';
 import { useAmoled, useAppData, useLang, useRealtime, useTheme, type Page } from './hooks';
-import { api, type Agent, type Attachment, type BrowserHandoff, type ChatMessage, type Connection } from './types';
+import { api, type Agent, type ApprovalRequest, type Attachment, type BrowserHandoff, type ChatMessage, type Connection } from './types';
 
 export default function App() {
   const { data, loadError, refresh } = useAppData();
@@ -35,6 +35,15 @@ export default function App() {
   // The agent browser needs a human (captcha, login, 2FA): show a banner.
   const [handoff, setHandoff] = useState<BrowserHandoff | null>(null);
   useEffect(() => api().on('browser:handoff', (info) => setHandoff(info as BrowserHandoff)), []);
+  // Sensitive tool approval (dangerous shell command, deletion, commit).
+  const [approval, setApproval] = useState<ApprovalRequest | null>(null);
+  useEffect(() => api().on('approval:request', (req) => setApproval(req as ApprovalRequest)), []);
+  const respondApproval = async (approved: boolean, remember: boolean) => {
+    const current = approval;
+    setApproval(null);
+    if (!current) return;
+    try { await api()('approval:respond', { id: current.id, approved, remember, tool: current.tool }); } catch { /* turn already gone */ }
+  };
   useEffect(() => {
     const onClick = (event: MouseEvent) => {
       const anchor = (event.target as HTMLElement | null)?.closest?.('a[href]') as HTMLAnchorElement | null;
@@ -456,6 +465,8 @@ export default function App() {
               handoff={handoff}
               onShowBrowser={() => { void api()('browser:show'); }}
               onDismissHandoff={() => setHandoff(null)}
+              approval={approval}
+              onApproval={(approved, remember) => { void respondApproval(approved, remember); }}
               onPickFiles={async () => {
                 try { const picked = await api()('files:pick'); setAttachments((current) => [...current, ...picked].slice(0, 4)); }
                 catch (e) { setError(String(e instanceof Error ? e.message : e)); }

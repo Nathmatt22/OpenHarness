@@ -10,6 +10,8 @@ export interface CheckpointInfo { id: string; label: string; created_at: string;
 export interface BrowserStatus { open: boolean; visible: boolean; url: string; title: string; }
 /** Human handoff requested by the agent browser (captcha, login…). */
 export interface BrowserHandoff { reason: string; url: string; }
+/** Sensitive tool waiting for the user's approval. */
+export interface ApprovalRequest { id: string; conversationId: string; tool: string; reason: string; detail: string; }
 /** A discussion folder shown in the sidebar. */
 export interface Folder { id: string; name: string; created_at: string; }
 /** A file the user attached to a message (payload kept inline). */
@@ -91,6 +93,7 @@ export interface Invoke {
   (channel: 'browser:show'): Promise<BrowserStatus>;
   (channel: 'browser:hide'): Promise<BrowserStatus>;
   (channel: 'browser:close'): Promise<BrowserStatus>;
+  (channel: 'approval:respond', data: { id: string; approved: boolean; tool?: string; remember?: boolean }): Promise<{ ok: boolean }>;
   (channel: 'conversation:delete', data: { id: string }): Promise<boolean>;
   (channel: 'conversation:rename', data: { id: string; title: string }): Promise<boolean>;
   (channel: 'conversation:move', data: { id: string; folderId: string | null }): Promise<boolean>;
