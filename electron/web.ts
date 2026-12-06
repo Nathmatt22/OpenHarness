@@ -3,6 +3,7 @@ import https from 'node:https';
 import net from 'node:net';
 import dns from 'node:dns';
 import { URL } from 'node:url';
+import { logEvent, logError } from './debug-log';
 
 /**
  * Constrained web access for solo (and team) conversations.
@@ -81,7 +82,9 @@ function isBlockedAddress(address: string): boolean {
 async function resolveAddresses(host: string, trusted?: boolean): Promise<string[]> {
   let records: { address: string }[];
   try { records = await dns.promises.lookup(host, { all: true, verbatim: true }) as { address: string }[]; }
-  catch { fail(`Résolution DNS impossible pour « ${host} ».`); }
+  catch (error) {
+    fail(`Résolution DNS impossible pour « ${host} » : ${error instanceof Error ? error.message : String(error)}.`);
+  }
   if (!records.length) fail(`Aucune adresse pour « ${host} ».`);
   if (trusted) return records.map((r) => r.address);
   const publicOnes = records.map((r) => r.address).filter((address) => !isBlockedAddress(address));
@@ -110,28 +113,35 @@ interface FetchResult { text: string; contentType: string; finalUrl: string; }
 export function fetchPage(rawUrl: string, options?: { timeoutMs?: number; maxBytes?: number; allowPrivateHost?: boolean }): Promise<FetchResult> {
   const timeoutMs = options?.timeoutMs ?? WEB_TIMEOUT_MS;
   const maxBytes = options?.maxBytes ?? MAX_PAGE_BYTES;
+  const requestedUrl = String(rawUrl);
+  logEvent('web', 'fetch.request', { url: requestedUrl, timeoutMs, maxBytes });
+  const rejectWith = (error: Error): Promise<FetchResult> => {
+    logError('web', 'fetch.failed', error, { url: requestedUrl });
+    return Promise.reject(error);
+  };
 
   let parsed: URL;
   try { parsed = new URL(String(rawUrl).trim()); }
-  catch { return Promise.reject(new WebPolicyError('URL invalide.')); }
+  catch { return rejectWith(new WebPolicyError('URL invalide.')); }
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    return Promise.reject(new WebPolicyError('Seuls http et https sont autorisés.'));
+    return rejectWith(new WebPolicyError('Seuls http et https sont autorisés.'));
   }
   if (!options?.allowPrivateHost && isBlockedHost(parsed.hostname)) {
-    return Promise.reject(new WebPolicyError(`« ${parsed.hostname} » pointe vers un réseau privé (accès refusé).`));
+    return rejectWith(new WebPolicyError(`« ${parsed.hostname} » pointe vers un réseau privé (accès refusé).`));
   }
   if (parsed.username || parsed.password) {
-    return Promise.reject(new WebPolicyError('URL avec identifiants refusée.'));
+    return rejectWith(new WebPolicyError('URL avec identifiants refusée.'));
   }
 
   const started = Date.now();
-  return new Promise<FetchResult>((resolve, reject) => {
+  const task = new Promise<FetchResult>((resolve, reject) => {
     const attempt = (target: URL, redirectsLeft: number) => {
       const budget = timeoutMs - (Date.now() - started);
       if (budget <= 0) { reject(new WebPolicyError('Délai dépassé.')); return; }
       resolveAddresses(target.hostname, options?.allowPrivateHost).then((addresses) => {
         if (Date.now() - started > timeoutMs) { reject(new WebPolicyError('Délai dépassé.')); return; }
         const address = addresses[0];
+        logEvent('web', 'fetch.dns', { url: target.toString(), host: target.hostname, addresses });
         const module = target.protocol === 'https:' ? https : http;
         const request = module.request({
           hostname: address,
@@ -156,6 +166,7 @@ export function fetchPage(rawUrl: string, options?: { timeoutMs?: number; maxByt
             try { next = new URL(location, target); }
             catch { reject(new WebPolicyError('Redirection invalide.')); return; }
             if (next.protocol !== 'http:' && next.protocol !== 'https:') { reject(new WebPolicyError('Redirection vers un schéma interdit.')); return; }
+            logEvent('web', 'fetch.redirect', { status, from: target.toString(), to: next.toString() });
             attempt(next, redirectsLeft - 1);
             return;
           }
@@ -194,6 +205,20 @@ export function fetchPage(rawUrl: string, options?: { timeoutMs?: number; maxByt
     };
     attempt(parsed, MAX_REDIRECTS);
   });
+  return task.then(
+    (result) => {
+      logEvent('web', 'fetch.response', {
+        url: requestedUrl, finalUrl: result.finalUrl, contentType: result.contentType,
+        characters: result.text.length, bytes: Buffer.byteLength(result.text), durationMs: Date.now() - started,
+        content: result.text
+      });
+      return result;
+    },
+    (error) => {
+      logError('web', 'fetch.failed', error, { url: requestedUrl, durationMs: Date.now() - started });
+      throw error;
+    }
+  );
 }
 
 /* ─────────────────────── HTML → markdown-ish text ─────────────────────── */
@@ -273,19 +298,28 @@ export async function searchWeb(rawQuery: string): Promise<string> {
     `https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`,
     `https://lite.duckduckgo.com/lite/?q=${encodeURIComponent(query)}`
   ];
+  logEvent('web', 'search.request', { query, endpoints });
   let lastError: unknown;
   for (const url of endpoints) {
     try {
       const page = await readWebPage(url);
-      if (page.replace(/\s+/g, '').length > 120) return page;
+      if (page.replace(/\s+/g, '').length > 120) {
+        logEvent('web', 'search.response', { query, source: url, characters: page.length, content: page });
+        return page;
+      }
       lastError = new WebPolicyError('Aucun résultat retourné.');
     } catch (e) { lastError = e; }
   }
   try {
     const wiki = await wikipediaSearch(query);
-    if (wiki) return wiki;
+    if (wiki) {
+      logEvent('web', 'search.response', { query, source: 'wikipedia', characters: wiki.length, content: wiki });
+      return wiki;
+    }
   } catch (e) { lastError = e; }
-  throw lastError instanceof Error ? lastError : new WebPolicyError('Aucun résultat de recherche.');
+  const error = lastError instanceof Error ? lastError : new WebPolicyError('Aucun résultat de recherche.');
+  logError('web', 'search.failed', error, { query, endpoints });
+  throw error;
 }
 
 /** Fetch a page and return a markdown-ish rendering for the model.
@@ -293,11 +327,17 @@ export async function searchWeb(rawQuery: string): Promise<string> {
 export async function readWebPage(rawUrl: string, options?: { timeoutMs?: number; maxBytes?: number; allowPrivateHost?: boolean }): Promise<string> {
   const { text, contentType, finalUrl } = await fetchPage(rawUrl, options);
   const isHtml = /html|xml/.test(contentType);
-  if (!isHtml) return text.slice(0, 12_000);
+  if (!isHtml) {
+    const content = text.slice(0, 12_000);
+    logEvent('web', 'read.response', { url: rawUrl, finalUrl, contentType, characters: content.length, content });
+    return content;
+  }
   const html = text;
   const title = extractTitle(html);
   const body = htmlToText(html, finalUrl);
   const content = body.slice(0, 12_000);
   const head = title ? `# ${title}\n\n` : '';
-  return `${head}${content || '(page vide)'}\n\n(URL finale : ${finalUrl})`;
+  const rendered = `${head}${content || '(page vide)'}\n\n(URL finale : ${finalUrl})`;
+  logEvent('web', 'read.response', { url: rawUrl, finalUrl, contentType, title, characters: rendered.length, content: rendered });
+  return rendered;
 }
