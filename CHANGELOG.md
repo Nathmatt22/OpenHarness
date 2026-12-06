@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.9.1 - Réponses naturelles, pièces jointes et annulation des écritures
+
+- **Réponses naturelles** : les agents intégrés ne récitent plus le gabarit « Faits / Incertitudes / Hypothèses ». Leurs instructions sont rafraîchies au démarrage, les étiquettes sont interdites dans le contrat commun, le prompt demande d’enchaîner les recherches avant de rédiger, et les réponses intermédiaires entre deux actions ne s’affichent plus comme des bulles séparées.
+- **Pièces jointes** : images, PDF et fichiers texte dans le chat simple et le tchat d’équipe (4 fichiers, 8 Mo), stockés avec le message et réaffichés dans les bulles. Claude reçoit images et PDF nativement, OpenAI reçoit images et texte.
+- **Annulation des écritures** : un journal `file_edits` restaure le contenu précédent, recrée un fichier supprimé ou retire un dossier créé. Boutons « ↺ Annuler » dans le tchat d’équipe et sur la page Équipes.
+- **Liens** : les URL des étapes `WEB_READ` et les liens http(s) des réponses s’ouvrent dans le navigateur système.
+- **Correctifs** : AMOLED fonctionne avec Claude sombre ; le bouton « pause » du menu devient une croix et le menu un hamburger.
+- **Releases automatiques** : chaque push sur `main` publie désormais une release (bump de version automatique si le push n’en contient pas), avec les installeurs Windows, Linux, macOS Intel/Apple Silicon et les APK.
+- **Android** : `versionCode` 17 et `versionName` 0.9.1.
+- Limites connues : les commandes `RUN` ne sont pas annulables, et le journal d’annulation n’est pas encore exposé sur toutes les pages.
+
 ## 0.9.0 - Agents dédiés, dossiers de discussions et texte fluide
 
 - **Page Agents** : « Agents » quitte les paramètres pour une page dédiée. On y crée un agent (nom, rôle, icône, instructions système), on le modifie et on le supprime depuis sa carte, avec un état vide clair. Les agents personnalisés restent disponibles dans le sélecteur de conversation.

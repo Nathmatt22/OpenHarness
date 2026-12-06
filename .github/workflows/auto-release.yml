@@ -1,0 +1,89 @@
+name: Auto release
+
+# Every push to main ships a release.
+#
+# A push that already bumps package.json is published by release.yml (APKs and
+# the release itself) and desktop-installers.yml (Windows, Linux and both macOS
+# dmgs), which listen for that change. Any other push lands here: the patch
+# version is bumped, the Android version follows, and the same two workflows
+# are dispatched on the new commit so the release carries every installer.
+#
+# Release notes come from the commits and pull requests of the tag
+# (--generate-notes); a CHANGELOG entry stays a deliberate, hand-written step.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: auto-release
+  cancel-in-progress: false
+
+jobs:
+  bump:
+    name: Bump patch and publish
+    # The bump commit is pushed with GITHUB_TOKEN, which triggers nothing, and
+    # the actor guard keeps a manual re-run of that commit from bumping twice.
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Skip when this push already bumps the version
+        id: check
+        run: |
+          set -euo pipefail
+          if git rev-parse -q --verify HEAD^ >/dev/null \
+            && git diff HEAD^ HEAD -- package.json | grep -qE '^[-+][[:space:]]+"version"'; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "package.json was bumped in this push: release.yml publishes it."
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Bump the patch version and the Android version
+        id: bump
+        if: steps.check.outputs.skip == 'false'
+        run: |
+          set -euo pipefail
+          npm version patch --no-git-tag-version >/dev/null
+          version="$(node -p "require('./package.json').version")"
+
+          # The in-app updater compares versionCode, so it must always grow.
+          gradle="mobile/app/build.gradle.kts"
+          code="$(sed -nE 's/^[[:space:]]*versionCode = ([0-9]+).*/\1/p' "$gradle" | head -1)"
+          sed -i -E "s/versionCode = [0-9]+/versionCode = $((code + 1))/" "$gradle"
+          sed -i -E "s/versionName = \"[^\"]*\"/versionName = \"$version\"/" "$gradle"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package.json package-lock.json "$gradle"
+          git commit -m "chore(release): v$version [skip ci]"
+          git push origin HEAD:main
+
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Bumped to v$version (commit $(git rev-parse --short HEAD))."
+
+      - name: Dispatch the release pipeline
+        if: steps.check.outputs.skip == 'false'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          # release.yml creates the release with the APKs; desktop-installers.yml
+          # then attaches the Windows, Linux and macOS installers.
+          gh workflow run release.yml --ref main
+          gh workflow run desktop-installers.yml --ref main
+          echo "Dispatched the release for v${{ steps.bump.outputs.version }}."
