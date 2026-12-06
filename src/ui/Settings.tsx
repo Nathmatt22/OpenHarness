@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { PapIcon } from './icons';
-import { Agent, Connection, DebugLogInfo, DesktopUpdate, Endpoints, Team, Vme, McpStatus, SkillInfo, api } from './types';
+import { Agent, Connection, DebugLogInfo, DesktopUpdate, Endpoints, Team, Vme, McpStatus, SkillInfo, SearchConfig, api } from './types';
 import { parseFolderFlags, encodeFolderFlags } from '../../shared/workspace-flags';
 import type { Lang, TFunction } from './i18n';
 
@@ -39,6 +39,12 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
   const [logInfo, setLogInfo] = useState<DebugLogInfo | null>(null);
   const [logTail, setLogTail] = useState('');
   const [logBusy, setLogBusy] = useState(false);
+  // Optional web-search API (provider + encrypted key kept in the main process).
+  const [searchCfg, setSearchCfg] = useState<SearchConfig | null>(null);
+  const [searchProvider, setSearchProvider] = useState('');
+  const [searchKey, setSearchKey] = useState('');
+  const [searchBusy, setSearchBusy] = useState('');
+  const [searchResult, setSearchResult] = useState('');
   const endpoints: Endpoints | undefined = data.endpoints;
   const connectionFormRef = useRef<HTMLFormElement>(null);
   const teamFormRef = useRef<HTMLFormElement>(null);
@@ -58,6 +64,61 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
 
   // Initial read is silent: the Android companion has no IPC bridge.
   useEffect(() => { void refreshLogs(false, true); }, []);
+
+  useEffect(() => {
+    void (async () => {
+      try {
+        const config = await api()('search:config');
+        setSearchCfg(config);
+        setSearchProvider(config.provider || '');
+      } catch { /* no IPC (mobile companion) */ }
+    })();
+  }, []);
+
+  const saveAgentSettings = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const f = new FormData(e.currentTarget);
+    const values: [string, string][] = [
+      ['agent.maxTokens', String(f.get('maxTokens') || '8192')],
+      ['agent.maxRounds', String(f.get('maxRounds') || '12')],
+      ['agent.verifyCommand', String(f.get('verifyCommand') || '')],
+      ['agent.nativeTools', f.get('nativeTools') ? '1' : '0']
+    ];
+    try {
+      for (const [key, value] of values) await api()('settings:set', { key, value });
+      await refresh();
+      setNotice(t('set.agentSaved'));
+    } catch (err) { setNotice(String(err instanceof Error ? err.message : err)); }
+  };
+
+  const saveSearch = async () => {
+    setSearchBusy('save');
+    try {
+      const next = await api()('search:save', { provider: searchProvider, apiKey: searchKey || undefined });
+      setSearchCfg((current) => current ? { ...current, provider: next.provider, hasKey: next.hasKey } : current);
+      setSearchKey('');
+      setNotice(t('set.searchSaved'));
+    } catch (err) { setNotice(String(err instanceof Error ? err.message : err)); }
+    finally { setSearchBusy(''); }
+  };
+
+  const testSearch = async () => {
+    setSearchBusy('test'); setSearchResult('');
+    try {
+      await api()('search:test', { provider: searchProvider, apiKey: searchKey || undefined });
+      setSearchResult(t('set.searchOk'));
+    } catch (err) { setSearchResult(String(err instanceof Error ? err.message : err)); }
+    finally { setSearchBusy(''); }
+  };
+
+  const clearSearchKey = async () => {
+    setSearchBusy('clear');
+    try {
+      const next = await api()('search:save', { provider: searchProvider, clearKey: true });
+      setSearchCfg((current) => current ? { ...current, provider: next.provider, hasKey: next.hasKey } : current);
+    } catch (err) { setNotice(String(err instanceof Error ? err.message : err)); }
+    finally { setSearchBusy(''); }
+  };
 
   const save = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -467,6 +528,8 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
             ['set-mcp', t('set.mcp')],
             ['set-skills', t('set.skills')],
             ['set-usage', t('set.usage')],
+            ['set-agent', t('set.agent')],
+            ['set-websearch', t('set.websearch')],
             ['set-logs', t('set.logs')],
             ['set-update', t('set.update')]
           ].map(([anchor, label]) => (
@@ -902,6 +965,75 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
                 {t('set.usageToggle')}
               </label>
               <p className="card-sub" style={{ marginTop: 8 }}>{t('set.usageHint')}</p>
+            </div>
+
+            <div className="card" id="set-agent">
+              <h2>{t('set.agent')}</h2>
+              <p className="card-sub">{t('set.agentSub')}</p>
+              <form className="form" onSubmit={saveAgentSettings}>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                  <label style={{ display: 'grid', gap: 6, fontSize: 12 }}>
+                    {t('set.maxTokens')}
+                    <input className="field" type="number" name="maxTokens" min={1024} max={32000} defaultValue={data?.settings?.['agent.maxTokens'] ?? '8192'} />
+                  </label>
+                  <label style={{ display: 'grid', gap: 6, fontSize: 12 }}>
+                    {t('set.maxRounds')}
+                    <input className="field" type="number" name="maxRounds" min={2} max={40} defaultValue={data?.settings?.['agent.maxRounds'] ?? '12'} />
+                  </label>
+                </div>
+                <label style={{ display: 'grid', gap: 6, fontSize: 12 }}>
+                  {t('set.verifyCommand')}
+                  <input className="field" name="verifyCommand" placeholder={t('set.verifyPlaceholder')} defaultValue={data?.settings?.['agent.verifyCommand'] ?? ''} />
+                </label>
+                <p className="card-sub" style={{ marginTop: 0 }}>{t('set.verifyHint')}</p>
+                <label className="check-item">
+                  <input type="checkbox" name="nativeTools" defaultChecked={data?.settings?.['agent.nativeTools'] !== '0'} />
+                  {t('set.nativeTools')}
+                </label>
+                <div className="form-actions"><button className="btn btn-primary">{t('set.searchSave')}</button></div>
+              </form>
+            </div>
+
+            <div className="card" id="set-websearch">
+              <h2>{t('set.websearch')}</h2>
+              <p className="card-sub">{t('set.websearchSub')}</p>
+              <div className="form">
+                <label style={{ display: 'grid', gap: 6, fontSize: 12 }}>
+                  {t('set.searchProvider')}
+                  <select className="field" value={searchProvider} onChange={(e) => { setSearchProvider(e.target.value); setSearchResult(''); }}>
+                    <option value="">{t('set.searchNone')}</option>
+                    {(searchCfg?.providers ?? []).map((provider) => (
+                      <option key={provider.id} value={provider.id}>{provider.label}</option>
+                    ))}
+                  </select>
+                </label>
+                <label style={{ display: 'grid', gap: 6, fontSize: 12 }}>
+                  {t('set.searchKey')}
+                  <input
+                    className="field"
+                    type="password"
+                    autoComplete="new-password"
+                    value={searchKey}
+                    onChange={(e) => setSearchKey(e.target.value)}
+                    placeholder={searchCfg?.hasKey
+                      ? t('set.searchKeySaved')
+                      : (searchCfg?.providers.find((provider) => provider.id === searchProvider)?.keyHint ?? '')}
+                  />
+                </label>
+                <div className="form-actions">
+                  <button type="button" className="btn btn-primary" disabled={searchBusy === 'save'} onClick={() => { void saveSearch(); }}>{t('set.searchSave')}</button>
+                  <button type="button" className="btn" disabled={!searchProvider || searchBusy === 'test'} onClick={() => { void testSearch(); }}>{searchBusy === 'test' ? t('set.searchTesting') : t('set.searchTest')}</button>
+                  {searchCfg?.hasKey && <button type="button" className="btn" onClick={() => { void clearSearchKey(); }}>{t('set.searchClear')}</button>}
+                  {searchProvider && searchCfg?.providers.find((provider) => provider.id === searchProvider)?.docs && (
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={() => { void api()('link:open', { url: searchCfg!.providers.find((provider) => provider.id === searchProvider)!.docs }); }}
+                    >{t('set.searchDocs')}</button>
+                  )}
+                </div>
+                {searchResult && <p className="card-sub" style={{ marginTop: 0 }}>{searchResult}</p>}
+              </div>
             </div>
 
             <div className="card" id="set-logs" onMouseEnter={() => { if (!logInfo || !logTail) void refreshLogs(); }}>

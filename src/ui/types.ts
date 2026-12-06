@@ -1,6 +1,11 @@
 export interface Agent { id: string; name: string; description: string; instructions: string; icon: string; tools: string; custom: number; }
 export interface Connection { id: string; name: string; type: string; base_url: string; model: string; created_at: string; }
-export interface Conversation { id: string; title: string; agent_id: string; connection_id: string | null; team_id?: string | null; folder_id?: string | null; created_at: string; }
+export interface Conversation { id: string; title: string; agent_id: string; connection_id: string | null; team_id?: string | null; folder_id?: string | null; project_path?: string | null; created_at: string; }
+/** Optional web-search API configured in Settings. */
+export interface SearchProviderInfo { id: string; label: string; endpoint: string; keyHint: string; docs: string; }
+export interface SearchConfig { providers: SearchProviderInfo[]; provider: string; hasKey: boolean; }
+/** One per-turn file checkpoint shown in a chat. */
+export interface CheckpointInfo { id: string; label: string; created_at: string; files: number; skipped: number; reverted: boolean; }
 /** A discussion folder shown in the sidebar. */
 export interface Folder { id: string; name: string; created_at: string; }
 /** A file the user attached to a message (payload kept inline). */
@@ -70,7 +75,14 @@ export interface Invoke {
   (channel: 'connection:save', data: { id?: string; name: string; type: string; baseUrl?: string; apiKey?: string; model: string }): Promise<{ id: string }>;
   (channel: 'connection:delete', data: { id: string }): Promise<boolean>;
   (channel: 'connection:test', data: { id?: string; type?: string; baseUrl?: string; apiKey?: string; model?: string }): Promise<boolean>;
-  (channel: 'conversation:create', data: { agentId: string; connectionId?: string | null; title?: string; incognito?: boolean }): Promise<{ id: string }>;
+  (channel: 'conversation:create', data: { agentId: string; connectionId?: string | null; title?: string; incognito?: boolean; projectPath?: string | null }): Promise<{ id: string }>;
+  (channel: 'conversation:setProject', data: { id: string; projectPath: string | null }): Promise<boolean>;
+  (channel: 'project:pick'): Promise<string | null>;
+  (channel: 'checkpoints:list', data: { conversationId: string }): Promise<CheckpointInfo[]>;
+  (channel: 'checkpoints:revert', data: { id: string }): Promise<{ restored: number; deleted: number; skipped: number }>;
+  (channel: 'search:config'): Promise<SearchConfig>;
+  (channel: 'search:save', data: { provider: string; apiKey?: string; clearKey?: boolean }): Promise<{ provider: string; hasKey: boolean }>;
+  (channel: 'search:test', data: { provider: string; apiKey?: string }): Promise<string>;
   (channel: 'conversation:delete', data: { id: string }): Promise<boolean>;
   (channel: 'conversation:rename', data: { id: string; title: string }): Promise<boolean>;
   (channel: 'conversation:move', data: { id: string; folderId: string | null }): Promise<boolean>;

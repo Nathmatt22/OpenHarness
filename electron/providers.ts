@@ -3,7 +3,22 @@ import { logEvent, logError } from './debug-log';
 export type ProviderType = 'claude' | 'openai' | 'custom';
 export interface ProviderInput { type: ProviderType; baseUrl?: string; apiKey?: string; model: string; }
 export interface Attachment { name: string; mime: string; size: number; kind: 'image' | 'pdf' | 'text'; data?: string; text?: string; }
-export interface ChatMessage { role: 'system' | 'user' | 'assistant'; content: string; attachments?: Attachment[]; }
+/** One native tool call (arguments kept as the raw JSON string). */
+export interface ToolCall { id: string; name: string; input: string; }
+/** One tool result fed back to the model. */
+export interface ToolResult { id: string; name: string; output: string; isError?: boolean; }
+/** One tool exposed to the model. */
+export interface ToolSpec { name: string; description: string; inputSchema: Record<string, unknown>; }
+
+export interface ChatMessage {
+  role: 'system' | 'user' | 'assistant';
+  content: string;
+  attachments?: Attachment[];
+  /** Assistant turn: tool calls requested by the model. */
+  toolCalls?: ToolCall[];
+  /** User turn: results for the previous assistant tool calls. */
+  toolResults?: ToolResult[];
+}
 
 /** Official provider endpoints. Users never configure these. */
 const OFFICIAL_ENDPOINTS: Record<Exclude<ProviderType, 'custom'>, string> = {
@@ -23,7 +38,8 @@ function estimateTokens(chars: number): number {
   return chars > 0 ? Math.max(1, Math.round(chars / 4)) : 0;
 }
 
-const DEFAULT_TIMEOUT_MS = 120000;
+const DEFAULT_TIMEOUT_MS = 300_000;
+const DEFAULT_MAX_TOKENS = 8192;
 
 interface SseFrame { event: string; data: string; }
 
@@ -51,6 +67,12 @@ async function* sseFrames(body: ReadableStream<Uint8Array>, signal?: AbortSignal
 }
 
 function fail(message: string): never { throw new Error(message); }
+
+function parseJsonInput(raw: string): unknown {
+  const text = String(raw ?? '').trim();
+  if (!text) return {};
+  try { return JSON.parse(text); } catch { return { _raw: text }; }
+}
 
 /** Claude content blocks: images and PDFs natively, text files inline. */
 function claudeContent(message: ChatMessage): unknown {
@@ -84,20 +106,86 @@ function openAiContent(message: ChatMessage): unknown {
   return parts;
 }
 
-function anthropicBody(model: string, messages: ChatMessage[], stream: boolean) {
+function anthropicMessages(messages: ChatMessage[]): unknown[] {
+  return messages.filter((message) => message.role !== 'system').map((message) => {
+    if (message.role === 'assistant') {
+      const blocks: any[] = [];
+      if (message.content) blocks.push({ type: 'text', text: message.content });
+      for (const call of message.toolCalls ?? []) {
+        blocks.push({ type: 'tool_use', id: call.id, name: call.name, input: parseJsonInput(call.input) });
+      }
+      return { role: 'assistant', content: blocks.length ? blocks : message.content };
+    }
+    if (message.toolResults?.length) {
+      const blocks: any[] = message.toolResults.map((result) => ({
+        type: 'tool_result',
+        tool_use_id: result.id,
+        content: result.output.slice(0, 100_000),
+        ...(result.isError ? { is_error: true } : {})
+      }));
+      if (message.content) blocks.push({ type: 'text', text: message.content });
+      return { role: 'user', content: blocks };
+    }
+    return { role: 'user', content: claudeContent(message) };
+  });
+}
+
+function anthropicBody(model: string, messages: ChatMessage[], stream: boolean, opts: { maxTokens?: number; cache?: boolean; tools?: ToolSpec[] } = {}) {
+  const system = messages.find((m) => m.role === 'system')?.content;
   return JSON.stringify({
     model,
-    max_tokens: 4096,
-    system: messages.find((m) => m.role === 'system')?.content,
-    messages: messages.filter((m) => m.role !== 'system').map((m) => ({ role: m.role, content: claudeContent(m) })),
+    max_tokens: opts.maxTokens ?? DEFAULT_MAX_TOKENS,
+    ...(system ? { system: [{ type: 'text', text: system, ...(opts.cache ? { cache_control: { type: 'ephemeral' } } : {}) }] } : {}),
+    ...(opts.tools?.length ? {
+      tools: opts.tools.map((tool) => ({
+        name: tool.name,
+        description: tool.description,
+        input_schema: tool.inputSchema
+      }))
+    } : {}),
+    messages: anthropicMessages(messages),
     stream
   });
 }
 
-function openAiBody(model: string, messages: ChatMessage[], stream: boolean, includeUsage = false) {
+function openAiMessages(messages: ChatMessage[]): unknown[] {
+  const out: any[] = [];
+  for (const message of messages) {
+    if (message.role === 'system') { out.push({ role: 'system', content: message.content }); continue; }
+    if (message.role === 'assistant') {
+      const entry: any = { role: 'assistant', content: message.content || null };
+      if (message.toolCalls?.length) {
+        entry.tool_calls = message.toolCalls.map((call) => ({
+          id: call.id, type: 'function', function: { name: call.name, arguments: call.input || '{}' }
+        }));
+      }
+      out.push(entry);
+      continue;
+    }
+    if (message.toolResults?.length) {
+      for (const result of message.toolResults) {
+        out.push({ role: 'tool', tool_call_id: result.id, content: result.output.slice(0, 100_000) });
+      }
+      if (message.content) out.push({ role: 'user', content: message.content });
+      continue;
+    }
+    out.push({ role: 'user', content: openAiContent(message) });
+  }
+  return out;
+}
+
+function openAiBody(model: string, messages: ChatMessage[], stream: boolean, opts: { maxTokens?: number; tools?: ToolSpec[] } = {}, includeUsage = false) {
   return JSON.stringify({
     model,
-    messages: messages.map((m) => m.role === 'system' ? m : { role: m.role, content: openAiContent(m) }),
+    messages: openAiMessages(messages),
+    ...(opts.maxTokens ? { max_tokens: opts.maxTokens } : {}),
+    ...(opts.tools?.length ? {
+      tools: opts.tools.map((tool) => ({
+        type: 'function',
+        function: { name: tool.name, description: tool.description, parameters: tool.inputSchema }
+      })),
+      tool_choice: 'auto'
+    } : {}),
     stream,
     // OpenAI only reports usage on the final stream chunk when asked to.
     ...(stream && includeUsage ? { stream_options: { include_usage: true } } : {})
@@ -163,36 +251,71 @@ export async function testProvider(provider: ProviderInput): Promise<boolean> {
   }
 }
 
-export async function* streamChat(
+/** A streamed event: visible text or one complete tool call. */
+export type ChatEvent =
+  | { type: 'text'; text: string }
+  | { type: 'tool'; id: string; name: string; input: string };
+
+export interface StreamOptions {
+  maxTokens?: number;
+  tools?: ToolSpec[];
+  /** Anthropic prompt caching on the system prompt. */
+  cache?: boolean;
+  timeoutMs?: number;
+}
+
+/**
+ * Stream one provider answer, yielding text deltas and completed tool calls.
+ * Tool-calling is native for Claude and OpenAI; custom OpenAI-compatible
+ * endpoints also receive tool definitions (the legacy markers remain parsed by
+ * the caller, so models without tool support keep working).
+ */
+export async function* streamChatEvents(
   provider: ProviderInput,
   messages: ChatMessage[],
   signal: AbortSignal,
+  opts: StreamOptions = {},
   onUsage?: (usage: TokenUsage) => void
-): AsyncGenerator<string> {
+): AsyncGenerator<ChatEvent> {
   const isClaude = provider.type === 'claude';
   const endpoint = endpointFor(provider);
   const body = isClaude
-    ? anthropicBody(provider.model, messages, true)
-    : openAiBody(provider.model, messages, true, provider.type === 'openai');
+    ? anthropicBody(provider.model, messages, true, { maxTokens: opts.maxTokens, cache: opts.cache, tools: opts.tools })
+    : openAiBody(provider.model, messages, true, { maxTokens: opts.maxTokens, tools: opts.tools }, provider.type === 'openai');
   const startedAt = Date.now();
   logEvent('model', 'request', {
-    provider: provider.type, model: provider.model, endpoint, stream: true, body: parsedBody(body)
+    provider: provider.type, model: provider.model, endpoint, stream: true,
+    tools: opts.tools?.map((tool) => tool.name), body: parsedBody(body)
   });
+
+  // External cancellation and a hard timeout share one controller.
+  const controller = new AbortController();
+  let timedOut = false;
+  const onAbort = () => controller.abort();
+  if (signal.aborted) controller.abort();
+  else signal.addEventListener('abort', onAbort, { once: true });
+  const timer = setTimeout(() => { timedOut = true; controller.abort(); }, opts.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+
   let response: Response;
   try {
     response = await fetch(endpoint, {
       method: 'POST',
-      signal,
+      signal: controller.signal,
       headers: headersFor(provider, true),
       body
     });
   } catch (error) {
-    logError('model', 'request.failed', error, {
+    clearTimeout(timer);
+    signal.removeEventListener('abort', onAbort);
+    const failure = timedOut ? new Error('Délai de réponse du fournisseur dépassé.') : error;
+    logError('model', 'request.failed', failure, {
       provider: provider.type, model: provider.model, endpoint, messages: messages.length, durationMs: Date.now() - startedAt
     });
-    throw error;
+    throw failure;
   }
   if (!response.ok) {
+    clearTimeout(timer);
+    signal.removeEventListener('abort', onAbort);
     const detail = await response.text().catch(() => 'réponse illisible');
     const error = new Error(`${response.status} — ${detail}`);
     logError('model', 'http.failed', error, {
@@ -202,6 +325,8 @@ export async function* streamChat(
     throw error;
   }
   if (!response.body) {
+    clearTimeout(timer);
+    signal.removeEventListener('abort', onAbort);
     const error = new Error('Le fournisseur n’a pas retourné de flux.');
     logError('model', 'stream.missing', error, {
       provider: provider.type, model: provider.model, endpoint, status: response.status
@@ -225,9 +350,30 @@ export async function* streamChat(
     if (onUsage) onUsage(usage);
     return usage;
   };
+
+  // Accumulators: Anthropic blocks by index, OpenAI tool calls by index.
+  const anthropicTools = new Map<number, { id: string; name: string; json: string }>();
+  const openAiTools = new Map<number, { id: string; name: string; json: string }>();
+  const emitTools = function* (): Generator<ChatEvent> {
+    if (isClaude) {
+      for (const [index, tool] of [...anthropicTools.entries()].sort((a, b) => a[0] - b[0])) {
+        if (tool.name) yield { type: 'tool', id: tool.id || `tool_${tool.name}_${index}`, name: tool.name, input: tool.json || '{}' };
+      }
+      anthropicTools.clear();
+    } else {
+      for (const [index, tool] of [...openAiTools.entries()].sort((a, b) => a[0] - b[0])) {
+        if (tool.name) yield { type: 'tool', id: tool.id || `tool_${tool.name}_${index}`, name: tool.name, input: tool.json || '{}' };
+      }
+      openAiTools.clear();
+    }
+  };
+
   try {
-    for await (const frame of sseFrames(response.body, signal)) {
-      if (frame.data === '[DONE]') return;
+    for await (const frame of sseFrames(response.body, controller.signal)) {
+      if (frame.data === '[DONE]') {
+        yield* emitTools();
+        return;
+      }
       try {
         const parsed = JSON.parse(frame.data);
         if (isClaude) {
@@ -242,28 +388,61 @@ export async function* streamChat(
             if (typeof usage.output_tokens === 'number') output = usage.output_tokens;
             reported = true;
           }
-        } else if (parsed.usage) {
-          if (typeof parsed.usage.prompt_tokens === 'number') input = parsed.usage.prompt_tokens;
-          if (typeof parsed.usage.completion_tokens === 'number') output = parsed.usage.completion_tokens;
-          reported = true;
-        }
-        const text = isClaude
-          ? (parsed.type === 'content_block_delta' ? parsed.delta?.text : undefined)
-          : parsed.choices?.[0]?.delta?.content;
-        if (typeof text === 'string' && text) {
-          outputChars += text.length;
-          responseText += text;
-          yield text;
+          if (parsed.type === 'content_block_start' && parsed.content_block?.type === 'tool_use') {
+            anthropicTools.set(Number(parsed.index) || 0, {
+              id: String(parsed.content_block.id || ''),
+              name: String(parsed.content_block.name || ''),
+              json: ''
+            });
+          }
+          if (parsed.type === 'content_block_delta' && parsed.delta?.type === 'input_json_delta') {
+            const tool = anthropicTools.get(Number(parsed.index) || 0);
+            if (tool) tool.json += String(parsed.delta.partial_json ?? '');
+          }
+          if (parsed.type === 'content_block_delta' && typeof parsed.delta?.text === 'string' && parsed.delta.text) {
+            outputChars += parsed.delta.text.length;
+            responseText += parsed.delta.text;
+            yield { type: 'text', text: parsed.delta.text };
+          }
+        } else {
+          if (parsed.usage) {
+            if (typeof parsed.usage.prompt_tokens === 'number') input = parsed.usage.prompt_tokens;
+            if (typeof parsed.usage.completion_tokens === 'number') output = parsed.usage.completion_tokens;
+            reported = true;
+          }
+          const calls = parsed.choices?.[0]?.delta?.tool_calls;
+          if (Array.isArray(calls)) {
+            for (const call of calls) {
+              const index = Number(call.index) || 0;
+              const current = openAiTools.get(index) ?? { id: '', name: '', json: '' };
+              if (call.id) current.id = String(call.id);
+              if (call.function?.name) current.name += String(call.function.name);
+              if (call.function?.arguments) current.json += String(call.function.arguments);
+              openAiTools.set(index, current);
+            }
+          }
+          const text = parsed.choices?.[0]?.delta?.content;
+          if (typeof text === 'string' && text) {
+            outputChars += text.length;
+            responseText += text;
+            yield { type: 'text', text };
+          }
         }
         if (parsed.error?.message) fail(String(parsed.error.message));
       } catch (e) {
         if (e instanceof TypeError) throw e;
       }
     }
+    yield* emitTools();
   } catch (error) {
     streamError = error;
-    throw error;
+    if (timedOut && error instanceof Error && !/délai/i.test(error.message)) {
+      streamError = new Error('Délai de réponse du fournisseur dépassé.');
+    }
+    throw streamError;
   } finally {
+    clearTimeout(timer);
+    signal.removeEventListener('abort', onAbort);
     // Always hand back a number, flagged when part of it had to be estimated.
     const usage = report(!reported || !input || !output);
     if (streamError !== undefined) {
@@ -277,6 +456,19 @@ export async function* streamChat(
         durationMs: Date.now() - startedAt, usage, output: responseText
       });
     }
+  }
+}
+
+/** Text-only compatibility wrapper used by titles, missions and older callers. */
+export async function* streamChat(
+  provider: ProviderInput,
+  messages: ChatMessage[],
+  signal: AbortSignal,
+  onUsage?: (usage: TokenUsage) => void,
+  opts: StreamOptions = {}
+): AsyncGenerator<string> {
+  for await (const event of streamChatEvents(provider, messages, signal, opts, onUsage)) {
+    if (event.type === 'text') yield event.text;
   }
 }
 

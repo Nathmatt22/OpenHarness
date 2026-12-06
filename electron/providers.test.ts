@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { streamChat, testProvider } from './providers';
+import { streamChat, streamChatEvents, testProvider } from './providers';
 describe('provider adapters',()=>{
  it('sends Claude messages to its native API and parses SSE text',async()=>{
   const fetcher=vi.spyOn(globalThis,'fetch').mockResolvedValueOnce(new Response('event: content_block_delta\ndata: {"type":"content_block_delta","delta":{"text":"Salut"}}\n\ndata: [DONE]\n\n',{status:200}));
@@ -14,5 +14,49 @@ describe('provider adapters',()=>{
   vi.spyOn(globalThis,'fetch').mockResolvedValueOnce(new Response('busy',{status:429}));
   const stream=streamChat({type:'openai',baseUrl:'https://example.test/v1',model:'m'},[{role:'user',content:'x'}],new AbortController().signal);
   await expect(stream.next()).rejects.toThrow('429');vi.restoreAllMocks();
+ });
+
+ it('parses native Anthropic tool calls and caches the system prompt',async()=>{
+  const fetcher=vi.spyOn(globalThis,'fetch').mockResolvedValueOnce(new Response([
+   'event: content_block_start',
+   'data: {"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_1","name":"read_file"}}',
+   '',
+   'event: content_block_delta',
+   'data: {"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\\"path\\":\\"src/app.ts\\"}"}}',
+   '',
+   'event: content_block_stop',
+   'data: {"type":"content_block_stop","index":0}',
+   '',
+   'data: [DONE]',
+   ''
+  ].join('\n'),{status:200}));
+  const events=[];
+  for await(const event of streamChatEvents({type:'claude',model:'test',apiKey:'secret'},[
+   {role:'system',content:'Tu es un agent.'},{role:'user',content:'Lis le fichier'}
+  ],new AbortController().signal,{cache:true,tools:[{name:'read_file',description:'read',inputSchema:{type:'object',properties:{path:{type:'string'}}}}]})) events.push(event);
+  const tool=events.find((event)=>event.type==='tool') as any;
+  expect(tool).toMatchObject({id:'toolu_1',name:'read_file'});
+  expect(JSON.parse(tool.input)).toEqual({path:'src/app.ts'});
+  const body=JSON.parse(String(fetcher.mock.calls[0][1]?.body));
+  expect(body.system[0].cache_control).toEqual({type:'ephemeral'});
+  expect(body.tools[0].name).toBe('read_file');
+  fetcher.mockRestore();
+ });
+
+ it('assembles streamed OpenAI tool call fragments',async()=>{
+  vi.spyOn(globalThis,'fetch').mockResolvedValueOnce(new Response([
+   'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","function":{"name":"grep","arguments":"{\\"pattern\\""}}]}}]}',
+   '',
+   'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":":\\"agent\\"}"}}]}}]}',
+   '',
+   'data: [DONE]',
+   ''
+  ].join('\n'),{status:200}));
+  const events=[];
+  for await(const event of streamChatEvents({type:'openai',model:'test',apiKey:'secret'},[{role:'user',content:'cherche'}],new AbortController().signal,{tools:[{name:'grep',description:'search',inputSchema:{type:'object',properties:{pattern:{type:'string'}}}}]})) events.push(event);
+  const tool=events.find((event)=>event.type==='tool') as any;
+  expect(tool).toMatchObject({id:'call_1',name:'grep'});
+  expect(JSON.parse(tool.input)).toEqual({pattern:'agent'});
+  vi.restoreAllMocks();
  });
 });

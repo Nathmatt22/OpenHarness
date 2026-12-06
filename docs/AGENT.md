@@ -1,0 +1,92 @@
+# Agent de code
+
+Le chat individuel est un agent qui travaille dans un **dossier de projet** choisi
+par l'utilisateur. Sans projet ouvert, il reste un chat avec accès web, MCP et
+skills, mais ne peut ni lire ni modifier de fichiers.
+
+## Ouvrir un projet
+
+Dans le chat, la barre sous les agents affiche le dossier courant. « Ouvrir un
+projet » choisit un dossier (dialogue système) et l'attache à la conversation
+(`conversations.project_path`). Le choix est propre à chaque conversation :
+plusieurs chats peuvent travailler dans des projets différents, et une
+conversation garde son projet quand on la rouvre.
+
+Le prompt système reçoit alors, à chaque tour :
+
+- la racine, la branche et l'état `git status` ;
+- une arborescence bornée (160 entrées, dossiers générés ignorés) ;
+- `AGENTS.md`, `CLAUDE.md`, `.openharness/rules.md` et
+  `.openharness/memory.md` s'ils existent (bornés) ;
+- la consigne de lire avant d'écrire et de vérifier après.
+
+## Outils natifs
+
+Pour les connexions Claude et OpenAI (et les endpoints compatibles qui
+supportent les outils), le modèle reçoit de vrais outils JSON au lieu des
+marqueurs texte. Les marqueurs restent actifs pour les fournisseurs sans tool
+calling et pour les équipes (politique lecture/écriture par dossier).
+
+| Outil | Rôle |
+| --- | --- |
+| `list_dir` | arborescence d'un dossier (profondeur 1-4) |
+| `read_file` | lecture avec numéros de ligne, `offset`/`limit` (max 2000 lignes) |
+| `write_file` | création/remplacement (2 Mo max) |
+| `edit_file` | remplacement d'un extrait exact, `replace_all` optionnel |
+| `delete_path` | fichier ou dossier vide (`recursive` pour un dossier plein) |
+| `grep` | regex dans les fichiers, filtre glob, `chemin:ligne: texte` |
+| `glob` | fichiers correspondant à `src/**/*.ts`, etc. |
+| `run_command` | shell réel dans le projet (stdout/stderr, code de sortie, timeout) |
+| `git_status` / `git_diff` / `git_commit` | état, diff, commit local (jamais de push) |
+| `update_plan` | plan de tâche multi-étapes |
+| `remember` | fait durable dans `.openharness/memory.md` |
+| `delegate_task` | sous-agent au contexte neuf, même projet, sans récursion |
+| `web_search` / `web_read` | recherche et lecture web (SSRF-guardées) |
+| `use_skill` | charge une skill `SKILL.md` |
+| `mcp__serveur__outil` | outils des serveurs MCP connectés |
+
+Tous les chemins sont résolus dans la racine du projet (refus des sorties par
+`..`, liens symboliques vérifiés). `run_command` est un vrai shell : il n'est
+pas confiné par un bac à sable OS, c'est le choix explicite de l'utilisateur qui
+ouvre le projet.
+
+## Checkpoints et restauration
+
+Avant chaque écriture, modification ou suppression, le contenu précédent du
+fichier est enregistré dans SQLite (`checkpoints`, `checkpoint_files`) sous le
+tour en cours. Le bouton « Restaurer » du chat liste les tours et remet tous les
+fichiers dans leur état d'avant (ou supprime ceux qui venaient d'être créés).
+Les fichiers binaires ou de plus de 1,5 Mo sont signalés « ignorés » plutôt que
+perdus silencieusement.
+
+## Vérification
+
+Si une commande de vérification est configurée (Paramètres → Agent de code,
+par exemple `npm test` ou `npm run typecheck`), l'agent est invité à la lancer
+avec `run_command`. S'il a modifié des fichiers sans le faire, le moteur lance
+la commande une fois à la fin du tour et renvoie la sortie au modèle pour qu'il
+corrige les erreurs réelles. Le brouillon intermédiaire est masqué : seule la
+réponse finale apparaît.
+
+## Réglages (Paramètres → Agent de code)
+
+- **Tokens de sortie maximum** : 1024 à 32000 (défaut 8192).
+- **Tours d'outils maximum par message** : 2 à 40 (défaut 12).
+- **Commande de vérification** : facultative.
+- **Outils natifs** : désactivables pour un endpoint compatible qui refuserait
+  les définitions d'outils (retour aux marqueurs).
+
+## Recherche web (Paramètres → Recherche web)
+
+Sans clé, `web_search` utilise DuckDuckGo (HTML) puis Wikipédia. Avec une clé,
+l'utilisateur choisit Brave, Tavily, Exa ou Serper ; la clé est chiffrée avec
+`safeStorage` et ne quitte jamais le processus principal. En cas d'échec de
+l'API, la recherche gratuite reprend en repli.
+
+## Limites connues
+
+- MCP : transport stdio uniquement (pas de HTTP/SSE ni OAuth).
+- Pas de mode headless/CLI, ni d'approbation par outil.
+- Pas de navigateur pilotable ni de capture d'écran pour vérifier une UI.
+- Les sous-agents sont séquentiels (un appel = un sous-agent).
+- Un endpoint personnalisé qui refuse `tools` doit désactiver les outils natifs.

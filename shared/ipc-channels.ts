@@ -14,6 +14,9 @@ export const INVOKE_CHANNELS = [
   // conversations and folders
   'conversation:create', 'conversation:list', 'conversation:messages',
   'conversation:delete', 'conversation:rename', 'conversation:move',
+  'conversation:setProject', 'project:pick',
+  'checkpoints:list', 'checkpoints:revert',
+  'search:config', 'search:save', 'search:test',
   'folders:create', 'folders:rename', 'folders:delete',
   // chat turns and attachments
   'link:open', 'files:pick', 'edits:list', 'edits:undo',

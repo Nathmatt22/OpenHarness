@@ -45,7 +45,9 @@ Included: isolated Electron renderer, validated IPC allowlist, local SQLite, OS-
 
 Desktop updates are checked from this repository's GitHub releases (Paramètres → Mises à jour): the app downloads the installer matching the platform and architecture (Windows setup, Linux AppImage, macOS dmg) and hands it to the system.
 
-Not yet implemented: file attachment/content tools, undo/rollback of agent file writes, concurrent/dependency-aware scheduling, provider model discovery, custom-agent duplicate/disable flows, mission resume/history UI, web-search tools, human approval gates, macOS notarization, and comprehensive end-to-end provider tests. The team workflow is sequential delegation, not a fully autonomous task-planning graph. No provider calls are mocked in the application.
+The desktop chat is a **coding agent**: open a project folder per conversation and the agent works in it with native tool calling (Claude and OpenAI) — `list_dir`, `read_file` with line ranges, `grep`, `glob`, `edit_file` (exact-snippet patch), `write_file`, `run_command`, `git_status`/`git_diff`/`git_commit`, `update_plan`, `remember` and `delegate_task` for a fresh-context sub-agent. Project `AGENTS.md`/`CLAUDE.md`/`.openharness/rules.md` and a memory file are part of the prompt, every modified file is snapshotted per turn (restore a whole turn from the chat), and an optional verification command is run after edits. Web search uses DuckDuckGo/Wikipedia by default, or Brave/Tavily/Exa/Serper with a key stored encrypted in Settings → Recherche web. See [docs/AGENT.md](docs/AGENT.md).
+
+Not yet implemented: MCP servers over HTTP/SSE (stdio only), a headless/CLI mode, an OS-level sandbox for commands, browser/vision tools, parallel sub-agent scheduling, per-agent model routing, human approval gates, macOS notarization, and comprehensive end-to-end provider tests. The team workflow is sequential delegation, not a fully autonomous task-planning graph. No provider calls are mocked in the application.
 
 ## UI
 
@@ -64,6 +66,7 @@ Renderer has `contextIsolation`, `sandbox`, and `nodeIntegration: false`; preloa
 - [docs/AGENTS.md](docs/AGENTS.md)
 - [docs/ORCHESTRATOR.md](docs/ORCHESTRATOR.md)
 - [docs/VME.md](docs/VME.md) — environnements virtuels d'équipe (PC virtuel)
+- [docs/AGENT.md](docs/AGENT.md) — agent de code : projet, outils, checkpoints, recherche web
 - [mobile/README.md](mobile/README.md) — édition Android native (Kotlin + Compose)
 
 ## License

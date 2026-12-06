@@ -4,7 +4,15 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { database, initDatabase } from './database';
 import { builtInAgents } from './agents';
-import { streamChat, testProvider, providerEndpoint, type ProviderInput, type ChatMessage, type TokenUsage, type Attachment } from './providers';
+import {
+  streamChat, streamChatEvents, testProvider, providerEndpoint,
+  type ProviderInput, type ChatMessage, type TokenUsage, type Attachment,
+  type ToolSpec, type ToolCall, type ToolResult, type ChatEvent
+} from './providers';
+import { projectToolSpecs, executeProjectTool, isProjectTool } from './agent-tools';
+import { createCheckpoint, snapshotFile, listCheckpoints, revertCheckpoint } from './checkpoints';
+import { buildProjectContext, invalidateProjectContext } from './project-context';
+import { SEARCH_PROVIDERS, isSearchProvider, searchWithProvider, type SearchProvider } from './search-api';
 import {
   listWorkspace, readWorkspaceFile, writeWorkspaceFile, deleteWorkspaceEntry, mkdirWorkspace,
   parseWorkspaceRequests, parseFolderFlags, performWorkspaceAction, runApplication, isPolicy,
@@ -75,6 +83,23 @@ function providerFor(id: string): ProviderInput {
       ? safeStorage.decryptString(Buffer.from(row.secret, 'base64'))
       : ''
   };
+}
+
+/* ─────────────────── optional web-search API ─────────────────── */
+
+/** Active search provider and decrypted key (main process only). */
+let searchRuntime: { provider: SearchProvider | ''; key: string } = { provider: '', key: '' };
+
+function loadSearchConfig() {
+  const provider = String((database().prepare("SELECT value FROM settings WHERE key='web.searchProvider'").get() as any)?.value ?? '');
+  const encrypted = String((database().prepare("SELECT value FROM settings WHERE key='web.searchKey'").get() as any)?.value ?? '');
+  let key = '';
+  try {
+    if (encrypted && safeStorage.isEncryptionAvailable()) {
+      key = safeStorage.decryptString(Buffer.from(encrypted, 'base64'));
+    }
+  } catch { key = ''; }
+  searchRuntime = { provider: isSearchProvider(provider) ? provider : '', key };
 }
 
 function emit(channel: string, data: unknown) {
@@ -393,7 +418,9 @@ async function performWebAction(request: ParsedRequest): Promise<string> {
         logEvent('web', 'action.response', { action: request.action, url: query, status: 'failed', error: 'requête vide' });
         return `WEB_CONTENT${tag} impossible : requête de recherche vide.`;
       }
-      const results = await searchWeb(query);
+      const results = await searchWeb(query, searchRuntime.provider && searchRuntime.key
+        ? { provider: searchRuntime.provider, key: searchRuntime.key }
+        : undefined);
       const result = `WEB_CONTENT${tag} recherche « ${query} »\n${results}`;
       logEvent('web', 'action.response', { action: request.action, url: query, status: 'done', characters: result.length, durationMs: Date.now() - startedAt });
       return result;
@@ -461,11 +488,16 @@ function firstConnectionId(): string | undefined {
  * Store one message; team messages carry the speaking agent's id in the
  * agent_id column so the renderer can attribute every bubble.
  */
-function saveTeamMessage(conversationId: string, role: string, content: string, agentId?: string, attachments?: Attachment[]): string {
+function saveTeamMessage(
+  conversationId: string, role: string, content: string, agentId?: string, attachments?: Attachment[],
+  toolCalls?: ToolCall[], toolResults?: ToolResult[]
+): string {
   const id = randomUUID();
-  database().prepare('INSERT INTO messages(id,conversation_id,role,content,created_at,agent_id,attachments) VALUES(?,?,?,?,?,?,?)')
+  database().prepare('INSERT INTO messages(id,conversation_id,role,content,created_at,agent_id,attachments,tool_calls,tool_results) VALUES(?,?,?,?,?,?,?,?,?)')
     .run(id, conversationId, role, content, new Date().toISOString(), agentId ?? null,
-      attachments?.length ? JSON.stringify(attachments) : null);
+      attachments?.length ? JSON.stringify(attachments) : null,
+      toolCalls?.length ? JSON.stringify(toolCalls) : null,
+      toolResults?.length ? JSON.stringify(toolResults) : null);
   return id;
 }
 
@@ -664,51 +696,290 @@ const RESPONSE_STYLE = [
  * received, which the interface keeps collapsed instead of dumping it in the
  * transcript.
  */
+/**
+ * Coding contract added on top of the common response style when native tools
+ * are available. It keeps tool usage out of the visible answer and makes the
+ * agent read before writing and verify after editing.
+ */
+const NATIVE_TOOL_GUIDE = [
+  'Tu es un agent de code qui travaille dans un projet réel avec des outils.',
+  '- Utilise les outils fournis (list_dir, read_file, grep, glob, edit_file, write_file, run_command, git_*) au lieu d’écrire des marqueurs READ/WRITE.',
+  '- Lis toujours un fichier avant de le modifier. Préfère edit_file (extrait exact) à write_file (réécriture complète).',
+  '- Pour une tâche en plusieurs étapes, appelle update_plan avec la liste des étapes puis tiens-la à jour.',
+  '- Après des modifications, lance les tests, le typecheck ou le build du projet avec run_command et corrige les erreurs réelles.',
+  '- Ne prétends jamais avoir exécuté une commande ou modifié un fichier sans l’avoir fait avec un outil.',
+  '- Ne recopie pas de gros contenus de fichiers dans ta réponse : résume ce que tu as changé.'
+].join('\n');
+
+function settingValue(key: string, fallback: string): string {
+  try {
+    const row = database().prepare('SELECT value FROM settings WHERE key=?').get(key) as any;
+    return row?.value ?? fallback;
+  } catch { return fallback; }
+}
+
+function maxTokensSetting(): number {
+  const value = Number(settingValue('agent.maxTokens', '8192')) || 8192;
+  return Math.max(1024, Math.min(32_000, value));
+}
+
+function maxRoundsSetting(): number {
+  const value = Number(settingValue('agent.maxRounds', '12')) || 12;
+  return Math.max(2, Math.min(40, value));
+}
+
+function nativeToolsSetting(): boolean {
+  return settingValue('agent.nativeTools', '1') !== '0';
+}
+
+const MCP_TOOL_PREFIX = 'mcp__';
+const toolNameSafe = (value: string): string => String(value).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48);
+
+/** Tool catalog for one turn plus the MCP name → server/tool mapping. */
+function nativeToolSpecs(root: string, allowDelegate = true): { specs: ToolSpec[]; mcp: Map<string, { server: string; tool: string }> } {
+  const specs: ToolSpec[] = root ? projectToolSpecs() : [];
+  const mcp = new Map<string, { server: string; tool: string }>();
+  for (const connection of listConnections()) {
+    if (connection.state !== 'ready') continue;
+    for (const tool of connection.tools) {
+      let name = `${MCP_TOOL_PREFIX}${toolNameSafe(connection.name)}__${toolNameSafe(tool.name)}`;
+      if (mcp.has(name)) name = `${name}_${mcp.size}`;
+      mcp.set(name, { server: connection.name, tool: tool.name });
+      specs.push({
+        name,
+        description: `${tool.description || tool.name} (outil MCP du serveur ${connection.name})`,
+        inputSchema: (tool.inputSchema as Record<string, unknown>) ?? { type: 'object', properties: {} }
+      });
+    }
+  }
+  specs.push(
+    {
+      name: 'web_search',
+      description: 'Search the live web and return result titles, URLs and snippets. Use it for news, prices, people, versions or any fact you are unsure about.',
+      inputSchema: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] }
+    },
+    {
+      name: 'web_read',
+      description: 'Fetch one http(s) page and return its readable text (title, headings, links). Read-only and SSRF-guarded.',
+      inputSchema: { type: 'object', properties: { url: { type: 'string' } }, required: ['url'] }
+    },
+    {
+      name: 'use_skill',
+      description: 'Load the full instructions of a SKILL.md available to this machine (Claude, Codex, OpenHarness or project skills).',
+      inputSchema: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] }
+    },
+    ...(allowDelegate ? [{
+      name: 'delegate_task',
+      description: 'Delegate a self-contained sub-task to another agent (fresh context, same project). Use it to explore, review or investigate in parallel without polluting your own context.',
+      inputSchema: {
+        type: 'object' as const, properties: {
+          agent_id: { type: 'string', description: 'Agent id or name (optional; defaults to the first built-in agent).' },
+          task: { type: 'string', description: 'Complete, self-contained instructions for the sub-agent.' }
+        }, required: ['task']
+      }
+    }] : [])
+  );
+  return { specs, mcp };
+}
+
+/** Timeline kind and live activity for one native tool. */
+function toolPresentation(name: string): { kind: StepKind; activity: AgentActivity; detail: string } {
+  if (name.startsWith(MCP_TOOL_PREFIX)) return { kind: 'mcp', activity: 'mcp', detail: name };
+  if (name === 'web_search' || name === 'web_read') return { kind: 'web', activity: 'web', detail: name };
+  if (name === 'use_skill') return { kind: 'skill', activity: 'skill', detail: name };
+  if (name === 'run_command' || name.startsWith('git_')) return { kind: 'run', activity: 'running', detail: name };
+  if (name === 'write_file' || name === 'edit_file' || name === 'delete_path' || name === 'remember') return { kind: 'write', activity: 'writing', detail: name };
+  return { kind: 'file', activity: 'reading', detail: name };
+}
+
+function toolDetail(call: ToolCall): string {
+  try {
+    const input = call.input ? JSON.parse(call.input) : {};
+    return String(input.path || input.command || input.pattern || input.url || input.query || input.name || call.name).slice(0, 300);
+  } catch { return call.name; }
+}
+
+/** Execute one native tool call; failures are returned as tool errors. */
+async function executeNativeTool(
+  call: ToolCall,
+  ctx: {
+    root: string; signal: AbortSignal; checkpointId: string;
+    mcp: Map<string, { server: string; tool: string }>;
+    conversationId?: string;
+  }
+): Promise<ToolResult> {
+  const failed = (output: string): ToolResult => ({ id: call.id, name: call.name, output, isError: true });
+  let input: any;
+  try {
+    input = call.input?.trim() ? JSON.parse(call.input) : {};
+  } catch {
+    return failed(`Arguments JSON invalides pour ${call.name}.`);
+  }
+  try {
+    if (isProjectTool(call.name)) {
+      if (!ctx.root) return failed('Aucun projet ouvert dans cette conversation : demande à l’utilisateur d’ouvrir un dossier.');
+      const outcome = await executeProjectTool(call.name, input, {
+        root: ctx.root,
+        signal: ctx.signal,
+        onBeforeWrite: (absolute) => snapshotFile(database(), ctx.checkpointId, ctx.root, absolute)
+      });
+      return { id: call.id, name: call.name, output: outcome.output, isError: outcome.isError };
+    }
+    if (call.name === 'web_search' || call.name === 'web_read') {
+      const query = call.name === 'web_search' ? String(input.query ?? '') : String(input.url ?? '');
+      const text = await performWebAction({
+        action: call.name === 'web_search' ? 'WEB_SEARCH' : 'WEB_READ',
+        path: query, content: ''
+      });
+      return { id: call.id, name: call.name, output: text, isError: /impossible/i.test(text.split('\n')[0]) };
+    }
+    if (call.name === 'use_skill') {
+      const id = String(input.name ?? '').trim();
+      if (!id) return failed('Nom de skill requis.');
+      const skill = loadSkill(app.getPath('home'), id, ctx.root || process.cwd());
+      return {
+        id: call.id, name: call.name,
+        output: `SKILL ${skill.name} (source : ${skill.source}${skill.files.length ? `, fichiers : ${skill.files.join(', ')}` : ''})\n${skill.body}`
+      };
+    }
+    if (call.name === 'delegate_task') {
+      const task = String(input.task ?? '').trim();
+      if (!task) return failed('task est requis.');
+      const wanted = String(input.agent_id ?? '').trim();
+      const target = (wanted
+        ? (database().prepare('SELECT * FROM agents WHERE id=? OR lower(name)=lower(?) LIMIT 1').get(wanted, wanted) as any)
+        : null) ?? (database().prepare('SELECT * FROM agents ORDER BY custom, name LIMIT 1').get() as any);
+      if (!target) return failed('Aucun agent disponible pour déléguer.');
+      const parent = ctx.conversationId
+        ? database().prepare('SELECT connection_id FROM conversations WHERE id=?').get(ctx.conversationId) as any
+        : null;
+      const subConversation = randomUUID();
+      database().prepare('INSERT INTO conversations(id,title,agent_id,connection_id,created_at,incognito,project_path) VALUES(?,?,?,?,?,0,?)')
+        .run(subConversation, `Sous-tâche — ${task.slice(0, 40)}`, target.id, parent?.connection_id ?? null, new Date().toISOString(), ctx.root || null);
+      try {
+        saveMessage(subConversation, 'user', task);
+        const result = await runAgentTurn(subConversation, target.instructions,
+          { folders: ctx.root ? [ctx.root] : [], writable: ctx.root ? new Set([ctx.root]) : new Set<string>(), allowRun: !!ctx.root },
+          ctx.signal, { agentId: target.id, projectRoot: ctx.root, nativeTools: !!ctx.root, maxRounds: 8, allowDelegate: false });
+        return { id: call.id, name: call.name, output: result || '(le sous-agent n’a rien renvoyé)' };
+      } finally {
+        try {
+          database().prepare('DELETE FROM messages WHERE conversation_id=?').run(subConversation);
+          database().prepare('DELETE FROM checkpoints WHERE conversation_id=?').run(subConversation);
+          database().prepare('DELETE FROM conversations WHERE id=?').run(subConversation);
+        } catch { /* temporary conversation cleanup is best-effort */ }
+      }
+    }
+    const mapped = ctx.mcp.get(call.name);
+    if (mapped) {
+      const connection = listConnections().find((c) => c.name === mapped.server);
+      if (!connection) return failed(`Serveur MCP « ${mapped.server} » inconnu.`);
+      if (connection.state !== 'ready') await connection.start(ctx.signal);
+      const result = await connection.callTool(mapped.tool, JSON.stringify(input ?? {}), ctx.signal);
+      return { id: call.id, name: call.name, output: result.text, isError: result.isError };
+    }
+    return failed(`Outil inconnu : ${call.name}.`);
+  } catch (error) {
+    return failed(error instanceof Error ? error.message : String(error));
+  }
+}
+
+/**
+ * Provider history, including native tool calls/results. A dangling tool call
+ * (app interrupted before its result was stored) is flattened to plain text so
+ * Anthropic/OpenAI never receive an unmatched tool_use.
+ */
+function loadAgentHistory(conversationId: string): ChatMessage[] {
+  const rows = database()
+    .prepare('SELECT role,content,attachments,tool_calls,tool_results FROM messages WHERE conversation_id=? ORDER BY created_at,rowid')
+    .all(conversationId) as any[];
+  const messages: ChatMessage[] = rows.map((row) => {
+    const message: ChatMessage = { role: row.role, content: row.content, attachments: rowAttachments(row.attachments) };
+    if (row.tool_calls) {
+      try { message.toolCalls = JSON.parse(row.tool_calls); } catch { /* ignore corrupt row */ }
+    }
+    if (row.tool_results) {
+      try { message.toolResults = JSON.parse(row.tool_results); } catch { /* ignore corrupt row */ }
+    }
+    return message;
+  });
+  return messages.map((message, index) => {
+    if (!message.toolCalls?.length) return message;
+    const next = messages[index + 1];
+    if (next?.toolResults?.length) return message;
+    return { ...message, toolCalls: undefined, content: message.content || '[appel d’outil interrompu]' };
+  });
+}
+
+/**
+ * Run one participant turn: native tool loop for Claude/OpenAI connections,
+ * legacy full-line markers for providers without tool calling (and for team
+ * folders, whose read/write policy lives in workspace.ts).
+ */
 async function runAgentTurn(
   conversationId: string,
   instructions: string,
   ws: WorkspaceFolders,
   signal: AbortSignal,
-  opts?: { agentId?: string; maxRounds?: number; missionId?: string; teamId?: string; extraSystem?: string }
+  opts?: {
+    agentId?: string; maxRounds?: number; missionId?: string; teamId?: string;
+    extraSystem?: string; projectRoot?: string; nativeTools?: boolean; allowDelegate?: boolean;
+  }
 ): Promise<string> {
-  const maxRounds = opts?.maxRounds ?? 3;
+  const projectRoot = opts?.projectRoot || '';
+  const native = opts?.nativeTools ?? false;
+  const maxRounds = opts?.maxRounds ?? (opts?.nativeTools ? maxRoundsSetting() : 3);
   let content = '';
   const budget = { writeBytes: 0 };
-  // Every agent gets the same brevity/tool-output contract on top of its own
-  // instructions (short answers, real data only, no raw page dumps). Harness
-  // capabilities (MCP, skills, web access) ride here too, never in the user's
-  // message: they steer the agent without showing up as the user's words.
-  const system = `${instructions}\n\n${RESPONSE_STYLE}${opts?.extraSystem ? `\n\n${opts.extraSystem}` : ''}`;
+  const verifyCommand = projectRoot ? settingValue('agent.verifyCommand', '') : '';
+  const projectContext = projectRoot ? buildProjectContext(projectRoot) : '';
+  const guide = native ? `${NATIVE_TOOL_GUIDE}${verifyCommand ? `\n- Commande de vérification du projet : \`${verifyCommand}\`. Lance-la avec run_command après tes modifications et corrige les erreurs réelles.` : ''}` : '';
+  const system = `${instructions}\n\n${RESPONSE_STYLE}${guide ? `\n\n${guide}` : ''}${projectContext ? `\n\n${projectContext}` : ''}${opts?.extraSystem ? `\n\n${opts.extraSystem}` : ''}`;
   const turnStartedAt = Date.now();
+  const checkpointId = projectRoot ? createCheckpoint(database(), conversationId, new Date().toISOString()) : '';
+  let editsThisTurn = 0;
+  let lastText = '';
+  let verified = false;
   logEvent('agent', 'turn.start', {
     conversationId, agentId: opts?.agentId, teamId: opts?.teamId, missionId: opts?.missionId,
-    maxRounds, folders: ws.folders, writable: [...ws.writable], allowRun: ws.allowRun,
+    maxRounds, native, projectRoot, folders: ws.folders, writable: [...ws.writable], allowRun: ws.allowRun,
     instructions, system
   });
   try {
     for (let round = 1; round <= maxRounds; round += 1) {
       const conversation = database().prepare('SELECT * FROM conversations WHERE id=?').get(conversationId) as any;
       const provider = providerFor(conversation?.connection_id || firstConnectionId());
-      const history = (database().prepare('SELECT role,content,attachments FROM messages WHERE conversation_id=? ORDER BY created_at')
-        .all(conversationId) as any[]).map((row) => ({ role: row.role, content: row.content, attachments: rowAttachments(row.attachments) }));
+      const history = loadAgentHistory(conversationId);
+      const tools = native && nativeToolsSetting() ? nativeToolSpecs(projectRoot, opts?.allowDelegate !== false) : null;
       const thinkingId = randomUUID();
       emitStep(conversationId, { id: thinkingId, kind: 'thinking', status: 'running' }, opts);
       setActivity(conversationId, 'thinking', opts?.agentId, opts?.missionId);
       content = '';
       let usage: TokenUsage | undefined;
+      const toolCalls: ToolCall[] = [];
       const startedAt = Date.now();
-      for await (const delta of streamChat(
-        provider,
-        [{ role: 'system', content: system }, ...history],
-        signal,
-        (reported) => { usage = reported; }
-      )) {
-        content += delta;
-        emit('chat:delta', { id: conversationId, streamId: conversationId, delta, agentId: opts?.agentId });
+      const streamOptions = { tools: tools?.specs.length ? tools.specs : undefined, maxTokens: maxTokensSetting(), cache: provider.type === 'claude' };
+      const events: AsyncIterable<ChatEvent | string> = tools?.specs.length
+        ? streamChatEvents(provider, [{ role: 'system', content: system }, ...history], signal, streamOptions, (reported) => { usage = reported; })
+        : streamChat(provider, [{ role: 'system', content: system }, ...history], signal, (reported) => { usage = reported; }, { maxTokens: maxTokensSetting(), cache: provider.type === 'claude' });
+      for await (const event of events) {
+        if (typeof event === 'string') {
+          content += event;
+          emit('chat:delta', { id: conversationId, streamId: conversationId, delta: event, agentId: opts?.agentId });
+          continue;
+        }
+        if (event.type === 'text') {
+          content += event.text;
+          emit('chat:delta', { id: conversationId, streamId: conversationId, delta: event.text, agentId: opts?.agentId });
+        } else {
+          toolCalls.push({ id: event.id, name: event.name, input: event.input });
+        }
       }
-      const messageId = saveTeamMessage(conversationId, 'assistant', content, opts?.agentId);
+      lastText = content;
+      const messageId = saveTeamMessage(conversationId, 'assistant', content, opts?.agentId, undefined,
+        toolCalls.length ? toolCalls : undefined);
       recordUsage(messageId, usage, Date.now() - startedAt);
-      const requests = parseWorkspaceRequests(content);
+      const requests = toolCalls.length ? [] : parseWorkspaceRequests(content);
       // The model's own words in this round, without the action markers: that is
       // the "reflection" a user can expand on the thinking step.
       const draft = stripActionLines(content);
@@ -718,11 +989,85 @@ async function runAgentTurn(
       }, opts);
       logEvent('agent', 'round', {
         conversationId, agentId: opts?.agentId, missionId: opts?.missionId, round,
-        content, draft, actions: requests.map((r) => ({ action: r.action, path: r.path, tag: r.tag || null })),
+        content, draft, toolCalls, actions: requests.map((r) => ({ action: r.action, path: r.path, tag: r.tag || null })),
         durationMs: Date.now() - startedAt, usage
       });
-      if (!requests.length || round >= maxRounds) {
+
+      // Native tool calls: execute them, store every result against the
+      // assistant message, then let the model continue from the results.
+      if (toolCalls.length) {
+        const results: ToolResult[] = [];
+        for (const call of toolCalls) {
+          const presentation = toolPresentation(call.name);
+          const detail = toolDetail(call) || presentation.detail;
+          const stepId = call.id || randomUUID();
+          const actionStartedAt = Date.now();
+          emitStep(conversationId, { id: stepId, kind: presentation.kind, detail, status: 'running' }, opts);
+          setActivity(conversationId, presentation.activity, opts?.agentId, opts?.missionId, detail);
+          logEvent('agent', 'tool.request', {
+            conversationId, agentId: opts?.agentId, missionId: opts?.missionId, round,
+            tool: call.name, input: call.input
+          });
+          const result = await executeNativeTool(call, {
+            root: projectRoot, signal, checkpointId, mcp: tools?.mcp ?? new Map(), conversationId
+          });
+          if (!result.isError && ['write_file', 'edit_file', 'delete_path'].includes(call.name)) editsThisTurn += 1;
+          if (call.name === 'run_command' && verifyCommand && call.input.includes(verifyCommand)) verified = true;
+          results.push(result);
+          const failed = !!result.isError;
+          emitStep(conversationId, {
+            id: stepId, kind: presentation.kind, detail, status: failed ? 'failed' : 'done',
+            text: result.output.length > 12000 ? `${result.output.slice(0, 12000)}…` : result.output
+          }, opts);
+          logEvent('agent', 'tool.response', {
+            conversationId, agentId: opts?.agentId, missionId: opts?.missionId, round,
+            tool: call.name, status: failed ? 'failed' : 'done',
+            durationMs: Date.now() - actionStartedAt, result: result.output
+          });
+        }
+        saveTeamMessage(conversationId, 'user', '', opts?.agentId, undefined, undefined, results);
+        invalidateProjectContext(projectRoot || undefined);
+        if (round >= maxRounds) {
+          const note = content.trim() || `Limite de ${maxRounds} tours atteinte. Dis à l’utilisateur où tu en es et ce qu’il reste à faire.`;
+          logEvent('agent', 'turn.end', { conversationId, agentId: opts?.agentId, durationMs: Date.now() - turnStartedAt, content: note, reason: 'max-rounds' });
+          return note;
+        }
+        continue;
+      }
+
+      // Legacy marker path (custom providers, team folders, virtual machines).
+      if (!requests.length) {
+        // Automatic verification: after real edits, run the configured project
+        // check once and feed the output back so the agent can fix failures.
+        if (verifyCommand && editsThisTurn > 0 && !verified && round < maxRounds) {
+          verified = true;
+          const stepId = randomUUID();
+          const startedVerify = Date.now();
+          emitStep(conversationId, { id: stepId, kind: 'run', detail: verifyCommand, status: 'running' }, opts);
+          setActivity(conversationId, 'running', opts?.agentId, opts?.missionId, verifyCommand);
+          logEvent('agent', 'verify.start', { conversationId, command: verifyCommand, edits: editsThisTurn });
+          const outcome = await executeProjectTool('run_command', { command: verifyCommand, timeout_ms: 300_000 }, {
+            root: projectRoot, signal
+          });
+          emitStep(conversationId, {
+            id: stepId, kind: 'run', detail: verifyCommand, status: outcome.isError ? 'failed' : 'done',
+            text: outcome.output.length > 12000 ? `${outcome.output.slice(0, 12000)}…` : outcome.output
+          }, opts);
+          // The intermediate draft is superseded by the post-verification answer.
+          database().prepare('UPDATE messages SET hidden=1 WHERE id=?').run(messageId);
+          saveTeamMessage(conversationId, 'user',
+            `${TOOL_RESULTS_PREFIX} (vérification automatique du projet) :\nRUN_RESULT ${verifyCommand}\n${outcome.output}\n\n` +
+            'Corrige les erreurs réelles si nécessaire, puis réponds à l’utilisateur.');
+          logEvent('agent', 'verify.done', {
+            conversationId, command: verifyCommand, failed: !!outcome.isError, durationMs: Date.now() - startedVerify
+          });
+          continue;
+        }
         logEvent('agent', 'turn.end', { conversationId, agentId: opts?.agentId, durationMs: Date.now() - turnStartedAt, content });
+        return content;
+      }
+      if (round >= maxRounds) {
+        logEvent('agent', 'turn.end', { conversationId, agentId: opts?.agentId, durationMs: Date.now() - turnStartedAt, content, reason: 'max-rounds' });
         return content;
       }
       const results: string[] = [];
@@ -762,11 +1107,17 @@ async function runAgentTurn(
           } else if (isVm) {
             result = `${request.action}_RESULT${request.tag ? ` [${request.tag}]` : ''} refusé — aucun environnement virtuel n’est rattaché à cette conversation.`;
           } else {
+            if (request.action === 'WRITE' || request.action === 'DELETE' || request.action === 'MKDIR') editsThisTurn += 1;
             result = await performWorkspaceAction({
               ...ws,
-              journal: (edit) => database().prepare(
-                'INSERT INTO file_edits(id,conversation_id,path,before,after,kind,created_at,undone) VALUES(?,?,?,?,?,?,?,0)'
-              ).run(randomUUID(), conversationId, edit.path, edit.before, edit.after, edit.kind, new Date().toISOString())
+              journal: (edit) => {
+                if (projectRoot && edit.path) {
+                  try { snapshotFile(database(), checkpointId, projectRoot, edit.path); } catch { /* checkpoint best-effort */ }
+                }
+                database().prepare(
+                  'INSERT INTO file_edits(id,conversation_id,path,before,after,kind,created_at,undone) VALUES(?,?,?,?,?,?,?,0)'
+                ).run(randomUUID(), conversationId, edit.path, edit.before, edit.after, edit.kind, new Date().toISOString());
+              }
             }, request, budget);
           }
         }
@@ -787,9 +1138,13 @@ async function runAgentTurn(
       saveTeamMessage(conversationId, 'user',
         `${TOOL_RESULTS_PREFIX} (dossiers assignés) :\n${results.join('\n\n')}\n\n` +
         'Continue à partir de ces résultats. Ces lignes outil ne sont pas des réponses de l’utilisateur.');
+      invalidateProjectContext(projectRoot || undefined);
     }
-    logEvent('agent', 'turn.end', { conversationId, agentId: opts?.agentId, durationMs: Date.now() - turnStartedAt, content });
-    return content;
+    logEvent('agent', 'turn.end', {
+      conversationId, agentId: opts?.agentId, durationMs: Date.now() - turnStartedAt,
+      content: lastText, edits: editsThisTurn
+    });
+    return lastText;
   } catch (error) {
     logError('agent', 'turn.failed', error, {
       conversationId, agentId: opts?.agentId, teamId: opts?.teamId, missionId: opts?.missionId,
@@ -800,6 +1155,7 @@ async function runAgentTurn(
     setActivity(conversationId, 'idle', opts?.agentId, opts?.missionId);
   }
 }
+
 
 function saveMessage(conversationId: string, role: string, content: string, attachments?: Attachment[]) {
   saveTeamMessage(conversationId, role, content, undefined, attachments);
@@ -812,13 +1168,21 @@ function saveMessage(conversationId: string, role: string, content: string, atta
  */
 function visibleMessages(rows: any[]): any[] {
   return rows.filter((row, index) => {
+    // Native tool results are plumbing for the model, never a user bubble.
+    if (row.tool_results || row.hidden) return false;
     if (row.role !== 'assistant') return true;
     if (!String(row.content ?? '').trim()) return false;
     const hasMarker = parseWorkspaceRequests(row.content, 1).length > 0;
-    const followedByToolResults = rows.slice(index + 1)
-      .some((next) => next.role === 'user' && String(next.content).startsWith(TOOL_RESULTS_PREFIX));
-    return !(hasMarker && followedByToolResults);
-  }).map((row) => ({ ...row, attachments: rowAttachments(row.attachments) }));
+    const hasToolCalls = !!row.tool_calls;
+    const followedByToolResults = rows.slice(index + 1).some((next) =>
+      next.tool_results || (next.role === 'user' && String(next.content).startsWith(TOOL_RESULTS_PREFIX)));
+    return !((hasMarker || hasToolCalls) && followedByToolResults);
+  }).map((row) => ({
+    ...row,
+    attachments: rowAttachments(row.attachments),
+    tool_calls: undefined,
+    tool_results: undefined
+  }));
 }
 
 const DEFAULT_TITLES = new Set(['Nouvelle conversation', 'New conversation', 'Conversation incognito']);
@@ -897,6 +1261,7 @@ async function answer(conversationId: string, agentId: string, streamKey: string
 app.whenReady().then(() => {
   initDatabase();
   const d = database();
+  loadSearchConfig();
   const debugSetting = d.prepare('SELECT value FROM settings WHERE key=?').get('debug.logging') as any;
   configureDebugLog({
     directory: path.join(app.getPath('userData'), 'logs'),
@@ -959,7 +1324,7 @@ app.whenReady().then(() => {
   register('app:init', () => ({
     agents: d.prepare('SELECT * FROM agents ORDER BY custom,name').all(),
     connections: d.prepare('SELECT id,name,type,base_url,model,created_at FROM connections ORDER BY created_at').all(),
-    conversations: d.prepare('SELECT id,title,agent_id,connection_id,team_id,folder_id,created_at FROM conversations WHERE incognito=0 ORDER BY created_at DESC').all(),
+    conversations: d.prepare('SELECT id,title,agent_id,connection_id,team_id,folder_id,project_path,created_at FROM conversations WHERE incognito=0 ORDER BY created_at DESC').all(),
     folders: d.prepare('SELECT id,name,created_at FROM folders ORDER BY name').all(),
     teams: d.prepare('SELECT id,name,agent_ids,folders,allow_run,virtual_machine,vm_allow_run,created_at FROM teams ORDER BY created_at DESC').all(),
     vmes: listVmeRows(),
@@ -994,6 +1359,40 @@ app.whenReady().then(() => {
     if (p.key.trim() === 'debug.logging') setDebugLogEnabled(value === '1');
     logEvent('settings', 'set', { key: p.key.trim(), value });
     return true;
+  });
+
+  /** Search provider choices and whether a key is already stored. */
+  register('search:config', () => ({
+    providers: SEARCH_PROVIDERS,
+    provider: searchRuntime.provider,
+    hasKey: !!searchRuntime.key
+  }));
+
+  register('search:save', (p: any) => {
+    const provider = isSearchProvider(p?.provider) ? p.provider : '';
+    d.prepare("INSERT INTO settings(key,value) VALUES('web.searchProvider',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value")
+      .run(provider);
+    if (p?.clearKey) {
+      d.prepare("DELETE FROM settings WHERE key='web.searchKey'").run();
+      searchRuntime.key = '';
+    } else if (isString(p?.apiKey) && p.apiKey.trim()) {
+      if (!safeStorage.isEncryptionAvailable()) fail('Chiffrement système indisponible.');
+      const encrypted = safeStorage.encryptString(p.apiKey.trim()).toString('base64');
+      d.prepare("INSERT INTO settings(key,value) VALUES('web.searchKey',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value")
+        .run(encrypted);
+      searchRuntime.key = p.apiKey.trim();
+    }
+    searchRuntime.provider = provider;
+    logEvent('settings', 'search.saved', { provider, hasKey: !!searchRuntime.key });
+    return { provider: searchRuntime.provider, hasKey: !!searchRuntime.key };
+  });
+
+  register('search:test', async (p: any) => {
+    const provider = isSearchProvider(p?.provider) ? p.provider : searchRuntime.provider;
+    if (!provider) fail('Choisissez un fournisseur de recherche.');
+    const key = isString(p?.apiKey) && p.apiKey.trim() ? p.apiKey.trim() : searchRuntime.key;
+    if (!key) fail('Ajoutez une clé API de recherche.');
+    return searchWithProvider(provider, key, 'OpenHarness agent', undefined);
   });
 
   // Text clipboard for the renderer's right-click menu: the sandboxed renderer
@@ -1075,9 +1474,55 @@ app.whenReady().then(() => {
     const connectionId = isString(p.connectionId) && p.connectionId ? p.connectionId : null;
     if (connectionId && !connectionRow(connectionId)) fail('Connexion inconnue.');
     const incognito = p?.incognito ? 1 : 0;
-    d.prepare('INSERT INTO conversations(id,title,agent_id,connection_id,created_at,incognito) VALUES(?,?,?,?,?,?)')
-      .run(id, isString(p.title) && p.title.trim() ? p.title.trim() : (incognito ? 'Conversation incognito' : 'Nouvelle conversation'), p.agentId, connectionId, new Date().toISOString(), incognito);
+    let projectPath: string | null = null;
+    if (isString(p?.projectPath) && p.projectPath.trim()) {
+      const candidate = p.projectPath.trim();
+      let valid = false;
+      try { valid = fs.statSync(candidate).isDirectory(); } catch { valid = false; }
+      if (!valid) fail('Dossier de projet introuvable.');
+      projectPath = candidate;
+    }
+    d.prepare('INSERT INTO conversations(id,title,agent_id,connection_id,created_at,incognito,project_path) VALUES(?,?,?,?,?,?,?)')
+      .run(id, isString(p.title) && p.title.trim() ? p.title.trim() : (incognito ? 'Conversation incognito' : 'Nouvelle conversation'), p.agentId, connectionId, new Date().toISOString(), incognito, projectPath);
     return { id };
+  });
+
+  /** Attach (or detach) the project folder a conversation works in. */
+  register('conversation:setProject', (p: any) => {
+    if (!isString(p?.id)) fail('Conversation requise.');
+    let projectPath: string | null = null;
+    if (isString(p?.projectPath) && p.projectPath.trim()) {
+      const candidate = p.projectPath.trim();
+      let valid = false;
+      try { valid = fs.statSync(candidate).isDirectory(); } catch { valid = false; }
+      if (!valid) fail('Dossier de projet introuvable.');
+      projectPath = candidate;
+    }
+    d.prepare('UPDATE conversations SET project_path=? WHERE id=?').run(projectPath, p.id);
+    invalidateProjectContext(projectPath || undefined);
+    return true;
+  });
+
+  /** Native folder picker for a conversation's project. */
+  register('project:pick', async () => {
+    const result = await dialog.showOpenDialog(win, {
+      properties: ['openDirectory'],
+      title: 'Ouvrir un projet'
+    });
+    if (result.canceled || !result.filePaths.length) return null;
+    return result.filePaths[0];
+  });
+
+  /** Per-turn checkpoints: list and restore the files an agent turn touched. */
+  register('checkpoints:list', (p: any) => {
+    if (!isString(p?.conversationId)) return [];
+    return listCheckpoints(d, p.conversationId, Number(p?.limit) || 20);
+  });
+  register('checkpoints:revert', (p: any) => {
+    if (!isString(p?.id)) fail('Point de restauration requis.');
+    const result = revertCheckpoint(d, p.id);
+    invalidateProjectContext();
+    return result;
   });
 
   register('conversation:delete', (p: any) => {
@@ -1297,8 +1742,16 @@ app.whenReady().then(() => {
     const signal = new AbortController();
     controllers.set(p.conversationId, signal);
     try {
+      const conversation = d.prepare('SELECT project_path FROM conversations WHERE id=?').get(p.conversationId) as any;
+      let projectRoot = typeof conversation?.project_path === 'string' ? conversation.project_path : '';
+      if (projectRoot) {
+        try { if (!fs.statSync(projectRoot).isDirectory()) projectRoot = ''; } catch { projectRoot = ''; }
+      }
+      const workspace: WorkspaceFolders = projectRoot
+        ? { folders: [projectRoot], writable: new Set([projectRoot]), allowRun: true }
+        : { folders: [], writable: new Set<string>(), allowRun: false };
       const result = await withLogSuppression(incognito, () => runAgentTurn(p.conversationId, a.instructions,
-        { folders: [], writable: new Set(), allowRun: false }, signal.signal, { agentId: p.agentId, extraSystem: intro }));
+        workspace, signal.signal, { agentId: p.agentId, extraSystem: intro, projectRoot, nativeTools: !!projectRoot }));
       void autoTitle(p.conversationId);
       return result;
     } catch (e) {

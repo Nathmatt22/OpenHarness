@@ -56,6 +56,8 @@ export default function App() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [connectionId, setConnectionId] = useState('');
+  // Project folder the current solo conversation works in (coding agent).
+  const [projectPath, setProjectPath] = useState('');
   const [sidebarOpen, setSidebarOpen] = useState(false);
   // Incremented on every send: the view pins the user's message at the top.
   const [sentTick, setSentTick] = useState(0);
@@ -126,6 +128,7 @@ export default function App() {
     if (conv?.team_id) { setMode('teamchat'); setPage('chat'); activateTeamConv(id); return; }
     setPage('chat'); setMode('solo');
     setConversationId(id); resetStream(); setError('');
+    setProjectPath((conv as any)?.project_path || '');
     if (conv) setAgentId(conv.agent_id);
     setMessages(await api()('conversation:messages', { id }));
   };
@@ -135,7 +138,19 @@ export default function App() {
     await leaveIncognito();
     setMode('solo'); setPage('chat');
     setConversationId(''); setMessages([]); resetStream(); setError('');
+    setProjectPath('');
     setAgentId(currentAgent.id);
+  };
+
+  /** Pick a project folder; applies immediately to an open conversation. */
+  const pickProject = async () => {
+    try {
+      const chosen = await api()('project:pick');
+      if (!chosen) return;
+      if (conversationId) await api()('conversation:setProject', { id: conversationId, projectPath: chosen });
+      setProjectPath(chosen);
+      await refresh();
+    } catch (e) { setError(String(e instanceof Error ? e.message : e)); }
   };
 
   /** One solo turn: used by the composer and by an artifact revision request. */
@@ -145,7 +160,7 @@ export default function App() {
     let convId = conversationId;
     if (!convId) {
       try {
-        const r = await api()('conversation:create', { agentId: currentAgent.id, connectionId: currentConnection?.id ?? null, incognito });
+        const r = await api()('conversation:create', { agentId: currentAgent.id, connectionId: currentConnection?.id ?? null, incognito, projectPath: projectPath || null });
         convId = r.id;
         setConversationId(convId);
         activeConversation.current = convId;
@@ -215,7 +230,7 @@ export default function App() {
     setIncognito(false);
     if (id && busy) { try { await api()('chat:stop', { id }); } catch { /* not running */ } }
     if (id) { try { await api()('conversation:delete', { id }); } catch { /* already gone */ } }
-    setConversationId(''); setMessages([]); resetStream(); setError(''); setAttachments([]);
+    setConversationId(''); setMessages([]); resetStream(); setError(''); setAttachments([]); setProjectPath('');
     await refresh();
   };
 
@@ -225,7 +240,7 @@ export default function App() {
       try { await api()('conversation:delete', { id: conversationId }); } catch { /* already gone */ }
     }
     setIncognito(true); setMode('solo'); setPage('chat');
-    setConversationId(''); setMessages([]); setText(''); setAttachments([]);
+    setConversationId(''); setMessages([]); setText(''); setAttachments([]); setProjectPath('');
     resetStream(); setError(''); setSidebarOpen(false);
     if (currentAgent) setAgentId(currentAgent.id);
   };
@@ -288,7 +303,7 @@ export default function App() {
   const selectAgent = (id: string) => {
     void leaveIncognito();
     setAgentId(id); setMode('solo'); setPage('chat'); setConversationId('');
-    setMessages([]); resetStream(); setError(''); setSidebarOpen(false);
+    setMessages([]); resetStream(); setError(''); setSidebarOpen(false); setProjectPath('');
   };
   const goSettings = (anchor: string) => {
     void leaveIncognito();
@@ -400,6 +415,9 @@ export default function App() {
               agent={currentAgent}
               agents={data.agents}
               onAgent={selectAgent}
+              conversationId={conversationId}
+              projectPath={projectPath}
+              onPickProject={() => { void pickProject(); }}
               messages={messages}
               streaming={streaming}
               busy={busy}

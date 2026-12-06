@@ -2,7 +2,7 @@ import { Fragment, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { PapIcon } from './icons';
 import { ArtifactPanel, MessageContent, type OpenArtifact } from './ArtifactPanel';
-import { Agent, ChatMessage, Connection, Conversation, Folder, api, type AgentStep, type Attachment } from './types';
+import { Agent, ChatMessage, Connection, Conversation, Folder, api, type AgentStep, type Attachment, type CheckpointInfo } from './types';
 import { ActivityBadge, ActivitySteps, stepsFromToolMessage } from './ActivitySteps';
 import { isToolResultsMessage, stripActionLines } from '../../shared/tool-results';
 import { stripHarnessIntro } from '../../shared/harness-intro';
@@ -369,8 +369,13 @@ export function AttachmentList({ files, onRemove }: { files?: Attachment[]; onRe
   );
 }
 
-export function ChatView({ agent, agents, onAgent, messages, streaming, busy, error, text, setText, onSend, onStop, onReloadMessages, onReviseArtifact, connections, connectionId, onConnectionChange, hasConnections, activity, steps, showUsage, sentTick, attachments, onPickFiles, onRemoveAttachment, t } : {
+export function ChatView({ agent, agents, onAgent, messages, streaming, busy, error, text, setText, onSend, onStop, onReloadMessages, onReviseArtifact, connections, connectionId, onConnectionChange, hasConnections, activity, steps, showUsage, sentTick, attachments, onPickFiles, onRemoveAttachment, conversationId, projectPath, onPickProject, t } : {
   agent?: Agent; agents: Agent[]; onAgent: (id: string) => void;
+  /** Open solo conversation (for per-turn checkpoints). */
+  conversationId?: string;
+  /** Project folder the agent can read/write/run in. */
+  projectPath?: string;
+  onPickProject?: () => void;
   messages: ChatMessage[]; streaming: string; busy: boolean; error: string;
   text: string; setText: (t: string) => void; onSend: () => void; onStop: () => void;
   /** Reload the persisted messages after an artifact edit. */
@@ -404,6 +409,27 @@ export function ChatView({ agent, agents, onAgent, messages, streaming, busy, er
   // Artifact preview: one open at a time, closed when the thread changes.
   const [artifact, setArtifact] = useState<OpenArtifact | null>(null);
   useEffect(() => { setArtifact(null); }, [messages[0]?.id]);
+  // Per-turn checkpoints (restore the files an agent turn touched).
+  const [points, setPoints] = useState<CheckpointInfo[] | null>(null);
+  const [pointsOpen, setPointsOpen] = useState(false);
+  const [pointsBusy, setPointsBusy] = useState('');
+  useEffect(() => { setPoints(null); setPointsOpen(false); }, [conversationId]);
+  const loadPoints = async () => {
+    if (!conversationId) return;
+    try { setPoints(await api()('checkpoints:list', { conversationId })); } catch { setPoints([]); }
+  };
+  const togglePoints = async () => {
+    if (!pointsOpen) await loadPoints();
+    setPointsOpen((value) => !value);
+  };
+  const restorePoint = async (id: string) => {
+    setPointsBusy(id);
+    try {
+      await api()('checkpoints:revert', { id });
+      await onReloadMessages?.();
+      await loadPoints();
+    } finally { setPointsBusy(''); }
+  };
   // Reveal tokens at a steady pace: the answer flows instead of popping in chunks.
   const smoothStream = useSmoothStream(stripActionLines(streaming));
   const visible: ChatMessage[] = streaming
@@ -445,6 +471,39 @@ export function ChatView({ agent, agents, onAgent, messages, streaming, busy, er
             <span>{a.name}</span>
           </button>
         ))}
+      </div>
+
+      <div className="project-bar">
+        <PapIcon name="code" size={13} />
+        <span className="project-path" title={projectPath || t('chat.noProject')}>{projectPath || t('chat.noProject')}</span>
+        <button type="button" className="project-btn" onClick={onPickProject}>
+          {projectPath ? t('chat.changeProject') : t('chat.openProject')}
+        </button>
+        {projectPath && conversationId && (
+          <div className="checkpoint-menu">
+            <button type="button" className="project-btn" onClick={() => { void togglePoints(); }}>
+              {t('chat.restore')}
+            </button>
+            {pointsOpen && (
+              <div className="checkpoint-pop">
+                <div className="checkpoint-title">{t('chat.checkpoints')}</div>
+                {!points?.length && <div className="muted">{t('chat.noCheckpoints')}</div>}
+                {points?.map((point) => (
+                  <button
+                    key={point.id}
+                    type="button"
+                    disabled={point.reverted || pointsBusy === point.id}
+                    onClick={() => { void restorePoint(point.id); }}
+                  >
+                    {new Date(point.created_at).toLocaleString()} · {point.files} {t('chat.files')}
+                    {point.skipped ? ` (${point.skipped} ${t('chat.skipped')})` : ''}
+                    {point.reverted ? ` · ${t('chat.restored')}` : ''}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       <div className="messages" ref={messagesRef}>

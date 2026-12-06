@@ -70,5 +70,39 @@ function migrate(database: Database.Database) {
   if (!columns('conversations').some((c) => c.name === 'incognito')) {
     database.exec('ALTER TABLE conversations ADD COLUMN incognito INTEGER DEFAULT 0');
   }
+  // Coding agent: a conversation can be attached to a project folder, and the
+  // provider history keeps native tool calls/results next to the text.
+  const conversationColumns = columns('conversations');
+  if (!conversationColumns.some((c) => c.name === 'project_path')) {
+    database.exec('ALTER TABLE conversations ADD COLUMN project_path TEXT');
+  }
+  const messageColumns2 = columns('messages');
+  if (!messageColumns2.some((c) => c.name === 'tool_calls')) {
+    database.exec('ALTER TABLE messages ADD COLUMN tool_calls TEXT');
+  }
+  if (!messageColumns2.some((c) => c.name === 'tool_results')) {
+    database.exec('ALTER TABLE messages ADD COLUMN tool_results TEXT');
+  }
+  // Intermediate assistant text superseded by an automatic verification pass.
+  if (!messageColumns2.some((c) => c.name === 'hidden')) {
+    database.exec('ALTER TABLE messages ADD COLUMN hidden INTEGER DEFAULT 0');
+  }
+  // Per-turn file checkpoints (revert an agent turn as a whole).
+  database.exec(`CREATE TABLE IF NOT EXISTS checkpoints(
+      id TEXT PRIMARY KEY,
+      conversation_id TEXT,
+      label TEXT,
+      created_at TEXT,
+      reverted INTEGER DEFAULT 0
+    );
+    CREATE TABLE IF NOT EXISTS checkpoint_files(
+      id TEXT PRIMARY KEY,
+      checkpoint_id TEXT,
+      path TEXT,
+      relative TEXT,
+      existed INTEGER,
+      content TEXT,
+      skipped INTEGER DEFAULT 0
+    );`);
 }
 export function database() { if (!db) throw new Error('Database not initialized'); return db; }

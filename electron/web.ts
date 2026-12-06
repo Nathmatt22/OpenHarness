@@ -4,6 +4,7 @@ import net from 'node:net';
 import dns from 'node:dns';
 import { URL } from 'node:url';
 import { logEvent, logError } from './debug-log';
+import { searchWithProvider, type SearchProvider } from './search-api';
 
 /**
  * Constrained web access for solo (and team) conversations.
@@ -291,9 +292,23 @@ async function wikipediaSearch(query: string): Promise<string> {
  * same markdown-ish text as a page (titles, snippets, links) so the agent can
  * read the useful pages with WEB_READ. DuckDuckGo first, Wikipedia as fallback.
  */
-export async function searchWeb(rawQuery: string): Promise<string> {
+export async function searchWeb(
+  rawQuery: string,
+  api?: { provider: SearchProvider; key: string }
+): Promise<string> {
   const query = String(rawQuery ?? '').trim();
   if (!query) throw new WebPolicyError('Requête de recherche vide.');
+  // A configured search API is preferred; the free fallback stays available
+  // when the provider is missing, rate-limited or the key is rejected.
+  if (api?.provider && api.key) {
+    try {
+      const results = await searchWithProvider(api.provider, api.key, query);
+      logEvent('web', 'search.response', { query, source: api.provider, characters: results.length, content: results });
+      return results;
+    } catch (error) {
+      logError('web', 'search.api.failed', error, { provider: api.provider, query });
+    }
+  }
   const endpoints = [
     `https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`,
     `https://lite.duckduckgo.com/lite/?q=${encodeURIComponent(query)}`
