@@ -729,8 +729,12 @@ function settingValue(key: string, fallback: string): string {
 }
 
 function maxTokensSetting(): number {
-  const value = Number(settingValue('agent.maxTokens', '8192')) || 8192;
-  return Math.max(1024, Math.min(32_000, value));
+  // No upper ceiling: the provider enforces its own model limit. 0 means
+  // "let the provider decide" (no max_tokens field is sent).
+  const raw = Number(settingValue('agent.maxTokens', '8192'));
+  if (!Number.isFinite(raw)) return 8192;
+  if (raw <= 0) return 0;
+  return Math.max(256, Math.round(raw));
 }
 
 function maxRoundsSetting(): number {
@@ -1059,11 +1063,11 @@ async function runAgentTurn(
       const startedAt = Date.now();
       const streamOptions = {
         tools: tools?.specs.length ? tools.specs : undefined,
-        maxTokens: maxTokensSetting(), cache: provider.type === 'claude', think: !!opts?.think
+        maxTokens: maxTokensSetting() || undefined, cache: provider.type === 'claude', think: !!opts?.think
       };
       const events: AsyncIterable<ChatEvent | string> = tools?.specs.length
         ? streamChatEvents(provider, [{ role: 'system', content: system }, ...history], signal, streamOptions, (reported) => { usage = reported; })
-        : streamChat(provider, [{ role: 'system', content: system }, ...history], signal, (reported) => { usage = reported; }, { maxTokens: maxTokensSetting(), cache: provider.type === 'claude' });
+                  : streamChat(provider, [{ role: 'system', content: system }, ...history], signal, (reported) => { usage = reported; }, { maxTokens: maxTokensSetting() || undefined, cache: provider.type === 'claude' });
       for await (const event of events) {
         if (typeof event === 'string') {
           content += event;

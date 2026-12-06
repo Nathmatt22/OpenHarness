@@ -989,7 +989,7 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                   <label style={{ display: 'grid', gap: 6, fontSize: 12 }}>
                     {t('set.maxTokens')}
-                    <input className="field" type="number" name="maxTokens" min={1024} max={32000} defaultValue={data?.settings?.['agent.maxTokens'] ?? '8192'} />
+                    <input className="field" type="number" name="maxTokens" min={0} step={1024} placeholder={t('set.maxTokensAuto')} defaultValue={data?.settings?.['agent.maxTokens'] ?? '8192'} />
                   </label>
                   <label style={{ display: 'grid', gap: 6, fontSize: 12 }}>
                     {t('set.maxRounds')}
