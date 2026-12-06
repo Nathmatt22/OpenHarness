@@ -44,6 +44,7 @@ import {
 } from './debug-log';
 import { fetchLatest, downloadInstaller, installUpdate } from './updater';
 import { approvalReason, allowedToolsValue } from './approvals';
+import { searchProject } from './project-index';
 import { TOOL_RESULTS_PREFIX, stripActionLines, type StepKind } from '../shared/tool-results';
 import { replaceArtifactCode } from '../shared/artifacts';
 import { EVENT_CHANNELS, INVOKE_CHANNELS } from '../shared/ipc-channels';
@@ -715,6 +716,7 @@ const NATIVE_TOOL_GUIDE = [
   '- Utilise les outils fournis (list_dir, read_file, grep, glob, edit_file, write_file, run_command, git_*) au lieu d’écrire des marqueurs READ/WRITE.',
   '- Lis toujours un fichier avant de le modifier. Préfère edit_file (extrait exact) à write_file (réécriture complète).',
   '- Pour une tâche en plusieurs étapes, appelle update_plan avec la liste des étapes puis tiens-la à jour.',
+  '- search_project trouve vite un symbole ou un fichier par nom dans les gros projets ; utilise grep pour le texte exact.',
   '- Après des modifications, lance les tests, le typecheck ou le build du projet avec run_command et corrige les erreurs réelles.',
   '- Ne prétends jamais avoir exécuté une commande ou modifié un fichier sans l’avoir fait avec un outil.',
   '- Ne recopie pas de gros contenus de fichiers dans ta réponse : résume ce que tu as changé.',
@@ -805,6 +807,17 @@ function nativeToolSpecs(root: string, allowDelegate = true): { specs: ToolSpec[
     }
   }
   specs.push(
+    {
+      name: 'search_project',
+      description: 'Search the project index: file paths, symbols (functions/classes/types) and optionally file contents. Faster than grep on large repositories.',
+      inputSchema: {
+        type: 'object', properties: {
+          query: { type: 'string' },
+          text: { type: 'boolean', description: 'Also search file contents (default true).' },
+          limit: { type: 'number' }
+        }, required: ['query']
+      }
+    },
     {
       name: 'web_search',
       description: 'Search the live web and return result titles, URLs and snippets. Use it for news, prices, people, versions or any fact you are unsure about.',
@@ -968,6 +981,22 @@ async function executeNativeTool(
         sandbox: sandboxModeSetting()
       });
       return { id: call.id, name: call.name, output: outcome.output, isError: outcome.isError };
+    }
+    if (call.name === 'search_project') {
+      if (!ctx.root) return failed('Aucun projet ouvert dans cette conversation.');
+      const query = String(input.query ?? '').trim();
+      if (!query) return failed('query est requis.');
+      const hits = searchProject(ctx.root, query, {
+        includeText: input.text !== false,
+        limit: Math.max(1, Math.min(100, Number(input.limit) || 20))
+      });
+      if (!hits.length) return { id: call.id, name: call.name, output: `Aucun résultat pour « ${query} » (index limité aux fichiers texte du projet).` };
+      const lines = hits.map((hit) => {
+        const location = `${hit.path}${hit.line ? `:${hit.line}` : ''}`;
+        const symbol = hit.symbol ? ` — ${hit.symbol.kind} ${hit.symbol.name}` : '';
+        return `${location}${symbol}${hit.snippet ? `\n    ${hit.snippet}` : ''}`;
+      });
+      return { id: call.id, name: call.name, output: `${hits.length} résultat(s) pour « ${query} » :\n${lines.join('\n')}` };
     }
     if (call.name === 'web_search' || call.name === 'web_read') {
       const query = call.name === 'web_search' ? String(input.query ?? '') : String(input.url ?? '');
