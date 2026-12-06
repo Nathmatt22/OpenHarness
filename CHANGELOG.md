@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.7 - Correctif : pont IPC rétabli (preload sandboxé)
+
+- La 0.9.6 rendait le pont IPC muet : le preload important désormais un module local (`../shared/ipc-channels`), or un preload **sandboxé** ne peut require que `electron` et quelques modules internes. Le script échouait entièrement, `window.openharness` disparaissait et chaque action répondait « aucun pont IPC ici ».
+- Le preload redevient autonome : ses listes de canaux sont écrites sur place, avec `files:pick` et `team:pickFolder`. Le processus principal continue de lire la liste partagée.
+- Deux tests empêchent le retour du problème : aucun import local dans le preload, et listes du preload strictement identiques à `shared/ipc-channels.ts`.
+- Important : dans la 0.9.6, la page Paramètres ne peut pas vérifier les mises à jour (le pont manque). Il faut installer la 0.9.7 manuellement depuis la release pour retrouver un pont fonctionnel.
+
 ## 0.9.6 - Correctif : bouton « joindre un fichier »
 
 - Le bouton d’attachement échouait avec « IPC method not allowed » : le canal `files:pick` existait dans le processus principal mais manquait dans la liste autorisée du pont preload, qui rejetait l’appel avant de l’envoyer.
