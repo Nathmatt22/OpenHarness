@@ -74,7 +74,16 @@ jobs:
         run: chmod +x gradlew
 
       - name: Build debug APK
-        run: ./gradlew --no-daemon --stacktrace assembleDebug
+        run: |
+          set -o pipefail
+          ./gradlew --no-daemon --stacktrace assembleDebug 2>&1 | tee gradle-debug.log
+
+      - name: Surface Gradle errors
+        if: failure()
+        run: |
+          # Step logs are only downloadable by repository admins; echoing the
+          # compiler errors as annotations keeps them readable everywhere.
+          grep -E "^(e: |FAILURE: |> Task .* FAILED|\* What went wrong:)" gradle-debug.log | head -12 | sed 's/^/::error::/' || true
 
       - name: Build release APK
         run: ./gradlew --no-daemon --stacktrace assembleRelease
