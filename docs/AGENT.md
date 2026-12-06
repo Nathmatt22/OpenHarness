@@ -90,3 +90,20 @@ l'API, la recherche gratuite reprend en repli.
 - Pas de navigateur pilotable ni de capture d'écran pour vérifier une UI.
 - Les sous-agents sont séquentiels (un appel = un sous-agent).
 - Un endpoint personnalisé qui refuse `tools` doit désactiver les outils natifs.
+
+## Mode « Réfléchir »
+
+Un bouton facultatif dans la barre de composition (à côté du trombone) demande
+au modèle de raisonner avant de répondre. Le choix est mémorisé
+(`settings.ui.think`).
+
+- **Claude** : extended thinking natif (`thinking: { type: 'enabled',
+  budget_tokens }`) ; le raisonnement arrive dans l'étape « Réflexion »
+  repliable de l'activité, jamais dans la réponse visible.
+- **OpenAI o-series / gpt-5** : `reasoning_effort: medium`. Les fournisseurs
+  compatibles qui renvoient `reasoning_content` (DeepSeek, Qwen…) sont aussi
+  capturés et affichés dans la même étape.
+- **Autres modèles** : une consigne de réflexion silencieuse est ajoutée au
+  prompt ; le rendu reste identique.
+- Coût : réponse plus lente et davantage de tokens. Le mode est désactivé par
+  défaut.

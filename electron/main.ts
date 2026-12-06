@@ -923,7 +923,7 @@ async function runAgentTurn(
   signal: AbortSignal,
   opts?: {
     agentId?: string; maxRounds?: number; missionId?: string; teamId?: string;
-    extraSystem?: string; projectRoot?: string; nativeTools?: boolean; allowDelegate?: boolean;
+    extraSystem?: string; projectRoot?: string; nativeTools?: boolean; allowDelegate?: boolean; think?: boolean;
   }
 ): Promise<string> {
   const projectRoot = opts?.projectRoot || '';
@@ -934,7 +934,10 @@ async function runAgentTurn(
   const verifyCommand = projectRoot ? settingValue('agent.verifyCommand', '') : '';
   const projectContext = projectRoot ? buildProjectContext(projectRoot) : '';
   const guide = native ? `${NATIVE_TOOL_GUIDE}${verifyCommand ? `\n- Commande de vérification du projet : \`${verifyCommand}\`. Lance-la avec run_command après tes modifications et corrige les erreurs réelles.` : ''}` : '';
-  const system = `${instructions}\n\n${RESPONSE_STYLE}${guide ? `\n\n${guide}` : ''}${projectContext ? `\n\n${projectContext}` : ''}${opts?.extraSystem ? `\n\n${opts.extraSystem}` : ''}`;
+  const thinkGuide = opts?.think
+    ? 'Mode réflexion : analyse le problème en profondeur et vérifie ton raisonnement avant de répondre. Ne montre pas ton raisonnement interne, seulement la réponse finale.'
+    : '';
+  const system = `${instructions}\n\n${RESPONSE_STYLE}${guide ? `\n\n${guide}` : ''}${thinkGuide ? `\n\n${thinkGuide}` : ''}${projectContext ? `\n\n${projectContext}` : ''}${opts?.extraSystem ? `\n\n${opts.extraSystem}` : ''}`;
   const turnStartedAt = Date.now();
   const checkpointId = projectRoot ? createCheckpoint(database(), conversationId, new Date().toISOString()) : '';
   let editsThisTurn = 0;
@@ -957,8 +960,12 @@ async function runAgentTurn(
       content = '';
       let usage: TokenUsage | undefined;
       const toolCalls: ToolCall[] = [];
+      let thinkingText = '';
       const startedAt = Date.now();
-      const streamOptions = { tools: tools?.specs.length ? tools.specs : undefined, maxTokens: maxTokensSetting(), cache: provider.type === 'claude' };
+      const streamOptions = {
+        tools: tools?.specs.length ? tools.specs : undefined,
+        maxTokens: maxTokensSetting(), cache: provider.type === 'claude', think: !!opts?.think
+      };
       const events: AsyncIterable<ChatEvent | string> = tools?.specs.length
         ? streamChatEvents(provider, [{ role: 'system', content: system }, ...history], signal, streamOptions, (reported) => { usage = reported; })
         : streamChat(provider, [{ role: 'system', content: system }, ...history], signal, (reported) => { usage = reported; }, { maxTokens: maxTokensSetting(), cache: provider.type === 'claude' });
@@ -971,6 +978,8 @@ async function runAgentTurn(
         if (event.type === 'text') {
           content += event.text;
           emit('chat:delta', { id: conversationId, streamId: conversationId, delta: event.text, agentId: opts?.agentId });
+        } else if (event.type === 'thinking') {
+          thinkingText += event.text;
         } else {
           toolCalls.push({ id: event.id, name: event.name, input: event.input });
         }
@@ -985,7 +994,10 @@ async function runAgentTurn(
       const draft = stripActionLines(content);
       emitStep(conversationId, {
         id: thinkingId, kind: 'thinking', status: 'done',
-        text: draft.length > 4000 ? `${draft.slice(0, 4000)}…` : draft
+        detail: thinkingText ? 'Réflexion' : undefined,
+        text: thinkingText
+          ? (thinkingText.length > 12000 ? `${thinkingText.slice(0, 12000)}…` : thinkingText)
+          : (draft.length > 4000 ? `${draft.slice(0, 4000)}…` : draft)
       }, opts);
       logEvent('agent', 'round', {
         conversationId, agentId: opts?.agentId, missionId: opts?.missionId, round,
@@ -1751,7 +1763,7 @@ app.whenReady().then(() => {
         ? { folders: [projectRoot], writable: new Set([projectRoot]), allowRun: true }
         : { folders: [], writable: new Set<string>(), allowRun: false };
       const result = await withLogSuppression(incognito, () => runAgentTurn(p.conversationId, a.instructions,
-        workspace, signal.signal, { agentId: p.agentId, extraSystem: intro, projectRoot, nativeTools: !!projectRoot }));
+        workspace, signal.signal, { agentId: p.agentId, extraSystem: intro, projectRoot, nativeTools: !!projectRoot, think: !!p.think }));
       void autoTitle(p.conversationId);
       return result;
     } catch (e) {

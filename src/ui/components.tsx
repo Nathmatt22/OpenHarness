@@ -369,13 +369,16 @@ export function AttachmentList({ files, onRemove }: { files?: Attachment[]; onRe
   );
 }
 
-export function ChatView({ agent, agents, onAgent, messages, streaming, busy, error, text, setText, onSend, onStop, onReloadMessages, onReviseArtifact, connections, connectionId, onConnectionChange, hasConnections, activity, steps, showUsage, sentTick, attachments, onPickFiles, onRemoveAttachment, conversationId, projectPath, onPickProject, t } : {
+export function ChatView({ agent, agents, onAgent, messages, streaming, busy, error, text, setText, onSend, onStop, onReloadMessages, onReviseArtifact, connections, connectionId, onConnectionChange, hasConnections, activity, steps, showUsage, sentTick, attachments, onPickFiles, onRemoveAttachment, conversationId, projectPath, onPickProject, think, onThinkChange, t } : {
   agent?: Agent; agents: Agent[]; onAgent: (id: string) => void;
   /** Open solo conversation (for per-turn checkpoints). */
   conversationId?: string;
   /** Project folder the agent can read/write/run in. */
   projectPath?: string;
   onPickProject?: () => void;
+  /** Optional reasoning mode (extended thinking / reasoning effort). */
+  think?: boolean;
+  onThinkChange?: (next: boolean) => void;
   messages: ChatMessage[]; streaming: string; busy: boolean; error: string;
   text: string; setText: (t: string) => void; onSend: () => void; onStop: () => void;
   /** Reload the persisted messages after an artifact edit. */
@@ -592,6 +595,16 @@ export function ChatView({ agent, agents, onAgent, messages, streaming, busy, er
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                 <path d="M8.5 12.5l6.2-6.2a3.4 3.4 0 014.8 4.8l-8 8a5.4 5.4 0 01-7.6-7.6l7.4-7.4" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
+            </button>
+            <button
+              type="button"
+              className={`composer-think ${think ? 'active' : ''}`}
+              title={t('chat.thinkHint')}
+              aria-pressed={!!think}
+              onClick={() => onThinkChange?.(!think)}
+            >
+              <PapIcon name="sparkles" size={13} />
+              <span>{t('chat.think')}</span>
             </button>
             {connections.length > 0 ? (
               <label className="composer-context" title={t('chat.connection')}>

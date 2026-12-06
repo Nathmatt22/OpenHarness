@@ -94,7 +94,7 @@ export interface Invoke {
   (channel: 'folders:rename', data: { id: string; name: string }): Promise<boolean>;
   (channel: 'folders:delete', data: { id: string }): Promise<boolean>;
   (channel: 'conversation:messages', data: { id: string }): Promise<ChatMessage[]>;
-  (channel: 'chat:send', data: { conversationId: string; agentId: string; content: string; attachments?: Attachment[] }): Promise<{ content: string }>;
+  (channel: 'chat:send', data: { conversationId: string; agentId: string; content: string; attachments?: Attachment[]; think?: boolean }): Promise<{ content: string }>;
   (channel: 'chat:stop', data: { id: string }): Promise<boolean>;
   (channel: 'agent:save', data: { id?: string; name: string; description?: string; instructions: string }): Promise<{ id: string }>;
   (channel: 'agent:delete', data: { id: string }): Promise<boolean>;

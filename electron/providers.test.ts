@@ -59,4 +59,41 @@ describe('provider adapters',()=>{
   expect(JSON.parse(tool.input)).toEqual({pattern:'agent'});
   vi.restoreAllMocks();
  });
+
+ it('enables Anthropic extended thinking and streams it apart from the answer',async()=>{
+  const fetcher=vi.spyOn(globalThis,'fetch').mockResolvedValueOnce(new Response([
+   'data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"Je vérifie."}}',
+   '',
+   'data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Salut"}}',
+   '',
+   'data: [DONE]',
+   ''
+  ].join('\n'),{status:200}));
+  const events=[];
+  for await(const event of streamChatEvents({type:'claude',model:'test',apiKey:'secret'},[{role:'user',content:'Bonjour'}],new AbortController().signal,{think:true})) events.push(event);
+  expect(events).toEqual(expect.arrayContaining([{type:'thinking',text:'Je vérifie.'}]));
+  expect(events.filter((event:any)=>event.type==='text').map((event:any)=>event.text).join('')).toBe('Salut');
+  const body=JSON.parse(String(fetcher.mock.calls[0][1]?.body));
+  expect(body.thinking.type).toBe('enabled');
+  expect(body.thinking.budget_tokens).toBeLessThan(body.max_tokens);
+  fetcher.mockRestore();
+ });
+
+ it('sends reasoning effort to OpenAI reasoning models and yields reasoning_content',async()=>{
+  const fetcher=vi.spyOn(globalThis,'fetch').mockResolvedValueOnce(new Response([
+   'data: {"choices":[{"delta":{"reasoning_content":"Je pèse le pour et le contre."}}]}',
+   '',
+   'data: {"choices":[{"delta":{"content":"Voici ma réponse."}}]}',
+   '',
+   'data: [DONE]',
+   ''
+  ].join('\n'),{status:200}));
+  const events=[];
+  for await(const event of streamChatEvents({type:'openai',model:'o3-mini',apiKey:'secret'},[{role:'user',content:'Question'}],new AbortController().signal,{think:true})) events.push(event);
+  expect(events).toEqual(expect.arrayContaining([{type:'thinking',text:'Je pèse le pour et le contre.'}]));
+  expect(events.filter((event:any)=>event.type==='text').map((event:any)=>event.text).join('')).toBe('Voici ma réponse.');
+  const body=JSON.parse(String(fetcher.mock.calls[0][1]?.body));
+  expect(body.reasoning_effort).toBe('medium');
+  vi.restoreAllMocks();
+ });
 });

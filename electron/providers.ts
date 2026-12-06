@@ -130,11 +130,15 @@ function anthropicMessages(messages: ChatMessage[]): unknown[] {
   });
 }
 
-function anthropicBody(model: string, messages: ChatMessage[], stream: boolean, opts: { maxTokens?: number; cache?: boolean; tools?: ToolSpec[] } = {}) {
+function anthropicBody(model: string, messages: ChatMessage[], stream: boolean, opts: { maxTokens?: number; cache?: boolean; tools?: ToolSpec[]; think?: boolean } = {}) {
   const system = messages.find((m) => m.role === 'system')?.content;
+  // Extended thinking needs a token budget strictly below max_tokens.
+  const maxTokens = opts.think ? Math.max(opts.maxTokens ?? DEFAULT_MAX_TOKENS, 4096) : (opts.maxTokens ?? DEFAULT_MAX_TOKENS);
+  const budget = Math.max(1024, Math.min(4096, maxTokens - 1024));
   return JSON.stringify({
     model,
-    max_tokens: opts.maxTokens ?? DEFAULT_MAX_TOKENS,
+    max_tokens: maxTokens,
+    ...(opts.think ? { thinking: { type: 'enabled', budget_tokens: budget } } : {}),
     ...(system ? { system: [{ type: 'text', text: system, ...(opts.cache ? { cache_control: { type: 'ephemeral' } } : {}) }] } : {}),
     ...(opts.tools?.length ? {
       tools: opts.tools.map((tool) => ({
@@ -174,11 +178,15 @@ function openAiMessages(messages: ChatMessage[]): unknown[] {
   return out;
 }
 
-function openAiBody(model: string, messages: ChatMessage[], stream: boolean, opts: { maxTokens?: number; tools?: ToolSpec[] } = {}, includeUsage = false) {
+function openAiBody(model: string, messages: ChatMessage[], stream: boolean, opts: { maxTokens?: number; tools?: ToolSpec[]; think?: boolean } = {}, includeUsage = false) {
+  // Reasoning models (o-series, gpt-5) accept an explicit effort; other models
+  // would reject the parameter, so it is only sent when the name matches.
+  const reasoningModel = /^(o\d|gpt-5)/i.test(model);
   return JSON.stringify({
     model,
     messages: openAiMessages(messages),
     ...(opts.maxTokens ? { max_tokens: opts.maxTokens } : {}),
+    ...(opts.think && reasoningModel ? { reasoning_effort: 'medium' } : {}),
     ...(opts.tools?.length ? {
       tools: opts.tools.map((tool) => ({
         type: 'function',
@@ -254,6 +262,7 @@ export async function testProvider(provider: ProviderInput): Promise<boolean> {
 /** A streamed event: visible text or one complete tool call. */
 export type ChatEvent =
   | { type: 'text'; text: string }
+  | { type: 'thinking'; text: string }
   | { type: 'tool'; id: string; name: string; input: string };
 
 export interface StreamOptions {
@@ -261,6 +270,8 @@ export interface StreamOptions {
   tools?: ToolSpec[];
   /** Anthropic prompt caching on the system prompt. */
   cache?: boolean;
+  /** Ask the model to reason before answering (extended thinking / reasoning effort). */
+  think?: boolean;
   timeoutMs?: number;
 }
 
@@ -280,8 +291,8 @@ export async function* streamChatEvents(
   const isClaude = provider.type === 'claude';
   const endpoint = endpointFor(provider);
   const body = isClaude
-    ? anthropicBody(provider.model, messages, true, { maxTokens: opts.maxTokens, cache: opts.cache, tools: opts.tools })
-    : openAiBody(provider.model, messages, true, { maxTokens: opts.maxTokens, tools: opts.tools }, provider.type === 'openai');
+    ? anthropicBody(provider.model, messages, true, { maxTokens: opts.maxTokens, cache: opts.cache, tools: opts.tools, think: opts.think })
+    : openAiBody(provider.model, messages, true, { maxTokens: opts.maxTokens, tools: opts.tools, think: opts.think }, provider.type === 'openai');
   const startedAt = Date.now();
   logEvent('model', 'request', {
     provider: provider.type, model: provider.model, endpoint, stream: true,
@@ -399,6 +410,10 @@ export async function* streamChatEvents(
             const tool = anthropicTools.get(Number(parsed.index) || 0);
             if (tool) tool.json += String(parsed.delta.partial_json ?? '');
           }
+          if (parsed.type === 'content_block_delta' && parsed.delta?.type === 'thinking_delta'
+            && typeof parsed.delta.thinking === 'string' && parsed.delta.thinking) {
+            yield { type: 'thinking', text: parsed.delta.thinking };
+          }
           if (parsed.type === 'content_block_delta' && typeof parsed.delta?.text === 'string' && parsed.delta.text) {
             outputChars += parsed.delta.text.length;
             responseText += parsed.delta.text;
@@ -420,6 +435,13 @@ export async function* streamChatEvents(
               if (call.function?.arguments) current.json += String(call.function.arguments);
               openAiTools.set(index, current);
             }
+          }
+          // OpenAI-compatible providers (DeepSeek, Qwen, …) stream reasoning
+          // in `reasoning_content`; OpenAI reasoning models may also send it.
+          const reasoning = parsed.choices?.[0]?.delta?.reasoning_content
+            ?? parsed.choices?.[0]?.delta?.reasoning;
+          if (typeof reasoning === 'string' && reasoning) {
+            yield { type: 'thinking', text: reasoning };
           }
           const text = parsed.choices?.[0]?.delta?.content;
           if (typeof text === 'string' && text) {

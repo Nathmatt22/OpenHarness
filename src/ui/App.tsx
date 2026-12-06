@@ -19,6 +19,15 @@ export default function App() {
   useEffect(() => {
     setShowUsage(data?.settings?.['ui.showUsage'] === '1');
   }, [data?.settings?.['ui.showUsage']]);
+  // Optional “think before answering” mode, remembered between launches.
+  const [think, setThink] = useState(false);
+  useEffect(() => {
+    setThink(data?.settings?.['ui.think'] === '1');
+  }, [data?.settings?.['ui.think']]);
+  const toggleThink = async (next: boolean) => {
+    setThink(next);
+    try { await api()('settings:set', { key: 'ui.think', value: next ? '1' : '0' }); } catch { /* keep in-memory value */ }
+  };
   // Markdown links and consulted pages open in the real browser, never inside
   // the sandboxed renderer (window.open is denied by the main process).
   // Auto-titles arrive asynchronously from the main process: refresh the list.
@@ -170,7 +179,7 @@ export default function App() {
     setSentTick((value) => value + 1);
     resetStream(); setBusy(true); realtime.clearSteps(convId);
     try {
-      await api()('chat:send', { conversationId: convId, agentId: currentAgent.id, content: content || t('chat.attachmentOnly'), attachments: files });
+      await api()('chat:send', { conversationId: convId, agentId: currentAgent.id, content: content || t('chat.attachmentOnly'), attachments: files, think });
       // The reloaded history carries the persisted steps; drop the live copy.
       setMessages(await api()('conversation:messages', { id: convId }));
       resetStream();
@@ -439,6 +448,8 @@ export default function App() {
               onConnectionChange={setConnectionId}
               hasConnections={data.connections.length > 0}
               attachments={attachments}
+              think={think}
+              onThinkChange={(next) => { void toggleThink(next); }}
               onPickFiles={async () => {
                 try { const picked = await api()('files:pick'); setAttachments((current) => [...current, ...picked].slice(0, 4)); }
                 catch (e) { setError(String(e instanceof Error ? e.message : e)); }
