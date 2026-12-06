@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, ipcMain, safeStorage, dialog, session, shell } from 'electron';
+import { app, BrowserWindow, Menu, ipcMain, safeStorage, dialog, session, shell, clipboard } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -51,7 +51,8 @@ const allowed = new Set([
   'skills:list', 'skills:reload', 'skills:read',
   'teamchat:create', 'teamchat:list', 'teamchat:messages', 'teamchat:send', 'teamchat:stop',
   'mission:start', 'mission:stop', 'mission:events',
-  'logs:info', 'logs:tail', 'logs:clear', 'logs:reveal'
+  'logs:info', 'logs:tail', 'logs:clear', 'logs:reveal',
+  'clipboard:read', 'clipboard:write'
 ]);
 const emittedChannels = new Set([
   'chat:delta', 'chat:error', 'mission:event', 'mission:done', 'mission:started', 'agent:activity', 'agent:step',
@@ -1004,6 +1005,15 @@ app.whenReady().then(() => {
       .run(p.key.trim(), value);
     if (p.key.trim() === 'debug.logging') setDebugLogEnabled(value === '1');
     logEvent('settings', 'set', { key: p.key.trim(), value });
+    return true;
+  });
+
+  // Text clipboard for the renderer's right-click menu: the sandboxed renderer
+  // cannot read or write the system clipboard itself.
+  register('clipboard:read', () => clipboard.readText().slice(0, 1_000_000));
+  register('clipboard:write', (p: any) => {
+    if (!isString(p?.text)) fail('Texte invalide.');
+    clipboard.writeText(p.text.slice(0, 1_000_000));
     return true;
   });
 

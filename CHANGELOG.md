@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.9.3 - Connexions et équipes modifiables, clic droit copier/coller
+
+- **Connexions API modifiables** : chaque connexion de Paramètres → Connexions API a un bouton « Modifier » qui recharge son nom, son type, sa Base URL et son modèle dans le formulaire. La clé API laissée vide conserve la clé chiffrée existante ; le bouton devient « Mettre à jour la connexion » et un bouton Annuler revient à la création.
+- **Équipes modifiables** : le même bouton « Modifier » sur une équipe recharge son nom, ses agents participants, ses dossiers assignés, le lancement d’applications et son environnement virtuel, puis met à jour l’équipe existante au lieu d’en créer une seconde.
+- **Serveurs MCP modifiables** : « Modifier » préremplit le nom (verrouillé) et la configuration JSON pour corriger un serveur existant, puis « Mettre à jour le serveur ».
+- **Menu contextuel Copier / Coller** : un clic droit dans un champ de texte, une zone de saisie ou sur du texte sélectionné ouvre un menu avec Couper, Copier, Coller et Tout sélectionner, dans la langue de l’interface. Il n’apparaît pas sur les conversations et dossiers de la barre latérale, qui gardent leur propre menu.
+- Presse-papiers lu et écrit par le processus principal (canaux IPC `clipboard:read` / `clipboard:write`), le rendu restant isolé.
+- Vérifié par tests (105/105), typecheck et build ; l’interface n’a pas été lancée ici (pas d’écran dans cet environnement).
+
 ## 0.9.2 - Titres automatiques, mode incognito et journal de débogage
 
 - **Titres automatiques** : après le premier échange, l’IA nomme la conversation en 2 à 5 mots. Un titre choisi à la main n’est jamais écrasé, et les conversations incognito et les tchats d’équipe sont exclus. La barre latérale se met à jour dès que le titre arrive.

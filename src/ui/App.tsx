@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Sidebar, PageHead, ChatView, type Nav } from './components';
+import { GlobalContextMenu } from './ContextMenu';
 import { SettingsPage } from './Settings';
 import { AgentsPage } from './AgentsPage';
 import { PapIcon } from './icons';
@@ -285,6 +286,7 @@ export default function App() {
 
   return (
     <div className={`app ${light ? 'light' : ''} ${theme.startsWith('claude') ? 'claude' : ''} ${amoled ? 'amoled' : ''}`}>
+      <GlobalContextMenu t={t} />
       <Sidebar
         data={data}
         nav={nav}

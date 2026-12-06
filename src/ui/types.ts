@@ -116,6 +116,8 @@ export interface Invoke {
   (channel: 'logs:tail', data?: { maxBytes?: number }): Promise<string>;
   (channel: 'logs:clear'): Promise<DebugLogInfo>;
   (channel: 'logs:reveal'): Promise<boolean>;
+  (channel: 'clipboard:read'): Promise<string>;
+  (channel: 'clipboard:write', data: { text: string }): Promise<boolean>;
   (channel: string, data?: any): Promise<any>;
   on(channel: string, callback: (data: any) => void): () => void;
 }

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { PapIcon } from './icons';
-import { Agent, Connection, DebugLogInfo, Endpoints, Vme, McpStatus, SkillInfo, api } from './types';
+import { Agent, Connection, DebugLogInfo, Endpoints, Team, Vme, McpStatus, SkillInfo, api } from './types';
 import { parseFolderFlags, encodeFolderFlags } from '../../shared/workspace-flags';
 import type { Lang, TFunction } from './i18n';
 
@@ -13,11 +13,16 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
   anchor?: string;
 }) {
   const [testing, setTesting] = useState('');
+  // Editing an existing row prefills its form; saving then updates in place.
+  const [editingConnection, setEditingConnection] = useState<Connection | null>(null);
+  const [editingMcp, setEditingMcp] = useState<McpStatus | null>(null);
   const [testResult, setTestResult] = useState<Record<string, 'ok' | 'err'>>({});
   const [teamFolders, setTeamFolders] = useState<string[]>([]);
   const [teamAllowRun, setTeamAllowRun] = useState(false);
   const [teamVme, setTeamVme] = useState('');
   const [teamVmRun, setTeamVmRun] = useState(false);
+  const [editingTeam, setEditingTeam] = useState<Team | null>(null);
+  const [teamAgents, setTeamAgents] = useState<string[]>([]);
   const [mcpServers, setMcpServers] = useState<McpStatus[]>([]);
   const [mcpBusy, setMcpBusy] = useState('');
   const [skills, setSkills] = useState<SkillInfo[]>([]);
@@ -58,7 +63,8 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
       model: String(f.get('model') || '')
     };
     try {
-      await api()('connection:save', payload);
+      await api()('connection:save', { ...payload, id: editingConnection?.id });
+      setEditingConnection(null);
       connectionFormRef.current?.reset();
       await refresh();
       setNotice(t('set.savedConnection'));
@@ -76,17 +82,19 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
     } finally { setTesting(''); }
   };
 
-  const createTeam = async (e: React.FormEvent<HTMLFormElement>) => {
+  const saveTeam = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const form = e.currentTarget;
     const f = new FormData(form);
-    const agentIds = data.agents.filter((a: Agent) => (f.getAll('agents') as string[]).includes(a.id)).map((a: Agent) => a.id);
     try {
       await api()('team:save', {
-        name: String(f.get('name') || ''), agentIds, folders: teamFolders, allowRun: teamAllowRun,
+        id: editingTeam?.id,
+        name: String(f.get('name') || ''), agentIds: teamAgents, folders: teamFolders, allowRun: teamAllowRun,
         virtualMachineId: teamVme || undefined, vmAllowRun: teamVmRun
       });
+      setEditingTeam(null);
       teamFormRef.current?.reset();
+      setTeamAgents([]);
       setTeamFolders([]);
       setTeamAllowRun(false);
       setTeamVme('');
@@ -94,6 +102,26 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
       await refresh();
       setNotice(t('set.savedTeam'));
     } catch (err) { setNotice(String(err instanceof Error ? err.message : err)); }
+  };
+
+  /** Load an existing team into the form (name, agents, folders, switches). */
+  const startEditTeam = (team: Team) => {
+    setEditingTeam(team);
+    setTeamAgents(JSON.parse(team.agent_ids) as string[]);
+    setTeamFolders(decodeFolders(team.folders));
+    setTeamAllowRun(team.allow_run === 1);
+    setTeamVme(team.virtual_machine || '');
+    setTeamVmRun(team.vm_allow_run === 1);
+    document.getElementById('set-teams')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  const cancelEditTeam = () => {
+    setEditingTeam(null);
+    setTeamAgents([]);
+    setTeamFolders([]);
+    setTeamAllowRun(false);
+    setTeamVme('');
+    setTeamVmRun(false);
   };
 
   /** Create a virtual environment from the settings form. */
@@ -164,6 +192,7 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
     catch { setNotice('Configuration MCP invalide (JSON attendu).'); return; }
     try {
       await api()('mcp:save', { name, config });
+      setEditingMcp(null);
       mcpFormRef.current?.reset();
       setNotice(t('set.mcpSaved'));
       await refreshMcp();
@@ -394,12 +423,12 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
           <section className="card" id="set-connections">
             <h2>{t('set.connections')}</h2>
             <p className="card-sub">{t('set.connectionsSub')}</p>
-            <form className="form" ref={connectionFormRef} onSubmit={save}>
+            <form className="form" ref={connectionFormRef} onSubmit={save} key={editingConnection?.id ?? 'new'}>
               <label>{t('set.name')}
-                <input className="field" name="name" placeholder="Ma clé Anthropic" required />
+                <input className="field" name="name" placeholder="Ma clé Anthropic" defaultValue={editingConnection?.name ?? ''} required />
               </label>
               <label>{t('set.providerType')}
-                <select className="field" name="type" defaultValue="claude">
+                <select className="field" name="type" defaultValue={editingConnection?.type ?? 'claude'}>
                   <option value="claude">Claude (Anthropic)</option>
                   <option value="openai">ChatGPT / OpenAI</option>
                   <option value="custom">{t('set.custom')}</option>
@@ -411,18 +440,25 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
                 {t('set.customUrlHint')} <code>http://localhost:11434/v1</code>).
               </div>
               <label>{t('set.baseUrl')} <span style={{ color: 'var(--text-3)' }}>{t('set.baseUrlHint')}</span>
-                <input className="field" name="baseUrl" placeholder="http://localhost:11434/v1" />
+                <input className="field" name="baseUrl" placeholder="http://localhost:11434/v1" defaultValue={editingConnection?.base_url ?? ''} />
               </label>
               <div className="form-row">
                 <label>{t('set.modelId')}
-                  <input className="field" name="model" placeholder="claude-3-5-sonnet-latest" required />
+                  <input className="field" name="model" placeholder="claude-3-5-sonnet-latest" defaultValue={editingConnection?.model ?? ''} required />
                 </label>
                 <label>{t('set.apiKey')}
-                  <input className="field" name="apiKey" type="password" autoComplete="new-password" placeholder={t('set.apiKeyPlaceholder')} />
+                  <input className="field" name="apiKey" type="password" autoComplete="new-password" placeholder={editingConnection ? t('set.apiKeyKeep') : t('set.apiKeyPlaceholder')} />
                 </label>
               </div>
               <div className="form-actions">
-                <button className="btn btn-primary">{t('set.saveConnection')}</button>
+                <button className="btn btn-primary">{editingConnection ? t('set.updateConnection') : t('set.saveConnection')}</button>
+                {editingConnection && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    onClick={() => { setEditingConnection(null); connectionFormRef.current?.reset(); }}
+                  >{t('set.cancel')}</button>
+                )}
               </div>
             </form>
 
@@ -440,6 +476,13 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
                   >
                     {testing === c.id ? t('set.testing') : (testResult[c.id] === 'ok' ? t('set.testOk') : testResult[c.id] === 'err' ? t('set.testFail') : t('set.test'))}
                   </button>
+                  <button
+                    className="text-btn"
+                    onClick={() => {
+                      setEditingConnection(c);
+                      document.getElementById('set-connections')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    }}
+                  >{t('set.edit')}</button>
                   <button className="text-btn danger" onClick={async () => { await api()('connection:delete', { id: c.id }); await refresh(); }}>{t('set.delete')}</button>
                 </div>
               ))}
@@ -453,16 +496,22 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
             <div className="card" id="set-teams">
               <h2>{t('set.teams')}</h2>
               <p className="card-sub">{t('set.teamsSub')}</p>
-              <form className="form" ref={teamFormRef} onSubmit={createTeam}>
+              <form className="form" ref={teamFormRef} onSubmit={saveTeam} key={editingTeam?.id ?? 'new'}>
                 <label>{t('set.teamName')}
-                  <input className="field" name="name" required placeholder={t('set.teamNamePlaceholder')} />
+                  <input className="field" name="name" required placeholder={t('set.teamNamePlaceholder')} defaultValue={editingTeam?.name ?? ''} />
                 </label>
                 <div>
                   <span className="field-label">{t('set.participants')}</span>
                   <div className="check-list">
                     {data.agents.map((a: Agent) => (
                       <label className="check-item" key={a.id}>
-                        <input type="checkbox" name="agents" value={a.id} /> {a.name}
+                        <input
+                          type="checkbox"
+                          checked={teamAgents.includes(a.id)}
+                          onChange={(e) => setTeamAgents((prev) => (
+                            e.target.checked ? [...new Set([...prev, a.id])] : prev.filter((id) => id !== a.id)
+                          ))}
+                        /> {a.name}
                       </label>
                     ))}
                   </div>
@@ -508,9 +557,11 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
                       onChange={(e) => setTeamVme(e.target.value)}
                     >
                       <option value="">{t('set.vmeTeamNone')}</option>
-                      {(data.vmes as Vme[]).filter((v) => !v.teamId).map((v) => (
-                        <option key={v.id} value={v.id}>{v.name}</option>
-                      ))}
+                      {(data.vmes as Vme[])
+                        .filter((v) => !v.teamId || v.id === editingTeam?.virtual_machine)
+                        .map((v) => (
+                          <option key={v.id} value={v.id}>{v.name}</option>
+                        ))}
                     </select>
                     {teamVme && (
                       <>
@@ -529,7 +580,12 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
                     )}
                   </div>
                 )}
-                <div className="form-actions"><button className="btn btn-primary">{t('set.saveTeam')}</button></div>
+                <div className="form-actions">
+                  <button className="btn btn-primary">{editingTeam ? t('set.updateTeam') : t('set.saveTeam')}</button>
+                  {editingTeam && (
+                    <button type="button" className="btn btn-ghost" onClick={cancelEditTeam}>{t('set.cancel')}</button>
+                  )}
+                </div>
               </form>
               {data.teams.map((t_: any) => {
                 const folders = decodeFolders(t_.folders);
@@ -596,6 +652,7 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
                     )}
                   </div>
                   <div style={{ display: 'grid', gap: 4, justifyItems: 'end' }}>
+                    <button className="text-btn" onClick={() => startEditTeam(t_)}>{t('set.edit')}</button>
                     <button className="text-btn" onClick={() => assignFolderToTeam(t_.id)}>{t('set.addFolder')}</button>
                     {t_.virtual_machine && (
                       <button className="text-btn" onClick={() => openVme(t_.virtual_machine)}>{t('set.openVme')}</button>
@@ -675,18 +732,25 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
             <div className="card" id="set-mcp" onMouseEnter={() => { if (!mcpServers.length) void refreshMcp(); }}>
               <h2>{t('set.mcp')}</h2>
               <p className="card-sub">{t('set.mcpSub')}</p>
-              <form className="form" ref={mcpFormRef} onSubmit={saveMcp}>
+              <form className="form" ref={mcpFormRef} onSubmit={saveMcp} key={editingMcp?.name ?? 'new'}>
                 <div className="form-row">
                   <label>{t('set.mcpName')}
-                    <input className="field" name="name" required placeholder="filesystem" />
+                    <input className="field" name="name" required placeholder="filesystem" defaultValue={editingMcp?.name ?? ''} readOnly={!!editingMcp} />
                   </label>
                 </div>
                 <label>{t('set.mcpConfig')}
-                  <textarea className="field" name="config" rows={4} required
+                  <textarea className="field" name="config" rows={4} required defaultValue={editingMcp ? JSON.stringify(editingMcp.config, null, 2) : ''}
                     placeholder={'{\n  "command": "npx",\n  "args": ["-y", "@modelcontextprotocol/server-filesystem", "C:\\\\projets"],\n  "env": { "MY_TOKEN": "..." }\n}'} />
                 </label>
                 <div className="form-actions">
-                  <button className="btn btn-primary">{t('set.mcpSave')}</button>
+                  <button className="btn btn-primary">{editingMcp ? t('set.updateMcp') : t('set.mcpSave')}</button>
+                  {editingMcp && (
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      onClick={() => { setEditingMcp(null); mcpFormRef.current?.reset(); }}
+                    >{t('set.cancel')}</button>
+                  )}
                 </div>
               </form>
               <div className="connection-list">
@@ -708,6 +772,13 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
                     {s.state === 'ready'
                       ? <button className="text-btn" onClick={() => disconnectMcp(s.name)}>{t('set.mcpDisconnect')}</button>
                       : <button className="text-btn" disabled={mcpBusy === s.name} onClick={() => connectMcp(s.name)}>{mcpBusy === s.name ? t('set.mcpConnecting') : t('set.mcpConnect')}</button>}
+                    <button
+                      className="text-btn"
+                      onClick={() => {
+                        setEditingMcp(s);
+                        document.getElementById('set-mcp')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                      }}
+                    >{t('set.edit')}</button>
                     <button className="text-btn danger" onClick={() => deleteMcp(s.name)}>{t('set.delete')}</button>
                   </div>
                 ))}

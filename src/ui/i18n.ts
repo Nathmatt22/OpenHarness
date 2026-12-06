@@ -3,6 +3,12 @@ export type Lang = 'fr' | 'en';
 type Dict = Record<string, string>;
 
 const fr: Dict = {
+  // Right-click menu
+  'menu.cut': 'Couper',
+  'menu.copy': 'Copier',
+  'menu.paste': 'Coller',
+  'menu.selectAll': 'Tout sélectionner',
+
   // Sidebar
   'side.newChat': 'Nouvelle conversation',
   'side.incognito': 'Incognito',
@@ -203,6 +209,9 @@ const fr: Dict = {
   'set.apiKeyPlaceholder': 'Requise pour Claude / OpenAI',
   'set.customUrlHint': 'Pour une API personnalisée, indiquez votre Base URL (ex.',
   'set.saveConnection': 'Enregistrer la connexion',
+  'set.updateConnection': 'Mettre à jour la connexion',
+  'set.apiKeyKeep': 'Laisser vide pour conserver la clé actuelle',
+  'set.edit': 'Modifier',
   'set.test': 'Tester',
   'set.testing': 'Test…',
   'set.testOk': 'Connecté ✓',
@@ -246,6 +255,7 @@ const fr: Dict = {
   'set.removeFolder': 'Retirer ce dossier',
   'set.foldersCount': 'dossier(s) assigné(s)',
   'set.saveTeam': 'Enregistrer l’équipe',
+  'set.updateTeam': 'Mettre à jour l’équipe',
   'set.savedTeam': '✓ Équipe enregistrée.',
   'set.savedFolder': '✓ Dossier assigné à l’équipe.',
   'set.agents': 'Agents personnalisés',
@@ -268,6 +278,7 @@ const fr: Dict = {
   'set.mcpName': 'Nom du serveur',
   'set.mcpConfig': 'Configuration JSON (commande, arguments, environnement)',
   'set.mcpSave': 'Enregistrer le serveur',
+  'set.updateMcp': 'Mettre à jour le serveur',
   'set.mcpConnect': 'Connecter',
   'set.mcpConnecting': 'Connexion…',
   'set.mcpDisconnect': 'Déconnecter',
@@ -336,6 +347,12 @@ const fr: Dict = {
 };
 
 const en: Dict = {
+  // Right-click menu
+  'menu.cut': 'Cut',
+  'menu.copy': 'Copy',
+  'menu.paste': 'Paste',
+  'menu.selectAll': 'Select all',
+
   'side.newChat': 'New conversation',
   'side.incognito': 'Incognito',
   'incognito.title': 'Incognito conversation',
@@ -532,6 +549,9 @@ const en: Dict = {
   'set.apiKeyPlaceholder': 'Required for Claude / OpenAI',
   'set.customUrlHint': 'For a custom API, enter your Base URL (e.g.',
   'set.saveConnection': 'Save connection',
+  'set.updateConnection': 'Update connection',
+  'set.apiKeyKeep': 'Leave empty to keep the current key',
+  'set.edit': 'Edit',
   'set.test': 'Test',
   'set.testing': 'Testing…',
   'set.testOk': 'Connected ✓',
@@ -575,6 +595,7 @@ const en: Dict = {
   'set.removeFolder': 'Remove this folder',
   'set.foldersCount': 'assigned folder(s)',
   'set.saveTeam': 'Save team',
+  'set.updateTeam': 'Update team',
   'set.savedTeam': '✓ Team saved.',
   'set.savedFolder': '✓ Folder assigned to the team.',
   'set.agents': 'Custom agents',
@@ -597,6 +618,7 @@ const en: Dict = {
   'set.mcpName': 'Server name',
   'set.mcpConfig': 'JSON configuration (command, args, env)',
   'set.mcpSave': 'Save server',
+  'set.updateMcp': 'Update server',
   'set.mcpConnect': 'Connect',
   'set.mcpConnecting': 'Connecting…',
   'set.mcpDisconnect': 'Disconnect',
