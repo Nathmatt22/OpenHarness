@@ -57,6 +57,8 @@ export default function App() {
 
   // Live activity for the open team chat thread (what the agents are doing).
   const teamActivity = realtime.activities[teamConvId || ''];
+  // Steps of the in-flight turn for the open thread (thinking, web page…).
+  const liveSteps = realtime.steps[mode === 'teamchat' ? teamConvId : conversationId] || [];
 
   useEffect(() => {
     if (!agentId && data.agents.length) setAgentId(data.agents[0].id);
@@ -110,15 +112,16 @@ export default function App() {
     }
     setText('');
     setMessages(m => [...m, { id: 'local', role: 'user', content }, { id: 'local', role: 'assistant', content: '' }]);
-    resetStream(); setBusy(true);
+    resetStream(); setBusy(true); realtime.clearSteps(convId);
     try {
       await api()('chat:send', { conversationId: convId, agentId: currentAgent.id, content });
+      // The reloaded history carries the persisted steps; drop the live copy.
       setMessages(await api()('conversation:messages', { id: convId }));
       resetStream();
     } catch (e) {
       setError(String(e instanceof Error ? e.message : e));
       resetStream();
-    } finally { setBusy(false); }
+    } finally { setBusy(false); realtime.clearSteps(convId); }
   };
 
   const stop = async () => {
@@ -131,13 +134,13 @@ export default function App() {
   const sendTeam = async (convId: string, content: string, mention: string | null) => {
     setError('');
     activeConversation.current = convId;
-    resetStream(); setTeamBusy(true);
+    resetStream(); setTeamBusy(true); realtime.clearSteps(convId);
     try {
       await api()('teamchat:send', { conversationId: convId, content, mention });
     } catch (e) {
       setError(String(e instanceof Error ? e.message : e));
     } finally {
-      setTeamBusy(false); resetStream();
+      setTeamBusy(false); resetStream(); realtime.clearSteps(convId);
     }
   };
 
@@ -230,6 +233,7 @@ export default function App() {
             streamingAgent={streamAgent}
             busy={teamBusy}
             activity={teamActivity}
+            steps={liveSteps}
             error={error}
             onClearError={() => setError('')}
             onSend={sendTeam}
@@ -245,6 +249,8 @@ export default function App() {
               messages={messages}
               streaming={streaming}
               busy={busy}
+              activity={realtime.activities[conversationId]}
+              steps={liveSteps}
               error={error}
               text={text}
               setText={setText}

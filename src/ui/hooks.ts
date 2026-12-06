@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api } from './types';
+import { api, type AgentStep } from './types';
 import { makeT, type Lang, type TFunction } from './i18n';
 
 export type Page = 'chat' | 'team' | 'settings';
@@ -82,7 +82,7 @@ export function useTheme(data: any) {
   return { theme, setTheme, light: theme === 'light' || theme === 'claude-light' };
 }
 
-export type Activity = 'thinking' | 'reading' | 'writing' | 'creating' | 'deleting' | 'running' | 'vm' | 'queued' | 'idle';
+export type Activity = 'thinking' | 'reading' | 'writing' | 'creating' | 'deleting' | 'running' | 'vm' | 'web' | 'mcp' | 'skill' | 'queued' | 'idle';
 
 export function useRealtime(onDelta: (d: any) => void, onChatError: (e: any) => void) {
   const [missionId, setMissionId] = useState('');
@@ -91,6 +91,8 @@ export function useRealtime(onDelta: (d: any) => void, onChatError: (e: any) => 
   const [missionDone, setMissionDone] = useState('');
   // conversationId -> { agentId, activity } : what each thread's agent is doing.
   const [activities, setActivities] = useState<Record<string, { agentId?: string; activity: Activity }>>({});
+  // conversationId -> ordered turn steps (thinking, web page, tool call…).
+  const [steps, setSteps] = useState<Record<string, AgentStep[]>>({});
   useEffect(() => {
     const offs = [
       api().on('chat:delta', onDelta),
@@ -105,10 +107,27 @@ export function useRealtime(onDelta: (d: any) => void, onChatError: (e: any) => 
           else next[x.conversationId] = { agentId: x.agentId, activity: x.activity };
           return next;
         });
+      }),
+      // Turn timeline: a step is emitted when it starts, then updated by id.
+      api().on('agent:step', (x: any) => {
+        if (!x?.conversationId || !x?.id) return;
+        setSteps((prev) => {
+          const list = [...(prev[x.conversationId] || [])];
+          const step = { id: x.id, kind: x.kind, detail: x.detail, text: x.text, status: x.status } as AgentStep;
+          const index = list.findIndex((entry) => entry.id === x.id);
+          if (index === -1) list.push(step); else list[index] = step;
+          return { ...prev, [x.conversationId]: list.slice(-24) };
+        });
       })
     ];
     return () => offs.forEach(off => off());
     // Handlers read live ids through refs, so a single subscription is enough.
   }, []);
-  return { missionId, events, setEvents, missionRunning, missionDone, activities };
+  const clearSteps = (conversationId: string) => setSteps((prev) => {
+    if (!conversationId || !prev[conversationId]) return prev;
+    const next = { ...prev };
+    delete next[conversationId];
+    return next;
+  });
+  return { missionId, events, setEvents, missionRunning, missionDone, activities, steps, clearSteps };
 }

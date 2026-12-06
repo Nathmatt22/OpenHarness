@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { PapIcon } from './icons';
 import { Team, Vme, WorkspaceListing, api } from './types';
 import { parseFolderFlags } from '../../shared/workspace-flags';
-import { ActivityBadge } from './TeamChatView';
+import { ActivityBadge } from './ActivitySteps';
 import type { Activity } from './hooks';
 import type { TFunction } from './i18n';
 

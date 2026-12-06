@@ -1,23 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { PapIcon } from './icons';
 import { renderMarkdown } from './markdown';
-import { Agent, ChatMessage, Conversation, Team, Vme, api } from './types';
+import { Agent, ChatMessage, Conversation, Team, Vme, api, type AgentStep } from './types';
 import { parseFolderFlags } from '../../shared/workspace-flags';
+import { isToolResultsMessage, stripActionLines } from '../../shared/tool-results';
+import { ActivityBadge, ActivitySteps, stepsFromToolMessage } from './ActivitySteps';
 import type { Activity } from './hooks';
 import type { TFunction } from './i18n';
-
-/** One live activity badge: pulsing dot + localized label. */
-export function ActivityBadge({ activity, agent, t } : { activity: Activity; agent?: Agent; t: TFunction }) {
-  return (
-    <span className={`activity-badge ${activity}`}>
-      <span className="pulse" />
-      {agent && <PapIcon name={agent.icon || 'sparkles'} size={11} />}
-      <span className="label">
-        {t(`act.${activity}`, { agent: agent?.name ?? '' })}
-      </span>
-    </span>
-  );
-}
 
 /**
  * Live team conversation: one shared thread where every roster agent answers
@@ -25,13 +14,14 @@ export function ActivityBadge({ activity, agent, t } : { activity: Activity; age
  * in-flight answers stream in like solo chat (the App-level chat:delta
  * subscription feeds the streaming text for the active conversation).
  */
-export function TeamChatView({ teams, agents, vmes, teamConversations, activeId, onActive, onStarted, onSend, onStop, streaming, streamingAgent, busy, activity, error, onClearError, t } : {
+export function TeamChatView({ teams, agents, vmes, teamConversations, activeId, onActive, onStarted, onSend, onStop, streaming, streamingAgent, busy, activity, steps, error, onClearError, t } : {
   teams: Team[]; agents: Agent[]; vmes?: Vme[]; teamConversations: Conversation[];
   activeId: string; onActive: (id: string) => void; onStarted: () => void;
   onSend: (convId: string, content: string, mention: string | null) => Promise<void>;
   onStop: () => void;
   streaming: string; streamingAgent?: string; busy: boolean;
   activity?: { agentId?: string; activity: Activity };
+  steps?: AgentStep[];
   error: string; onClearError: () => void; t: TFunction;
 }) {
   const [teamId, setTeamId] = useState('');
@@ -92,10 +82,14 @@ export function TeamChatView({ teams, agents, vmes, teamConversations, activeId,
 
   const stop = () => onStop();
 
-  // Internal tool-result rounds are persisted as user messages; they are
-  // plumbing for the agents, not user speech, so they stay out of the thread.
-  const visible = messages.filter((m) => m.role !== 'user' || !m.content.startsWith('Résultats des actions demandées'));
+  // Internal tool-result rounds are persisted as user messages (shown as compact
+  // activity steps, never as a raw user bubble) and action markers are plumbing
+  // (kept in the steps, not in the answer).
+  const cleaned = messages.map((m) =>
+    m.role === 'assistant' ? { ...m, content: stripActionLines(m.content) } : m);
+  const visible = cleaned.filter((m) => isToolResultsMessage(m.content) || m.content.trim() !== '');
   const showStream = busy && activeId && streaming;
+  const live = steps ?? [];
 
   return (
     <section className="team-chat-view">
@@ -192,7 +186,14 @@ export function TeamChatView({ teams, agents, vmes, teamConversations, activeId,
               </div>
             ) : (
               <>
-                {visible.map((m, i) => (
+                {visible.map((m, i) => isToolResultsMessage(m.content) ? (
+                  <ActivitySteps
+                    key={m.id || `tm-tool-${i}`}
+                    steps={stepsFromToolMessage(m.id || `tm-tool-${i}`, m.content)}
+                    label={agentBy(m.agent_id)?.name}
+                    t={t}
+                  />
+                ) : (
                   <article key={m.id || `tm-${i}`} className={`message ${m.role === 'user' ? 'user' : 'assistant'}`}>
                     <div className="avatar">
                       {m.role === 'user'
@@ -206,17 +207,21 @@ export function TeamChatView({ teams, agents, vmes, teamConversations, activeId,
                   </article>
                 ))}
                 {showStream && (
-                  <article className="message assistant">
-                    <div className="avatar"><PapIcon name={agentBy(streamingAgent)?.icon || 'sparkles'} size={14} /></div>
-                    <div className="message-body">
-                      <div className="message-author">
-                        {agentBy(streamingAgent)?.name || t('team.orchestrator')}
-                        {activity && <ActivityBadge activity={activity.activity} agent={agentBy(activity.agentId)} t={t} />}
+                  <>
+                    {live.length > 0 && <ActivitySteps steps={live} live t={t} />}
+                    <article className="message assistant">
+                      <div className="avatar"><PapIcon name={agentBy(streamingAgent)?.icon || 'sparkles'} size={14} /></div>
+                      <div className="message-body">
+                        <div className="message-author">
+                          {agentBy(streamingAgent)?.name || t('team.orchestrator')}
+                          {activity && <ActivityBadge activity={activity.activity} agent={agentBy(activity.agentId)} t={t} />}
+                        </div>
+                        <div className="message-text markdown" dangerouslySetInnerHTML={{ __html: renderMarkdown(stripActionLines(streaming)) }} />
                       </div>
-                      <div className="message-text markdown" dangerouslySetInnerHTML={{ __html: renderMarkdown(streaming) }} />
-                    </div>
-                  </article>
+                    </article>
+                  </>
                 )}
+                {busy && !showStream && live.length > 0 && <ActivitySteps steps={live} live t={t} />}
                 {busy && !showStream && activity && (
                   <div className="activity-strip">
                     <ActivityBadge activity={activity.activity} agent={agentBy(activity.agentId)} t={t} />
