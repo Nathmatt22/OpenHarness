@@ -250,6 +250,44 @@ export function extractTitle(rawHtml: string): string {
   return match ? decodeEntities(match[1]).replace(/\s+/g, ' ').trim() : '';
 }
 
+/** Parse a Wikipedia opensearch response into a compact result list. */
+async function wikipediaSearch(query: string): Promise<string> {
+  const url = `https://fr.wikipedia.org/w/api.php?action=opensearch&format=json&limit=8&search=${encodeURIComponent(query)}`;
+  const { text } = await fetchPage(url);
+  const data = JSON.parse(text) as [string, string[], string[], string[]];
+  const titles = Array.isArray(data[1]) ? data[1] : [];
+  const snippets = Array.isArray(data[2]) ? data[2] : [];
+  const links = Array.isArray(data[3]) ? data[3] : [];
+  return titles.map((title, i) => `- [${title}](${links[i] ?? ''})${snippets[i] ? ` — ${snippets[i]}` : ''}`).join('\n');
+}
+
+/**
+ * Real web search for the `WEB_SEARCH: query` marker. Results come back as the
+ * same markdown-ish text as a page (titles, snippets, links) so the agent can
+ * read the useful pages with WEB_READ. DuckDuckGo first, Wikipedia as fallback.
+ */
+export async function searchWeb(rawQuery: string): Promise<string> {
+  const query = String(rawQuery ?? '').trim();
+  if (!query) throw new WebPolicyError('Requête de recherche vide.');
+  const endpoints = [
+    `https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`,
+    `https://lite.duckduckgo.com/lite/?q=${encodeURIComponent(query)}`
+  ];
+  let lastError: unknown;
+  for (const url of endpoints) {
+    try {
+      const page = await readWebPage(url);
+      if (page.replace(/\s+/g, '').length > 120) return page;
+      lastError = new WebPolicyError('Aucun résultat retourné.');
+    } catch (e) { lastError = e; }
+  }
+  try {
+    const wiki = await wikipediaSearch(query);
+    if (wiki) return wiki;
+  } catch (e) { lastError = e; }
+  throw lastError instanceof Error ? lastError : new WebPolicyError('Aucun résultat de recherche.');
+}
+
 /** Fetch a page and return a markdown-ish rendering for the model.
  *  `options.allowPrivateHost` is a test seam, never set in production. */
 export async function readWebPage(rawUrl: string, options?: { timeoutMs?: number; maxBytes?: number; allowPrivateHost?: boolean }): Promise<string> {

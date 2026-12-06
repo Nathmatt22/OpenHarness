@@ -359,11 +359,13 @@ describe('solo chat: skills catalog (regression)', () => {
     expect(capturedBodies[1]).toContain('SKILL_CONTENT');
     expect(capturedBodies[1]).toContain('Corps de test.');
 
-    // A second message does not add a second intro (the first one stays in
-    // history, but no new catalog block is appended).
+    // The catalog is prompt context, never the user's words: it stays in the
+    // system prompt on later turns and never lands in the stored thread.
     turnScripts.push('FIN');
     await invoke('chat:send', { conversationId: conv.id, agentId: agent.id, content: 'Encore' });
-    expect(capturedBodies[2].split('Skills disponibles')).toHaveLength(2);
+    expect(capturedBodies[2]).toContain('Skills disponibles');
+    const stored = await invoke('conversation:messages', { id: conv.id }) as { content: string }[];
+    expect(stored.some((row) => row.content.includes('Skills disponibles'))).toBe(false);
   }, 30000);
 
   it('reads a web page on demand via the WEB_READ marker', async () => {

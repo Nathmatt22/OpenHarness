@@ -406,8 +406,9 @@ export interface ParsedRequest {
 /** Full-line action markers, in document order (first occurrence first).
  *  The `VM_*` family targets the team's virtual environment (electron/vm.ts).
  *  `MTOOL` calls a connected MCP server tool, `MSKILL` loads an agent skill,
- *  `WEB_READ` fetches a web page through the constrained main-process fetch. */
-const REQUEST_LINE = /^[ \t]*(WEB_READ|MTOOL|MSKILL|VM_RUN_WAIT|VM_RUN|VM_DELETE|VM_MKDIR|VM_WRITE|VM_READ|VM_LS|READ|WRITE|DELETE|MKDIR|RUN_WAIT|RUN):[ \t]+(.+?)[ \t]*$/gim;
+ *  `WEB_READ` fetches a web page through the constrained main-process fetch,
+ *  `WEB_SEARCH` runs a real search and returns the result links. */
+const REQUEST_LINE = /^[ \t]*(WEB_SEARCH|WEB_READ|MTOOL|MSKILL|VM_RUN_WAIT|VM_RUN|VM_DELETE|VM_MKDIR|VM_WRITE|VM_READ|VM_LS|READ|WRITE|DELETE|MKDIR|RUN_WAIT|RUN):[ \t]+(.+?)[ \t]*$/gim;
 const TRAILING_TAG = /^(.*?)\s*\|\s*([A-Za-z0-9-]{1,64})$/;
 
 /** Strip the decorations models like to wrap markers in (quotes, backticks, list bullets, bold). */
@@ -426,6 +427,18 @@ function unwrapDecorations(raw: string): string {
     if (value === before) break;
   }
   return value;
+}
+
+/** URLs often end a sentence (`…page`.`, `…page"`) : strip the wrappers and
+ *  trailing punctuation so the fetch receives a clean address. */
+function cleanUrl(value: string): string {
+  let out = value.trim();
+  for (let i = 0; i < 3; i += 1) {
+    const before = out;
+    out = out.replace(/[`"'«»“”]+$/, '').replace(/[.,;!?]+$/u, '').trim();
+    if (out === before) break;
+  }
+  return out;
 }
 
 function parseRequestLine(action: string, raw: string): ParsedRequest {
@@ -453,9 +466,10 @@ function parseRequestLine(action: string, raw: string): ParsedRequest {
     if (idx === -1) return { action, path: unwrapDecorations(raw), content: '' };
     return { action, path: unwrapDecorations(raw.slice(0, idx).trim()), content: raw.slice(idx + 1).replace(/^ /, '') };
   }
+  const clean = (value: string) => (action === 'WEB_READ' ? cleanUrl(value) : value);
   const m = TRAILING_TAG.exec(raw);
-  if (m) return { action, path: unwrapDecorations(m[1].trim()), content: '', tag: m[2] };
-  return { action, path: unwrapDecorations(raw), content: '' };
+  if (m) return { action, path: clean(unwrapDecorations(m[1].trim())), content: '', tag: m[2] };
+  return { action, path: clean(unwrapDecorations(raw)), content: '' };
 }
 
 /** Extract action requests from model output, in document order, bounded.
@@ -472,9 +486,9 @@ export function parseWorkspaceRequests(content: string, limit = 8): ParsedReques
   // because it pretty-printed the marker.
   const seen = new Set(requests.map((r) => `${r.action}:${r.path}`));
   if (requests.length < limit) {
-    for (const match of content.matchAll(/(?:^|\n)[^\n]*?\b(WEB_READ|MTOOL|MSKILL|VM_RUN_WAIT|VM_RUN|VM_DELETE|VM_MKDIR|VM_WRITE|VM_READ|VM_LS|READ|WRITE|DELETE|MKDIR|RUN_WAIT|RUN)[`*_~'"]*[:：][ \t]+([^\n]+)/g)) {
+    for (const match of content.matchAll(/(?:^|\n)[^\n]*?\b(WEB_SEARCH|WEB_READ|MTOOL|MSKILL|VM_RUN_WAIT|VM_RUN|VM_DELETE|VM_MKDIR|VM_WRITE|VM_READ|VM_LS|READ|WRITE|DELETE|MKDIR|RUN_WAIT|RUN)[`*_~'"]*[:：][ \t]+([^\n]+)/g)) {
       // Decorations are judged outside the keyword itself (RUN_WAIT contains `_`).
-      const decorated = /[`*_~"'«»“”]|\d+\.\s/.test(match[0].replace(/(WEB_READ|MTOOL|MSKILL|VM_RUN_WAIT|VM_RUN|VM_DELETE|VM_MKDIR|VM_WRITE|VM_READ|VM_LS|READ|WRITE|DELETE|MKDIR|RUN_WAIT|RUN)[`*_~'"]*[:：]/i, ''));
+      const decorated = /[`*_~"'«»“”]|\d+\.\s/.test(match[0].replace(/(WEB_SEARCH|WEB_READ|MTOOL|MSKILL|VM_RUN_WAIT|VM_RUN|VM_DELETE|VM_MKDIR|VM_WRITE|VM_READ|VM_LS|READ|WRITE|DELETE|MKDIR|RUN_WAIT|RUN)[`*_~'"]*[:：]/i, ''));
       if (!decorated) continue; // plain full-line markers are handled above
       const rest = match[2].trim();
       if (!rest) continue;

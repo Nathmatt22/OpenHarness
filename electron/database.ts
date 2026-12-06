@@ -41,5 +41,20 @@ function migrate(database: Database.Database) {
   if (!columns('teams').some((c) => c.name === 'vm_allow_run')) {
     database.exec('ALTER TABLE teams ADD COLUMN vm_allow_run INTEGER DEFAULT 0');
   }
+  // Token usage and generation time of one assistant answer (nullable: old
+  // messages and providers that report nothing stay empty).
+  const messageColumns = columns('messages');
+  if (!messageColumns.some((c) => c.name === 'input_tokens')) {
+    database.exec('ALTER TABLE messages ADD COLUMN input_tokens INTEGER');
+  }
+  if (!messageColumns.some((c) => c.name === 'output_tokens')) {
+    database.exec('ALTER TABLE messages ADD COLUMN output_tokens INTEGER');
+  }
+  if (!messageColumns.some((c) => c.name === 'duration_ms')) {
+    database.exec('ALTER TABLE messages ADD COLUMN duration_ms INTEGER');
+  }
+  if (!messageColumns.some((c) => c.name === 'tokens_estimated')) {
+    database.exec('ALTER TABLE messages ADD COLUMN tokens_estimated INTEGER DEFAULT 0');
+  }
 }
 export function database() { if (!db) throw new Error('Database not initialized'); return db; }

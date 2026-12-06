@@ -245,7 +245,7 @@ const fr: Dict = {
   'set.skillsOn': '✓ Skills proposées aux agents.',
   'set.skillsOff': '✓ Skills désactivées pour les agents.',
   'set.webTitle': 'Accès web',
-  'set.webSub': 'Lecture web contrainte pour tous les agents : http/https uniquement, ports 80/443, 256 Ko et 20 s par page, réseaux privés refusés.',
+  'set.webSub': 'Recherche (WEB_SEARCH) et lecture (WEB_READ) réelles pour tous les agents : http/https uniquement, ports 80/443, 256 Ko et 20 s par page, réseaux privés refusés.',
   'set.skillsPreview': 'Aperçu',
   'set.noSkills': 'Aucune skill détectée.',
   'set.skillsAbsent': 'absent',
@@ -258,6 +258,18 @@ const fr: Dict = {
   'set.themeDefaultLight': 'OpenHarness clair',
   'set.themeClaudeDark': 'Claude sombre',
   'set.themeClaudeLight': 'Claude clair',
+  'set.amoled': 'Noir AMOLED',
+  'set.amoledSub': 'Noir absolu sur les thèmes sombres, blanc pur sur les thèmes clairs — s’applique à chaque thème.',
+
+  // Usage statistics
+  'set.usage': 'Statistiques d’utilisation',
+  'set.usageSub': 'Affiche, sous chaque réponse, les tokens consommés et la durée de génération, ainsi que le total de la discussion.',
+  'set.usageToggle': 'Afficher les tokens et la durée',
+  'set.usageHint': 'Valeurs transmises par le fournisseur (Anthropic / OpenAI). Une estimation est indiquée lorsque l’endpoint ne les renvoie pas.',
+  'usage.tokens': '{count} tokens',
+  'usage.estimated': '(estimé)',
+  'usage.breakdown': 'Entrée : {input} · Sortie : {output}',
+  'usage.conversation': 'Cette discussion : {tokens} tokens · {duration}',
 
   // Misc
   'common.bespoke': 'PERSO'
@@ -502,7 +514,7 @@ const en: Dict = {
   'set.skillsOn': '✓ Skills offered to agents.',
   'set.skillsOff': '✓ Skills disabled for agents.',
   'set.webTitle': 'Web access',
-  'set.webSub': 'Constrained web read for all agents: http/https only, ports 80/443, 256 KB and 20 s per page, private networks refused.',
+  'set.webSub': 'Real search (WEB_SEARCH) and page reading (WEB_READ) for all agents: http/https only, ports 80/443, 256 KB and 20 s per page, private networks refused.',
   'set.skillsPreview': 'Preview',
   'set.noSkills': 'No skill detected.',
   'set.skillsAbsent': 'missing',
@@ -515,6 +527,18 @@ const en: Dict = {
   'set.themeDefaultLight': 'OpenHarness light',
   'set.themeClaudeDark': 'Claude dark',
   'set.themeClaudeLight': 'Claude light',
+  'set.amoled': 'AMOLED black',
+  'set.amoledSub': 'Absolute black on dark themes, pure white on light themes — works with every theme.',
+
+  // Usage statistics
+  'set.usage': 'Usage statistics',
+  'set.usageSub': 'Shows the tokens consumed and the generation time under each answer, plus the whole-thread total.',
+  'set.usageToggle': 'Show tokens and duration',
+  'set.usageHint': 'Values come from the provider (Anthropic / OpenAI). An estimate is marked when the endpoint does not report them.',
+  'usage.tokens': '{count} tokens',
+  'usage.estimated': '(estimated)',
+  'usage.breakdown': 'Input: {input} · Output: {output}',
+  'usage.conversation': 'This thread: {tokens} tokens · {duration}',
 
   'common.bespoke': 'CUSTOM'
 };

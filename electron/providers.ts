@@ -12,6 +12,14 @@ export function providerEndpoint(type: Exclude<ProviderType, 'custom'>): string 
   return OFFICIAL_ENDPOINTS[type];
 }
 
+/** Tokens consumed by one streamed answer (reported or estimated). */
+export interface TokenUsage { input: number; output: number; total: number; estimated: boolean; }
+
+/** Rough token count for endpoints that do not report usage (~4 chars/token). */
+function estimateTokens(chars: number): number {
+  return chars > 0 ? Math.max(1, Math.round(chars / 4)) : 0;
+}
+
 const DEFAULT_TIMEOUT_MS = 120000;
 
 interface SseFrame { event: string; data: string; }
@@ -51,8 +59,12 @@ function anthropicBody(model: string, messages: ChatMessage[], stream: boolean) 
   });
 }
 
-function openAiBody(model: string, messages: ChatMessage[], stream: boolean) {
-  return JSON.stringify({ model, messages, stream });
+function openAiBody(model: string, messages: ChatMessage[], stream: boolean, includeUsage = false) {
+  return JSON.stringify({
+    model, messages, stream,
+    // OpenAI only reports usage on the final stream chunk when asked to.
+    ...(stream && includeUsage ? { stream_options: { include_usage: true } } : {})
+  });
 }
 
 function headersFor(provider: ProviderInput, stream: boolean): Record<string, string> {
@@ -94,29 +106,74 @@ export async function testProvider(provider: ProviderInput): Promise<boolean> {
   }
 }
 
-export async function* streamChat(provider: ProviderInput, messages: ChatMessage[], signal: AbortSignal): AsyncGenerator<string> {
+export async function* streamChat(
+  provider: ProviderInput,
+  messages: ChatMessage[],
+  signal: AbortSignal,
+  onUsage?: (usage: TokenUsage) => void
+): AsyncGenerator<string> {
   const isClaude = provider.type === 'claude';
   const response = await fetch(endpointFor(provider), {
     method: 'POST',
     signal,
     headers: headersFor(provider, true),
-    body: isClaude ? anthropicBody(provider.model, messages, true) : openAiBody(provider.model, messages, true)
+    body: isClaude
+      ? anthropicBody(provider.model, messages, true)
+      : openAiBody(provider.model, messages, true, provider.type === 'openai')
   });
   if (!response.ok) fail(`${response.status} — ${await response.text().catch(() => 'réponse illisible')}`);
   if (!response.body) fail('Le fournisseur n’a pas retourné de flux.');
 
-  for await (const frame of sseFrames(response.body, signal)) {
-    if (frame.data === '[DONE]') return;
-    try {
-      const parsed = JSON.parse(frame.data);
-      const text = isClaude
-        ? (parsed.type === 'content_block_delta' ? parsed.delta?.text : undefined)
-        : parsed.choices?.[0]?.delta?.content;
-      if (typeof text === 'string' && text) yield text;
-      if (parsed.error?.message) fail(String(parsed.error.message));
-    } catch (e) {
-      if (e instanceof TypeError) throw e;
+  // Anthropic reports usage at message_start (input) and message_delta
+  // (output); OpenAI reports it on the last chunk. Keep the latest values.
+  let input = 0;
+  let output = 0;
+  let reported = false;
+  let outputChars = 0;
+  const report = (estimated: boolean) => {
+    if (!onUsage) return;
+    const promptChars = messages.reduce((sum, message) => sum + message.content.length, 0);
+    const finalInput = input || estimateTokens(promptChars);
+    const finalOutput = output || estimateTokens(outputChars);
+    onUsage({ input: finalInput, output: finalOutput, total: finalInput + finalOutput, estimated });
+  };
+  try {
+    for await (const frame of sseFrames(response.body, signal)) {
+      if (frame.data === '[DONE]') return;
+      try {
+        const parsed = JSON.parse(frame.data);
+        if (isClaude) {
+          const usage = parsed.type === 'message_start' ? parsed.message?.usage
+            : parsed.type === 'message_delta' ? parsed.usage : undefined;
+          if (usage) {
+            if (typeof usage.input_tokens === 'number' && usage.input_tokens) {
+              input = usage.input_tokens
+                + (usage.cache_creation_input_tokens ?? 0)
+                + (usage.cache_read_input_tokens ?? 0);
+            }
+            if (typeof usage.output_tokens === 'number') output = usage.output_tokens;
+            reported = true;
+          }
+        } else if (parsed.usage) {
+          if (typeof parsed.usage.prompt_tokens === 'number') input = parsed.usage.prompt_tokens;
+          if (typeof parsed.usage.completion_tokens === 'number') output = parsed.usage.completion_tokens;
+          reported = true;
+        }
+        const text = isClaude
+          ? (parsed.type === 'content_block_delta' ? parsed.delta?.text : undefined)
+          : parsed.choices?.[0]?.delta?.content;
+        if (typeof text === 'string' && text) {
+          outputChars += text.length;
+          yield text;
+        }
+        if (parsed.error?.message) fail(String(parsed.error.message));
+      } catch (e) {
+        if (e instanceof TypeError) throw e;
+      }
     }
+  } finally {
+    // Always hand back a number, flagged when part of it had to be estimated.
+    report(!reported || !input || !output);
   }
 }
 

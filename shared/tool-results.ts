@@ -84,7 +84,7 @@ export function parseToolResults(content: string): ToolEntry[] {
 }
 
 /** Full-line action markers an agent writes to request work. */
-const ACTION_LINE = /^[ \t]*(WEB_READ|MTOOL|MSKILL|VM_[A-Z_]+|READ|WRITE|DELETE|MKDIR|RUN_WAIT|RUN)[ \t]*[:：].*$/gim;
+const ACTION_LINE = /^[ \t]*(WEB_SEARCH|WEB_READ|MTOOL|MSKILL|VM_[A-Z_]+|READ|WRITE|DELETE|MKDIR|RUN_WAIT|RUN)[ \t]*[:：].*$/gim;
 
 /** The model's own words in a round, without the action markers it emitted. */
 export function stripActionLines(content: string): string {
