@@ -63,7 +63,7 @@ export interface Invoke {
   (channel: 'connection:save', data: { id?: string; name: string; type: string; baseUrl?: string; apiKey?: string; model: string }): Promise<{ id: string }>;
   (channel: 'connection:delete', data: { id: string }): Promise<boolean>;
   (channel: 'connection:test', data: { id?: string; type?: string; baseUrl?: string; apiKey?: string; model?: string }): Promise<boolean>;
-  (channel: 'conversation:create', data: { agentId: string; connectionId?: string | null; title?: string }): Promise<{ id: string }>;
+  (channel: 'conversation:create', data: { agentId: string; connectionId?: string | null; title?: string; incognito?: boolean }): Promise<{ id: string }>;
   (channel: 'conversation:delete', data: { id: string }): Promise<boolean>;
   (channel: 'conversation:rename', data: { id: string; title: string }): Promise<boolean>;
   (channel: 'conversation:move', data: { id: string; folderId: string | null }): Promise<boolean>;

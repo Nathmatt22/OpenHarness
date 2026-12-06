@@ -206,6 +206,29 @@ button { font-family: inherit; }
 .nav-item.active { background: var(--nav-active); color: var(--accent); }
 .nav-item.active .pi { color: var(--accent); }
 
+.incognito-btn {
+  display: flex; align-items: center; gap: 8px; width: 100%;
+  margin-top: 6px; padding: 8px 10px;
+  border: 1px dashed var(--line-strong); border-radius: 9px;
+  background: transparent; color: var(--text-2); cursor: pointer;
+  font: 500 12.5px var(--font-sans);
+  transition: color .14s, border-color .14s, background .14s;
+}
+.incognito-btn:hover { color: var(--text); border-color: var(--accent); }
+.incognito-btn.active {
+  color: var(--accent); border-color: var(--accent);
+  border-style: solid; background: var(--accent-soft);
+}
+.incognito-dot { margin-left: auto; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.incognito-banner {
+  display: flex; align-items: center; gap: 8px;
+  max-width: 820px; margin: 10px auto 0; padding: 8px 12px;
+  border: 1px dashed var(--line-strong); border-radius: 10px;
+  background: var(--surface); color: var(--text-2);
+  font: 500 12px var(--font-sans);
+}
+.incognito-banner .pi { color: var(--accent); }
+
 .side-section {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
   font: 700 13.5px var(--font-sans); color: var(--text);

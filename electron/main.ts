@@ -50,7 +50,7 @@ const allowed = new Set([
 ]);
 const emittedChannels = new Set([
   'chat:delta', 'chat:error', 'mission:event', 'mission:done', 'mission:started', 'agent:activity', 'agent:step',
-  'teamchat:turn', 'teamchat:message'
+  'teamchat:turn', 'teamchat:message', 'conversation:updated'
 ]);
 const isString = (v: unknown): v is string => typeof v === 'string';
 function fail(message: string): never { throw new Error(message); }
@@ -748,6 +748,53 @@ function visibleMessages(rows: any[]): any[] {
   }).map((row) => ({ ...row, attachments: rowAttachments(row.attachments) }));
 }
 
+const DEFAULT_TITLES = new Set(['Nouvelle conversation', 'New conversation', 'Conversation incognito']);
+
+/** A short, clean title from the model's answer (never a sentence). */
+function cleanAutoTitle(raw: string): string {
+  const first = String(raw ?? '').split(/\n/)[0]
+    .replace(/^\s*(?:titre\s*[:：-]\s*)/i, '')
+    .replace(/^[\s"'«»“”#*_-]+|[\s"'«»“”.#*_!?]+$/g, '')
+    .trim();
+  return first.split(/\s+/).slice(0, 6).join(' ').slice(0, 60).trim();
+}
+
+/**
+ * Name a brand-new conversation from its first exchange. Runs after the answer
+ * is already visible; failures are silent and never block the chat.
+ */
+async function autoTitle(conversationId: string) {
+  // Keep the scripted providers in the test suite isolated from this extra call.
+  if (process.env.VITEST || process.env.NODE_ENV === 'test') return;
+  try {
+    const d = database();
+    const conv = d.prepare('SELECT * FROM conversations WHERE id=?').get(conversationId) as any;
+    if (!conv || conv.incognito || (conv.title && !DEFAULT_TITLES.has(conv.title))) return;
+    const user = d.prepare("SELECT content FROM messages WHERE conversation_id=? AND role='user' ORDER BY created_at LIMIT 1")
+      .get(conversationId) as any;
+    if (!user?.content) return;
+    const assistant = d.prepare("SELECT content FROM messages WHERE conversation_id=? AND role='assistant' AND content<>'' ORDER BY created_at DESC LIMIT 1")
+      .get(conversationId) as any;
+    const connectionId = conv.connection_id || firstConnectionId();
+    if (!connectionId) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 20000);
+    let raw = '';
+    try {
+      for await (const delta of streamChat(providerFor(connectionId), [
+        { role: 'system', content: 'Tu nommes des conversations. Réponds uniquement par un titre de 2 à 5 mots, dans la langue du message, sans guillemets, sans emoji et sans ponctuation finale.' },
+        { role: 'user', content: `Message : ${String(user.content).slice(0, 700)}\n\nRéponse : ${String(assistant?.content ?? '').slice(0, 700)}\n\nTitre :` }
+      ], controller.signal)) raw += delta;
+    } finally {
+      clearTimeout(timer);
+    }
+    const title = cleanAutoTitle(raw);
+    if (!title) return;
+    d.prepare('UPDATE conversations SET title=? WHERE id=?').run(title, conversationId);
+    emit('conversation:updated', { id: conversationId, title });
+  } catch { /* a title is a nicety, never a failure of the chat */ }
+}
+
 async function answer(conversationId: string, agentId: string, streamKey: string) {
   const a = agent(agentId);
   if (!a) fail('Agent inconnu.');
@@ -789,6 +836,12 @@ app.whenReady().then(() => {
       WHERE agents.custom=0`)
       .run(a.id, a.name, a.description, a.instructions, a.icon, JSON.stringify(a.tools));
   }
+  // A crash or a forced quit must not leave an incognito thread behind.
+  const purgeIncognito = () => d.exec(`DELETE FROM messages WHERE conversation_id IN (SELECT id FROM conversations WHERE incognito=1);
+    DELETE FROM file_edits WHERE conversation_id IN (SELECT id FROM conversations WHERE incognito=1);
+    DELETE FROM conversations WHERE incognito=1;`);
+  purgeIncognito();
+  app.on('before-quit', () => { try { purgeIncognito(); } catch { /* database already closed */ } });
 
   win = new BrowserWindow({
     width: 1440, height: 920, minWidth: 960, minHeight: 640,
@@ -812,7 +865,7 @@ app.whenReady().then(() => {
   register('app:init', () => ({
     agents: d.prepare('SELECT * FROM agents ORDER BY custom,name').all(),
     connections: d.prepare('SELECT id,name,type,base_url,model,created_at FROM connections ORDER BY created_at').all(),
-    conversations: d.prepare('SELECT id,title,agent_id,connection_id,team_id,folder_id,created_at FROM conversations ORDER BY created_at DESC').all(),
+    conversations: d.prepare('SELECT id,title,agent_id,connection_id,team_id,folder_id,created_at FROM conversations WHERE incognito=0 ORDER BY created_at DESC').all(),
     folders: d.prepare('SELECT id,name,created_at FROM folders ORDER BY name').all(),
     teams: d.prepare('SELECT id,name,agent_ids,folders,allow_run,virtual_machine,vm_allow_run,created_at FROM teams ORDER BY created_at DESC').all(),
     vmes: listVmeRows(),
@@ -879,13 +932,15 @@ app.whenReady().then(() => {
     const id = randomUUID();
     const connectionId = isString(p.connectionId) && p.connectionId ? p.connectionId : null;
     if (connectionId && !connectionRow(connectionId)) fail('Connexion inconnue.');
-    d.prepare('INSERT INTO conversations(id,title,agent_id,connection_id,created_at) VALUES(?,?,?,?,?)')
-      .run(id, isString(p.title) && p.title.trim() ? p.title.trim() : 'Nouvelle conversation', p.agentId, connectionId, new Date().toISOString());
+    const incognito = p?.incognito ? 1 : 0;
+    d.prepare('INSERT INTO conversations(id,title,agent_id,connection_id,created_at,incognito) VALUES(?,?,?,?,?,?)')
+      .run(id, isString(p.title) && p.title.trim() ? p.title.trim() : (incognito ? 'Conversation incognito' : 'Nouvelle conversation'), p.agentId, connectionId, new Date().toISOString(), incognito);
     return { id };
   });
 
   register('conversation:delete', (p: any) => {
     d.prepare('DELETE FROM messages WHERE conversation_id=?').run(p.id);
+    d.prepare('DELETE FROM file_edits WHERE conversation_id=?').run(p.id);
     d.prepare('DELETE FROM conversations WHERE id=?').run(p.id);
     return true;
   });
@@ -929,7 +984,7 @@ app.whenReady().then(() => {
     return true;
   });
 
-  register('conversation:list', () => d.prepare('SELECT * FROM conversations ORDER BY created_at DESC').all());
+  register('conversation:list', () => d.prepare('SELECT * FROM conversations WHERE incognito=0 ORDER BY created_at DESC').all());
 
   /** File changes an agent can still undo, newest first. */
   register('edits:list', (p: any) =>
@@ -1021,8 +1076,10 @@ app.whenReady().then(() => {
     const signal = new AbortController();
     controllers.set(p.conversationId, signal);
     try {
-      return await runAgentTurn(p.conversationId, a.instructions,
+      const result = await runAgentTurn(p.conversationId, a.instructions,
         { folders: [], writable: new Set(), allowRun: false }, signal.signal, { agentId: p.agentId, extraSystem: intro });
+      void autoTitle(p.conversationId);
+      return result;
     } catch (e) {
       emit('chat:error', { id: p.conversationId, error: String(e instanceof Error ? e.message : e) });
       throw e;

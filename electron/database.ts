@@ -66,5 +66,9 @@ function migrate(database: Database.Database) {
   if (!columns('conversations').some((c) => c.name === 'folder_id')) {
     database.exec('ALTER TABLE conversations ADD COLUMN folder_id TEXT');
   }
+  // Incognito threads are never listed and are wiped at every launch.
+  if (!columns('conversations').some((c) => c.name === 'incognito')) {
+    database.exec('ALTER TABLE conversations ADD COLUMN incognito INTEGER DEFAULT 0');
+  }
 }
 export function database() { if (!db) throw new Error('Database not initialized'); return db; }
