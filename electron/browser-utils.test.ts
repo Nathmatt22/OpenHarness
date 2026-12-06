@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { normalizeBrowserUrl, detectChallenge, formatSnapshot, BrowserPolicyError } from './browser-utils';
+import { normalizeBrowserUrl, detectChallenge, formatSnapshot, hostAllowed, BrowserPolicyError } from './browser-utils';
 
 describe('browser URL policy', () => {
   it('adds https:// when the scheme is missing', () => {
@@ -12,6 +12,19 @@ describe('browser URL policy', () => {
     expect(() => normalizeBrowserUrl('javascript:alert(1)')).toThrow(BrowserPolicyError);
     expect(() => normalizeBrowserUrl('https://user:pass@example.org')).toThrow(/identifiants/i);
     expect(() => normalizeBrowserUrl('   ')).toThrow(/vide/i);
+  });
+});
+
+describe('host allowlist', () => {
+  it('allows every host when the list is empty', () => {
+    expect(hostAllowed('https://example.org', [])).toBe(true);
+  });
+
+  it('matches exact hosts and subdomains', () => {
+    expect(hostAllowed('https://docs.example.org/a', ['example.org'])).toBe(true);
+    expect(hostAllowed('https://example.org', ['example.org'])).toBe(true);
+    expect(hostAllowed('https://evil-example.org', ['example.org'])).toBe(false);
+    expect(hostAllowed('https://other.net', ['example.org'])).toBe(false);
   });
 });
 

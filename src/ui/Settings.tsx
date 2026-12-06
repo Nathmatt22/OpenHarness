@@ -48,6 +48,7 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
   // Agent browser: window state and “show while navigating” preference.
   const [browserInfo, setBrowserInfo] = useState<BrowserStatus | null>(null);
   const [browserHeaded, setBrowserHeaded] = useState(data?.settings?.['browser.headed'] !== '0');
+  const [browserDomains, setBrowserDomains] = useState(data?.settings?.['browser.domains'] ?? '');
   const endpoints: Endpoints | undefined = data.endpoints;
   const connectionFormRef = useRef<HTMLFormElement>(null);
   const teamFormRef = useRef<HTMLFormElement>(null);
@@ -87,6 +88,11 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
   const toggleBrowserHeaded = async (next: boolean) => {
     setBrowserHeaded(next);
     try { await api()('settings:set', { key: 'browser.headed', value: next ? '1' : '0' }); } catch { /* keep in-memory */ }
+  };
+
+  const saveBrowserDomains = async (value: string) => {
+    setBrowserDomains(value);
+    try { await api()('settings:set', { key: 'browser.domains', value }); } catch { /* keep in-memory */ }
   };
 
   const saveAgentSettings = async (e: React.FormEvent<HTMLFormElement>) => {
@@ -1074,6 +1080,17 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
                 <input type="checkbox" checked={browserHeaded} onChange={(e) => { void toggleBrowserHeaded(e.target.checked); }} />
                 {t('browser.showDuring')}
               </label>
+              <label style={{ display: 'grid', gap: 6, fontSize: 12, marginTop: 8 }}>
+                {t('browser.domains')}
+                <input
+                  className="field"
+                  value={browserDomains}
+                  placeholder="exemple.org, docs.exemple.org"
+                  onChange={(e) => setBrowserDomains(e.target.value)}
+                  onBlur={(e) => { void saveBrowserDomains(e.target.value.trim()); }}
+                />
+              </label>
+              <p className="card-sub" style={{ marginTop: 0 }}>{t('browser.domainsHint')}</p>
               <p className="card-sub" style={{ marginTop: 8 }}>
                 {browserInfo?.open
                   ? t('browser.openAt', { url: browserInfo.url || '—' })

@@ -3,7 +3,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import {
-  BrowserPolicyError, detectChallenge, formatSnapshot, normalizeBrowserUrl,
+  BrowserPolicyError, detectChallenge, formatSnapshot, hostAllowed, normalizeBrowserUrl,
   type BrowserStatus, type SnapshotData
 } from './browser-utils';
 
@@ -190,8 +190,11 @@ async function handoffIfNeeded(win: BrowserWindow, data: SnapshotData & { html: 
 }
 
 /** Navigate and return a fresh snapshot. */
-export async function browserNavigate(rawUrl: string, options?: { show?: boolean }): Promise<string> {
+export async function browserNavigate(rawUrl: string, options?: { show?: boolean; domains?: string[] }): Promise<string> {
   const target = normalizeBrowserUrl(rawUrl);
+  if (!hostAllowed(target, options?.domains ?? [])) {
+    throw new BrowserPolicyError(`Domaine non autorisé : ${new URL(target).hostname}. Liste autorisée : ${(options?.domains ?? []).join(', ')}.`);
+  }
   const win = ensureBrowser();
   if (options?.show) showBrowser();
   let loadError = '';
@@ -317,6 +320,122 @@ export async function browserScroll(amount: number): Promise<string> {
   return `Défilement de ${pixels} px. Utilise browser_snapshot pour lire la nouvelle zone.`;
 }
 
+export async function browserForward(): Promise<string> {
+  const win = ensureBrowser();
+  if (win.webContents.canGoForward()) {
+    win.webContents.goForward();
+    await waitForLoad(win, 3000);
+    await settle(win, 300);
+  }
+  const data = await pageData(win);
+  return [await handoffIfNeeded(win, data), formatSnapshot(data)].filter(Boolean).join('\n\n');
+}
+
+/** Find text in the rendered page (like Ctrl+F) and report the match count. */
+export async function browserFind(text: string): Promise<string> {
+  const needle = String(text ?? '').trim().slice(0, 200);
+  if (!needle) throw new BrowserPolicyError('Texte de recherche vide.');
+  const win = ensureBrowser();
+  const found = await new Promise<number>((resolve) => {
+    let settled = false;
+    const finish = (count: number) => { if (!settled) { settled = true; resolve(count); } };
+    win.webContents.once('found-in-page', (_event, result) => finish(result.matches));
+    setTimeout(() => finish(0), 2500);
+    win.webContents.findInPage(needle, { findNext: false });
+  });
+  win.webContents.stopFindInPage('clearSelection');
+  return found > 0
+    ? `« ${needle} » trouvé ${found} fois dans la page.`
+    : `« ${needle} » est absent de la page (ou pas encore chargé : essaie browser_wait).`;
+}
+
+/** Readable article extraction (reader mode): title, headings, paragraphs, links. */
+export async function browserReader(): Promise<string> {
+  const win = ensureBrowser();
+  await settle(win, 150);
+  const script = `(() => {
+    const clean = (value) => String(value || '').replace(/\s+/g, ' ').trim();
+    const candidates = [...document.querySelectorAll('article, main, [role="main"], .post, .article, #content, #main')];
+    let best = null;
+    let bestLength = 0;
+    for (const el of candidates) {
+      const length = clean(el.innerText).length;
+      if (length > bestLength) { best = el; bestLength = length; }
+    }
+    if (!best && document.body) { best = document.body; }
+    if (!best) return { title: document.title, url: location.href, blocks: [] };
+    const blocks = [];
+    for (const el of best.querySelectorAll('h1,h2,h3,p,li,blockquote,pre,td')) {
+      const text = clean(el.innerText);
+      if (!text || text.length < 2) continue;
+      const tag = el.tagName.toLowerCase();
+      blocks.push((tag === 'h1' || tag === 'h2' || tag === 'h3' ? '#'.repeat(Number(tag[1])) + ' ' : tag === 'li' ? '- ' : '') + text);
+      if (blocks.join('\n').length > 14000) break;
+    }
+    const links = [...best.querySelectorAll('a[href]')].slice(0, 40)
+      .map((a) => clean(a.innerText).slice(0, 80) + ' -> ' + a.href);
+    return { title: document.title, url: location.href, blocks, links };
+  })()`;
+  try {
+    const data = await win.webContents.executeJavaScript(script, true) as {
+      title: string; url: string; blocks: string[]; links?: string[]
+    };
+    const body = data.blocks.join('\n').slice(0, 14000);
+    return [
+      `Mode lecture — ${data.title || '(sans titre)'}`,
+      `URL : ${data.url}`,
+      body || '(aucun contenu lisible extrait)',
+      data.links?.length ? `Liens :\n${data.links.join('\n')}` : ''
+    ].filter(Boolean).join('\n\n');
+  } catch {
+    return 'Extraction impossible : la page navigue encore. Réessaie avec browser_wait.';
+  }
+}
+
+/** Choose an option in a <select> by value or visible label. */
+export async function browserSelect(ref: string, value: string): Promise<string> {
+  const target = cleanRef(ref);
+  const win = ensureBrowser();
+  const payload = JSON.stringify(String(value ?? ''));
+  const script = `(() => {
+    const el = document.querySelector('[data-oh-ref="${target}"]');
+    if (!el || el.tagName !== 'SELECT') return 'introuvable';
+    const wanted = ${payload};
+    const option = [...el.options].find((o) => o.value === wanted || o.text.trim() === wanted);
+    if (!option) return 'option';
+    el.value = option.value;
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+    return 'ok';
+  })()`;
+  const outcome = await runPageScript(win, script);
+  if (!outcome.navigated && outcome.value === 'option') {
+    return `Option « ${value} » absente de [${target}]. Prends un browser_snapshot pour voir les choix.`;
+  }
+  if (!outcome.navigated && outcome.value !== 'ok') return `Élément [${target}] introuvable ou ce n’est pas une liste déroulante.`;
+  await settle(win, 200);
+  return `Option « ${value} » sélectionnée dans [${target}].`;
+}
+
+/** Wait until a selector appears or a text is visible (bounded). */
+export async function browserWaitFor(target: string, timeoutMs = 8000): Promise<string> {
+  const win = ensureBrowser();
+  const spec = String(target ?? '').trim();
+  if (!spec) throw new BrowserPolicyError('Cible de wait_for vide.');
+  const isSelector = spec.startsWith('css:');
+  const needle = isSelector ? spec.slice(4) : spec;
+  const timeout = Math.max(500, Math.min(30_000, Number(timeoutMs) || 8000));
+  const deadline = Date.now() + timeout;
+  const script = isSelector
+    ? `!!document.querySelector(${JSON.stringify(needle)})`
+    : `(document.body ? document.body.innerText : '').includes(${JSON.stringify(needle)})`;
+  while (Date.now() < deadline) {
+    try { if (await win.webContents.executeJavaScript(script, true)) return `Trouvé : ${spec}.`; } catch { /* navigating */ }
+    await sleep(250);
+  }
+  return `Introuvable après ${timeout} ms : ${spec}. La page a peut-être changé — prends un browser_snapshot.`;
+}
+
 export async function browserBack(): Promise<string> {
   const win = ensureBrowser();
   if (win.webContents.canGoBack()) {
@@ -370,7 +489,8 @@ export async function browserOpenExternal(): Promise<string> {
 
 export const BROWSER_TOOL_NAMES = [
   'browser_open', 'browser_snapshot', 'browser_click', 'browser_type', 'browser_press',
-  'browser_scroll', 'browser_back', 'browser_screenshot', 'browser_wait',
+  'browser_scroll', 'browser_back', 'browser_forward', 'browser_find', 'browser_reader',
+  'browser_select', 'browser_wait_for', 'browser_screenshot', 'browser_wait',
   'browser_request_user', 'browser_close'
 ] as const;
 

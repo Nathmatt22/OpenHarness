@@ -15,7 +15,8 @@ import { buildProjectContext, invalidateProjectContext } from './project-context
 import { SEARCH_PROVIDERS, isSearchProvider, searchWithProvider, type SearchProvider } from './search-api';
 import {
   configureBrowser, browserNavigate, browserSnapshot, browserClick, browserType, browserPress,
-  browserScroll, browserBack, browserScreenshot, browserRequestUser, browserWait, closeBrowser,
+  browserScroll, browserBack, browserForward, browserFind, browserReader, browserSelect,
+  browserWaitFor, browserScreenshot, browserRequestUser, browserWait, closeBrowser,
   browserStatus, showBrowser, hideBrowser, isBrowserTool
 } from './browser-agent';
 import {
@@ -859,6 +860,35 @@ function nativeToolSpecs(root: string, allowDelegate = true): { specs: ToolSpec[
       inputSchema: { type: 'object', properties: {}, required: [] }
     },
     {
+      name: 'browser_forward',
+      description: 'Go forward to the next page in the browser history.',
+      inputSchema: { type: 'object', properties: {}, required: [] }
+    },
+    {
+      name: 'browser_find',
+      description: 'Find text in the rendered page (like Ctrl+F) and report how many matches exist.',
+      inputSchema: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] }
+    },
+    {
+      name: 'browser_reader',
+      description: 'Extract the readable article (headings, paragraphs, lists, links) from the current page — ideal for long pages and documentation.',
+      inputSchema: { type: 'object', properties: {}, required: [] }
+    },
+    {
+      name: 'browser_select',
+      description: 'Choose an option in a <select> dropdown by value or visible label (use the [eN] ref from the snapshot).',
+      inputSchema: {
+        type: 'object', properties: { ref: { type: 'string' }, value: { type: 'string' } }, required: ['ref', 'value']
+      }
+    },
+    {
+      name: 'browser_wait_for',
+      description: 'Wait until a CSS selector (prefix css:) or a visible text appears; use it after actions on dynamic pages.',
+      inputSchema: {
+        type: 'object', properties: { target: { type: 'string' }, timeout_ms: { type: 'number' } }, required: ['target']
+      }
+    },
+    {
       name: 'browser_screenshot',
       description: 'Take a real screenshot of the visible page and return it as an image for your vision, plus its saved file path.',
       inputSchema: { type: 'object', properties: {}, required: [] }
@@ -961,13 +991,21 @@ async function executeNativeTool(
       const value = (key: string) => String(input[key] ?? '');
       const done = (output: string): ToolResult => ({ id: call.id, name: call.name, output });
       switch (call.name) {
-        case 'browser_open': return done(await browserNavigate(value('url'), { show: headed }));
+        case 'browser_open': return done(await browserNavigate(value('url'), {
+          show: headed,
+          domains: settingValue('browser.domains', '').split(',').map((entry) => entry.trim()).filter(Boolean)
+        }));
         case 'browser_snapshot': return done(await browserSnapshot());
         case 'browser_click': return done(await browserClick(value('ref')));
         case 'browser_type': return done(await browserType(value('ref'), String(input.text ?? ''), !!input.submit));
         case 'browser_press': return done(await browserPress(value('key')));
         case 'browser_scroll': return done(await browserScroll(Number(input.pixels) || 700));
         case 'browser_back': return done(await browserBack());
+        case 'browser_forward': return done(await browserForward());
+        case 'browser_find': return done(await browserFind(value('text')));
+        case 'browser_reader': return done(await browserReader());
+        case 'browser_select': return done(await browserSelect(value('ref'), value('value')));
+        case 'browser_wait_for': return done(await browserWaitFor(value('target'), Number(input.timeout_ms) || 8000));
         case 'browser_screenshot': {
           const shot = await browserScreenshot({ show: headed });
           return {

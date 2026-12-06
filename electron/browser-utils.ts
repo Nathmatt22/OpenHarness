@@ -24,6 +24,15 @@ export function normalizeBrowserUrl(raw: string): string {
   return url.toString();
 }
 
+/** Host allowlist check (empty list = every host allowed). */
+export function hostAllowed(url: string, domains: string[]): boolean {
+  const list = domains.map((entry) => entry.trim().toLowerCase()).filter(Boolean);
+  if (!list.length) return true;
+  let host = '';
+  try { host = new URL(url).hostname.toLowerCase(); } catch { return false; }
+  return list.some((entry) => host === entry || host.endsWith(`.${entry}`));
+}
+
 /** True when a click/typing target looks like a challenge the user must solve. */
 export function detectChallenge(text: string, html = ''): string {
   // Scripts and styles mention captcha libraries on ordinary pages: ignore them.
