@@ -4,6 +4,7 @@
   "private": true,
   "description": "One Platform. Multiple AI Agents.",
   "main": "dist-electron/electron/main.js",
+  "bin": { "openharness": "scripts/oh.mjs" },
   "scripts": {
     "dev": "concurrently -k \"vite\" \"tsc -p tsconfig.electron.json --watch\" \"wait-on tcp:5173 file:dist-electron/electron/main.js file:dist-electron/electron/preload.js && electron .\"",
     "build": "tsc -p tsconfig.electron.json && tsc -b && vite build",
