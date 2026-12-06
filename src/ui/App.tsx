@@ -7,7 +7,7 @@ import { PapIcon } from './icons';
 import { TeamView } from './TeamView';
 import { TeamChatView } from './TeamChatView';
 import { useAmoled, useAppData, useLang, useRealtime, useTheme, type Page } from './hooks';
-import { api, type Agent, type Attachment, type ChatMessage, type Connection } from './types';
+import { api, type Agent, type Attachment, type BrowserHandoff, type ChatMessage, type Connection } from './types';
 
 export default function App() {
   const { data, loadError, refresh } = useAppData();
@@ -32,6 +32,9 @@ export default function App() {
   // the sandboxed renderer (window.open is denied by the main process).
   // Auto-titles arrive asynchronously from the main process: refresh the list.
   useEffect(() => api().on('conversation:updated', () => { void refresh(); }), []);
+  // The agent browser needs a human (captcha, login, 2FA): show a banner.
+  const [handoff, setHandoff] = useState<BrowserHandoff | null>(null);
+  useEffect(() => api().on('browser:handoff', (info) => setHandoff(info as BrowserHandoff)), []);
   useEffect(() => {
     const onClick = (event: MouseEvent) => {
       const anchor = (event.target as HTMLElement | null)?.closest?.('a[href]') as HTMLAnchorElement | null;
@@ -165,7 +168,7 @@ export default function App() {
   /** One solo turn: used by the composer and by an artifact revision request. */
   const runTurn = async (content: string, files: Attachment[]) => {
     if ((!content && !files.length) || busy || !currentAgent) return;
-    setError('');
+    setError(''); setHandoff(null);
     let convId = conversationId;
     if (!convId) {
       try {
@@ -450,6 +453,9 @@ export default function App() {
               attachments={attachments}
               think={think}
               onThinkChange={(next) => { void toggleThink(next); }}
+              handoff={handoff}
+              onShowBrowser={() => { void api()('browser:show'); }}
+              onDismissHandoff={() => setHandoff(null)}
               onPickFiles={async () => {
                 try { const picked = await api()('files:pick'); setAttachments((current) => [...current, ...picked].slice(0, 4)); }
                 catch (e) { setError(String(e instanceof Error ? e.message : e)); }

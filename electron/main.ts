@@ -14,6 +14,11 @@ import { createCheckpoint, snapshotFile, listCheckpoints, revertCheckpoint } fro
 import { buildProjectContext, invalidateProjectContext } from './project-context';
 import { SEARCH_PROVIDERS, isSearchProvider, searchWithProvider, type SearchProvider } from './search-api';
 import {
+  configureBrowser, browserNavigate, browserSnapshot, browserClick, browserType, browserPress,
+  browserScroll, browserBack, browserScreenshot, browserRequestUser, browserWait, closeBrowser,
+  browserStatus, showBrowser, hideBrowser, isBrowserTool
+} from './browser-agent';
+import {
   listWorkspace, readWorkspaceFile, writeWorkspaceFile, deleteWorkspaceEntry, mkdirWorkspace,
   parseWorkspaceRequests, parseFolderFlags, performWorkspaceAction, runApplication, isPolicy,
   type ParsedRequest, type WorkspaceFolders
@@ -493,11 +498,13 @@ function saveTeamMessage(
   toolCalls?: ToolCall[], toolResults?: ToolResult[]
 ): string {
   const id = randomUUID();
+  // Screenshots are large: keep them for the live turn only, not in history.
+  const storedResults = toolResults?.map((result) => ({ ...result, images: undefined }));
   database().prepare('INSERT INTO messages(id,conversation_id,role,content,created_at,agent_id,attachments,tool_calls,tool_results) VALUES(?,?,?,?,?,?,?,?,?)')
     .run(id, conversationId, role, content, new Date().toISOString(), agentId ?? null,
       attachments?.length ? JSON.stringify(attachments) : null,
       toolCalls?.length ? JSON.stringify(toolCalls) : null,
-      toolResults?.length ? JSON.stringify(toolResults) : null);
+      storedResults?.length ? JSON.stringify(storedResults) : null);
   return id;
 }
 
@@ -708,7 +715,10 @@ const NATIVE_TOOL_GUIDE = [
   '- Pour une tâche en plusieurs étapes, appelle update_plan avec la liste des étapes puis tiens-la à jour.',
   '- Après des modifications, lance les tests, le typecheck ou le build du projet avec run_command et corrige les erreurs réelles.',
   '- Ne prétends jamais avoir exécuté une commande ou modifié un fichier sans l’avoir fait avec un outil.',
-  '- Ne recopie pas de gros contenus de fichiers dans ta réponse : résume ce que tu as changé.'
+  '- Ne recopie pas de gros contenus de fichiers dans ta réponse : résume ce que tu as changé.',
+  '- Pour un site interactif (formulaire, connexion, pagination, réservation), utilise browser_open puis browser_snapshot ; clique et saisis avec les références [eN] du dernier snapshot.',
+  '- browser_screenshot te renvoie une vraie capture de la page : utilise-la quand le texte seul ne suffit pas (mise en page, image, résultat visuel).',
+  '- N’essaie JAMAIS de contourner un captcha ou une vérification : appelle browser_request_user, demande à l’utilisateur de la résoudre dans la fenêtre, puis reprends après sa confirmation.'
 ].join('\n');
 
 function settingValue(key: string, fallback: string): string {
@@ -767,6 +777,65 @@ function nativeToolSpecs(root: string, allowDelegate = true): { specs: ToolSpec[
       name: 'use_skill',
       description: 'Load the full instructions of a SKILL.md available to this machine (Claude, Codex, OpenHarness or project skills).',
       inputSchema: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] }
+    },
+    {
+      name: 'browser_open',
+      description: 'Open an http(s) URL in the real agent browser and return the page text plus interactive elements with [eN] refs.',
+      inputSchema: { type: 'object', properties: { url: { type: 'string' } }, required: ['url'] }
+    },
+    {
+      name: 'browser_snapshot',
+      description: 'Read the current page again (text + interactive elements). Always call it after navigation or when refs are stale.',
+      inputSchema: { type: 'object', properties: {}, required: [] }
+    },
+    {
+      name: 'browser_click',
+      description: 'Click one interactive element by its [eN] ref from the latest browser_snapshot.',
+      inputSchema: { type: 'object', properties: { ref: { type: 'string' } }, required: ['ref'] }
+    },
+    {
+      name: 'browser_type',
+      description: 'Type into an input/textarea/select by its [eN] ref; submit=true presses the form submit/Enter.',
+      inputSchema: {
+        type: 'object', properties: {
+          ref: { type: 'string' }, text: { type: 'string' }, submit: { type: 'boolean' }
+        }, required: ['ref', 'text']
+      }
+    },
+    {
+      name: 'browser_press',
+      description: 'Press a navigation key in the page (Enter, Tab, Escape, Backspace, arrows, PageUp/PageDown, Home, End).',
+      inputSchema: { type: 'object', properties: { key: { type: 'string' } }, required: ['key'] }
+    },
+    {
+      name: 'browser_scroll',
+      description: 'Scroll the page by N pixels (positive = down).',
+      inputSchema: { type: 'object', properties: { pixels: { type: 'number' } }, required: [] }
+    },
+    {
+      name: 'browser_back',
+      description: 'Go back to the previous page.',
+      inputSchema: { type: 'object', properties: {}, required: [] }
+    },
+    {
+      name: 'browser_screenshot',
+      description: 'Take a real screenshot of the visible page and return it as an image for your vision, plus its saved file path.',
+      inputSchema: { type: 'object', properties: {}, required: [] }
+    },
+    {
+      name: 'browser_wait',
+      description: 'Wait a moment for the page to load or change (100-30000 ms).',
+      inputSchema: { type: 'object', properties: { ms: { type: 'number' } }, required: [] }
+    },
+    {
+      name: 'browser_request_user',
+      description: 'Show the browser window and ask the user to complete a captcha, login or 2FA. Never try to bypass a human verification.',
+      inputSchema: { type: 'object', properties: { reason: { type: 'string' } }, required: ['reason'] }
+    },
+    {
+      name: 'browser_close',
+      description: 'Close the agent browser window and its session pages.',
+      inputSchema: { type: 'object', properties: {}, required: [] }
     },
     ...(allowDelegate ? [{
       name: 'delegate_task',
@@ -841,6 +910,32 @@ async function executeNativeTool(
         id: call.id, name: call.name,
         output: `SKILL ${skill.name} (source : ${skill.source}${skill.files.length ? `, fichiers : ${skill.files.join(', ')}` : ''})\n${skill.body}`
       };
+    }
+    if (isBrowserTool(call.name)) {
+      const headed = settingValue('browser.headed', '1') !== '0';
+      const value = (key: string) => String(input[key] ?? '');
+      const done = (output: string): ToolResult => ({ id: call.id, name: call.name, output });
+      switch (call.name) {
+        case 'browser_open': return done(await browserNavigate(value('url'), { show: headed }));
+        case 'browser_snapshot': return done(await browserSnapshot());
+        case 'browser_click': return done(await browserClick(value('ref')));
+        case 'browser_type': return done(await browserType(value('ref'), String(input.text ?? ''), !!input.submit));
+        case 'browser_press': return done(await browserPress(value('key')));
+        case 'browser_scroll': return done(await browserScroll(Number(input.pixels) || 700));
+        case 'browser_back': return done(await browserBack());
+        case 'browser_screenshot': {
+          const shot = await browserScreenshot();
+          return {
+            id: call.id, name: call.name,
+            output: `Capture d’écran de la page (${shot.width} px) enregistrée : ${shot.path}. L’image réelle est fournie avec ce résultat.`,
+            images: [{ mime: shot.mime, data: shot.base64 }]
+          };
+        }
+        case 'browser_wait': return done(await browserWait(Number(input.ms) || 1500));
+        case 'browser_request_user': return done(browserRequestUser(value('reason')));
+        case 'browser_close': closeBrowser(); return done('Navigateur fermé.');
+        default: return failed('Outil navigateur inconnu.');
+      }
     }
     if (call.name === 'delegate_task') {
       const task = String(input.task ?? '').trim();
@@ -1285,6 +1380,15 @@ app.whenReady().then(() => {
     electron: process.versions.electron, node: process.versions.node, logFile: debugLogPath()
   });
 
+  // The agent browser hands the floor back to the user when a captcha or an
+  // anti-bot check needs a human (the window is already shown).
+  configureBrowser({
+    onHandoff: (info) => {
+      logEvent('browser', 'handoff', info);
+      emit('browser:handoff', info);
+    }
+  });
+
   Menu.setApplicationMenu(null);
 
   // Built-in agents are code, not user data: always refresh their wording so
@@ -1524,6 +1628,12 @@ app.whenReady().then(() => {
     if (result.canceled || !result.filePaths.length) return null;
     return result.filePaths[0];
   });
+
+  /** Agent browser: status and user-facing window controls. */
+  register('browser:status', () => browserStatus());
+  register('browser:show', () => showBrowser());
+  register('browser:hide', () => { hideBrowser(); return browserStatus(); });
+  register('browser:close', () => { closeBrowser(); return browserStatus(); });
 
   /** Per-turn checkpoints: list and restore the files an agent turn touched. */
   register('checkpoints:list', (p: any) => {
@@ -2164,4 +2274,4 @@ app.whenReady().then(() => {
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
 
 // Stop every MCP child process before the process tree is torn down.
-app.on('before-quit', () => { shutdownAll(); });
+app.on('before-quit', () => { shutdownAll(); closeBrowser(); });

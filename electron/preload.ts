@@ -14,6 +14,7 @@ const invokeChannels = new Set<string>([
   'conversation:setProject', 'project:pick',
   'checkpoints:list', 'checkpoints:revert',
   'search:config', 'search:save', 'search:test',
+  'browser:status', 'browser:show', 'browser:hide', 'browser:close',
   'folders:create', 'folders:rename', 'folders:delete',
   'link:open', 'files:pick', 'edits:list', 'edits:undo',
   'chat:send', 'chat:stop',
@@ -37,6 +38,7 @@ const eventChannels = new Set<string>([
   'agent:activity', 'agent:step',
   'teamchat:turn', 'teamchat:message',
   'conversation:updated',
+  'browser:handoff',
   'update:progress'
 ]);
 

@@ -1,0 +1,340 @@
+import { BrowserWindow, app, session, shell } from 'electron';
+import path from 'node:path';
+import fs from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import {
+  BrowserPolicyError, detectChallenge, formatSnapshot, normalizeBrowserUrl,
+  type BrowserStatus, type SnapshotData
+} from './browser-utils';
+
+/**
+ * A real Chromium browser driven by the agent.
+ *
+ * It runs in its own persistent session (`persist:agent-browser`), never gets
+ * Node access, only navigates to http(s), denies permissions and downloads, and
+ * can be shown to the user at any time. When a captcha/anti-bot page is
+ * detected the window is brought forward and a handoff event asks the user to
+ * complete the challenge; the agent then resumes with a new snapshot.
+ */
+
+let browser: BrowserWindow | undefined;
+let hooks: { onHandoff?: (info: { reason: string; url: string }) => void } = {};
+
+const PARTITION = 'persist:agent-browser';
+const MAX_SETTLE_MS = 1200;
+
+export function configureBrowser(next: typeof hooks): void {
+  hooks = next;
+}
+
+function allowedUrl(raw: string): boolean {
+  try {
+    const url = new URL(raw);
+    return url.protocol === 'http:' || url.protocol === 'https:';
+  } catch { return false; }
+}
+
+/** Create (or return) the browser window. */
+function ensureBrowser(): BrowserWindow {
+  if (browser && !browser.isDestroyed()) return browser;
+  const partition = session.fromPartition(PARTITION);
+  partition.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+  partition.on('will-download', (event) => {
+    // Downloads are disabled: the agent reads pages, it does not save files.
+    event.preventDefault();
+  });
+  browser = new BrowserWindow({
+    width: 1280,
+    height: 880,
+    minWidth: 720,
+    minHeight: 520,
+    show: false,
+    title: 'OpenHarness — Navigateur',
+    backgroundColor: '#101318',
+    autoHideMenuBar: true,
+    webPreferences: {
+      session: partition,
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      webviewTag: false
+    }
+  });
+  browser.webContents.setWindowOpenHandler(({ url }) => {
+    if (allowedUrl(url)) void browser?.loadURL(url).catch(() => undefined);
+    return { action: 'deny' };
+  });
+  browser.webContents.on('will-navigate', (event, url) => {
+    if (!allowedUrl(url)) event.preventDefault();
+  });
+  browser.on('closed', () => { browser = undefined; });
+  void browser.loadURL('about:blank').catch(() => undefined);
+  return browser;
+}
+
+export function showBrowser(): BrowserStatus {
+  const win = ensureBrowser();
+  if (!win.isVisible()) win.show();
+  win.focus();
+  return browserStatus();
+}
+
+export function hideBrowser(): void {
+  if (browser && !browser.isDestroyed()) browser.hide();
+}
+
+export function closeBrowser(): void {
+  if (browser && !browser.isDestroyed()) browser.destroy();
+  browser = undefined;
+}
+
+export function browserStatus(): BrowserStatus {
+  if (!browser || browser.isDestroyed()) {
+    return { open: false, visible: false, url: '', title: '' };
+  }
+  const web = browser.webContents;
+  const title = (() => { try { return web.getTitle(); } catch { return ''; } })();
+  return { open: true, visible: browser.isVisible(), url: web.getURL(), title };
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function settle(win: BrowserWindow, extra = 350): Promise<void> {
+  try { await win.webContents.executeJavaScript('document.readyState'); } catch { /* navigating */ }
+  await sleep(extra);
+}
+
+async function pageData(win: BrowserWindow): Promise<SnapshotData & { html: string }> {
+  const script = `(() => {
+    const clean = (value) => String(value || '').replace(/\\s+/g, ' ').trim();
+    const visible = (el) => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width < 2 || rect.height < 2) return false;
+      const style = getComputedStyle(el);
+      return style.display !== 'none' && style.visibility !== 'hidden' && style.opacity !== '0';
+    };
+    document.querySelectorAll('[data-oh-ref]').forEach((el) => el.removeAttribute('data-oh-ref'));
+    const selector = 'a[href],button,input,textarea,select,summary,[role="button"],[role="link"],[role="textbox"],[role="checkbox"],[contenteditable="true"]';
+    const interactive = [];
+    let index = 0;
+    for (const el of document.querySelectorAll(selector)) {
+      if (index >= 120) break;
+      if (!visible(el)) continue;
+      index += 1;
+      const ref = 'e' + index;
+      el.setAttribute('data-oh-ref', ref);
+      const tag = el.tagName.toLowerCase();
+      const role = el.getAttribute('role') || (tag === 'a' ? 'link' : tag === 'button' ? 'button' : tag === 'input' ? (el.type || 'input') : tag);
+      const label = clean(el.innerText || el.value || el.getAttribute('aria-label') || el.getAttribute('placeholder') || el.getAttribute('title') || el.getAttribute('href') || '');
+      const href = el.getAttribute('href') || '';
+      interactive.push('[' + ref + '] ' + role + ' "' + label.slice(0, 160) + '"' + (href ? ' -> ' + href.slice(0, 200) : ''));
+    }
+    const body = document.body;
+    return {
+      url: location.href,
+      title: document.title,
+      text: body ? body.innerText.replace(/\\n{3,}/g, '\\n\\n').slice(0, 16000) : '',
+      interactive,
+      html: document.documentElement ? document.documentElement.innerHTML.slice(0, 30000) : ''
+    };
+  })()`;
+  try {
+    return (await win.webContents.executeJavaScript(script, true)) as SnapshotData & { html: string };
+  } catch {
+    // The page can be mid-navigation or blocked: return what we know.
+    const web = win.webContents;
+    let url = '';
+    let title = '';
+    try { url = web.getURL(); title = web.getTitle(); } catch { /* window gone */ }
+    return { url, title, text: '', interactive: [], html: '' };
+  }
+}
+
+async function handoffIfNeeded(win: BrowserWindow, data: SnapshotData & { html: string }): Promise<string> {
+  const challenge = detectChallenge(data.text, data.html);
+  if (!challenge) return '';
+  showBrowser();
+  hooks.onHandoff?.({ reason: challenge, url: data.url });
+  return `⚠ Cette page demande une vérification humaine (${challenge}). La fenêtre du navigateur est affichée : demande à l’utilisateur de résoudre la vérification, puis reprends avec browser_snapshot.`;
+}
+
+/** Navigate and return a fresh snapshot. */
+export async function browserNavigate(rawUrl: string, options?: { show?: boolean }): Promise<string> {
+  const target = normalizeBrowserUrl(rawUrl);
+  const win = ensureBrowser();
+  if (options?.show) showBrowser();
+  let loadError = '';
+  try {
+    await win.loadURL(target);
+  } catch (error) {
+    loadError = error instanceof Error ? error.message : String(error);
+  }
+  await settle(win);
+  const data = await pageData(win);
+  const challenge = await handoffIfNeeded(win, data);
+  return [
+    loadError && !data.text ? `Navigation incomplète : ${loadError}` : '',
+    challenge,
+    formatSnapshot(data)
+  ].filter(Boolean).join('\n\n');
+}
+
+/** Fresh snapshot of the current page (also refreshes element refs). */
+export async function browserSnapshot(): Promise<string> {
+  const win = ensureBrowser();
+  await settle(win, 150);
+  const data = await pageData(win);
+  const challenge = await handoffIfNeeded(win, data);
+  return [challenge, formatSnapshot(data)].filter(Boolean).join('\n\n');
+}
+
+function cleanRef(ref: string): string {
+  const value = String(ref ?? '').trim();
+  if (!/^[a-zA-Z0-9_-]{1,16}$/.test(value)) throw new BrowserPolicyError('Référence d’élément invalide (ex. e12).');
+  return value;
+}
+
+/** Click one interactive element from the latest snapshot. */
+export async function browserClick(ref: string): Promise<string> {
+  const target = cleanRef(ref);
+  const win = ensureBrowser();
+  const script = `(() => {
+    const el = document.querySelector('[data-oh-ref="${target}"]');
+    if (!el) return 'introuvable';
+    el.scrollIntoView({ block: 'center', inline: 'center' });
+    el.click();
+    return 'ok';
+  })()`;
+  const result = await win.webContents.executeJavaScript(script, true);
+  if (result !== 'ok') {
+    return `Élément [${target}] introuvable. Prends un nouveau browser_snapshot : les références changent à chaque snapshot.`;
+  }
+  await settle(win, 600);
+  const data = await pageData(win);
+  const challenge = await handoffIfNeeded(win, data);
+  return [`Clic sur [${target}] effectué.`, challenge, `Page : ${data.title || data.url}\nURL : ${data.url}`].filter(Boolean).join('\n');
+}
+
+/** Type into an input/textarea/contenteditable from the latest snapshot. */
+export async function browserType(ref: string, text: string, submit = false): Promise<string> {
+  const target = cleanRef(ref);
+  const win = ensureBrowser();
+  const payload = JSON.stringify(String(text ?? '').slice(0, 4000));
+  const script = `(() => {
+    const el = document.querySelector('[data-oh-ref="${target}"]');
+    if (!el) return 'introuvable';
+    el.scrollIntoView({ block: 'center' });
+    el.focus();
+    const value = ${payload};
+    if (el.isContentEditable) {
+      el.textContent = value;
+    } else if (el.tagName === 'SELECT') {
+      el.value = value;
+    } else {
+      const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+      const setter = Object.getOwnPropertyDescriptor(proto, 'value');
+      if (setter && setter.set) setter.set.call(el, value); else el.value = value;
+    }
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+    ${submit ? `
+    const submit = () => {
+      if (el.form && typeof el.form.requestSubmit === 'function') el.form.requestSubmit();
+      else el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 13, bubbles: true }));
+    };
+    submit();` : ''}
+    return 'ok';
+  })()`;
+  const result = await win.webContents.executeJavaScript(script, true);
+  if (result !== 'ok') return `Élément [${target}] introuvable. Prends un nouveau browser_snapshot.`;
+  await settle(win, submit ? 900 : 250);
+  const data = await pageData(win);
+  const challenge = await handoffIfNeeded(win, data);
+  return [
+    `Saisie dans [${target}]${submit ? ' puis soumission' : ''}.`,
+    challenge,
+    `Page : ${data.title || data.url}\nURL : ${data.url}`
+  ].filter(Boolean).join('\n');
+}
+
+/** Press a navigation key in the real page. */
+export async function browserPress(key: string): Promise<string> {
+  const win = ensureBrowser();
+  const allowed = new Set(['Enter', 'Tab', 'Escape', 'Backspace', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End']);
+  if (!allowed.has(key)) throw new BrowserPolicyError(`Touche non autorisée : ${key}.`);
+  win.webContents.sendInputEvent({ type: 'keyDown', keyCode: key });
+  win.webContents.sendInputEvent({ type: 'keyUp', keyCode: key });
+  await settle(win, 400);
+  return `Touche ${key} envoyée. Utilise browser_snapshot pour voir le résultat.`;
+}
+
+/** Scroll the page. */
+export async function browserScroll(amount: number): Promise<string> {
+  const win = ensureBrowser();
+  const pixels = Math.max(-5000, Math.min(5000, Math.round(Number(amount) || 700)));
+  await win.webContents.executeJavaScript(`window.scrollBy({ top: ${pixels}, behavior: 'instant' });`, true);
+  await settle(win, 250);
+  return `Défilement de ${pixels} px. Utilise browser_snapshot pour lire la nouvelle zone.`;
+}
+
+export async function browserBack(): Promise<string> {
+  const win = ensureBrowser();
+  if (win.webContents.canGoBack()) {
+    win.webContents.goBack();
+    await settle(win, 600);
+  }
+  const data = await pageData(win);
+  return formatSnapshot(data);
+}
+
+/** Capture the visible page as JPEG (for the model's vision, bounded). */
+export async function browserScreenshot(): Promise<{ path: string; base64: string; mime: string; width: number }> {
+  const win = ensureBrowser();
+  showBrowser();
+  await settle(win, 200);
+  const image = await win.webContents.capturePage();
+  const size = image.getSize();
+  const resized = size.width > 1280 ? image.resize({ width: 1280 }) : image;
+  const jpeg = resized.toJPEG(72);
+  const directory = path.join(app.getPath('userData'), 'browser-shots');
+  fs.mkdirSync(directory, { recursive: true });
+  const file = path.join(directory, `shot-${Date.now()}-${randomUUID().slice(0, 6)}.jpg`);
+  fs.writeFileSync(file, jpeg);
+  return { path: file, base64: jpeg.toString('base64'), mime: 'image/jpeg', width: resized.getSize().width };
+}
+
+/** Bring the window forward and ask the user to act (captcha, login, 2FA…). */
+export function browserRequestUser(reason: string): string {
+  const win = ensureBrowser();
+  showBrowser();
+  const url = win.webContents.getURL();
+  hooks.onHandoff?.({ reason: String(reason || 'vérification').slice(0, 300), url });
+  return `La fenêtre du navigateur est affichée (${url}). Demande à l’utilisateur de ${reason || 'terminer l’action'} puis, quand il confirme, reprends avec browser_snapshot. N’essaie pas de contourner une vérification.`;
+}
+
+export async function browserWait(ms: number): Promise<string> {
+  const delay = Math.max(100, Math.min(30_000, Math.round(Number(ms) || 1500)));
+  await sleep(delay);
+  return `Attente de ${delay} ms terminée. Utilise browser_snapshot pour voir la page.`;
+}
+
+/** Open the current page in the user's real browser (read-only escape hatch). */
+export async function browserOpenExternal(): Promise<string> {
+  const win = ensureBrowser();
+  const url = win.webContents.getURL();
+  if (!/^https?:/i.test(url)) throw new BrowserPolicyError('Aucune page http(s) à ouvrir.');
+  await shell.openExternal(url);
+  return `Page ouverte dans le navigateur du système : ${url}`;
+}
+
+export const BROWSER_TOOL_NAMES = [
+  'browser_open', 'browser_snapshot', 'browser_click', 'browser_type', 'browser_press',
+  'browser_scroll', 'browser_back', 'browser_screenshot', 'browser_wait',
+  'browser_request_user', 'browser_close'
+] as const;
+
+export type BrowserToolName = typeof BROWSER_TOOL_NAMES[number];
+
+export function isBrowserTool(name: string): name is BrowserToolName {
+  return (BROWSER_TOOL_NAMES as readonly string[]).includes(name);
+}

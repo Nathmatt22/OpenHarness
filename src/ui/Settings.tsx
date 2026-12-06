@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { PapIcon } from './icons';
-import { Agent, Connection, DebugLogInfo, DesktopUpdate, Endpoints, Team, Vme, McpStatus, SkillInfo, SearchConfig, api } from './types';
+import { Agent, Connection, DebugLogInfo, DesktopUpdate, Endpoints, Team, Vme, McpStatus, SkillInfo, SearchConfig, BrowserStatus, api } from './types';
 import { parseFolderFlags, encodeFolderFlags } from '../../shared/workspace-flags';
 import type { Lang, TFunction } from './i18n';
 
@@ -45,6 +45,9 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
   const [searchKey, setSearchKey] = useState('');
   const [searchBusy, setSearchBusy] = useState('');
   const [searchResult, setSearchResult] = useState('');
+  // Agent browser: window state and “show while navigating” preference.
+  const [browserInfo, setBrowserInfo] = useState<BrowserStatus | null>(null);
+  const [browserHeaded, setBrowserHeaded] = useState(data?.settings?.['browser.headed'] !== '0');
   const endpoints: Endpoints | undefined = data.endpoints;
   const connectionFormRef = useRef<HTMLFormElement>(null);
   const teamFormRef = useRef<HTMLFormElement>(null);
@@ -74,6 +77,17 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
       } catch { /* no IPC (mobile companion) */ }
     })();
   }, []);
+
+  useEffect(() => { setBrowserHeaded(data?.settings?.['browser.headed'] !== '0'); }, [data?.settings?.['browser.headed']]);
+
+  const refreshBrowser = async () => {
+    try { setBrowserInfo(await api()('browser:status')); } catch { /* no IPC */ }
+  };
+
+  const toggleBrowserHeaded = async (next: boolean) => {
+    setBrowserHeaded(next);
+    try { await api()('settings:set', { key: 'browser.headed', value: next ? '1' : '0' }); } catch { /* keep in-memory */ }
+  };
 
   const saveAgentSettings = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -530,6 +544,7 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
             ['set-usage', t('set.usage')],
             ['set-agent', t('set.agent')],
             ['set-websearch', t('set.websearch')],
+            ['set-browser', t('browser.settings')],
             ['set-logs', t('set.logs')],
             ['set-update', t('set.update')]
           ].map(([anchor, label]) => (
@@ -1033,6 +1048,24 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
                   )}
                 </div>
                 {searchResult && <p className="card-sub" style={{ marginTop: 0 }}>{searchResult}</p>}
+              </div>
+            </div>
+
+            <div className="card" id="set-browser" onMouseEnter={() => { void refreshBrowser(); }}>
+              <h2>{t('browser.settings')}</h2>
+              <p className="card-sub">{t('browser.settingsSub')}</p>
+              <label className="check-item">
+                <input type="checkbox" checked={browserHeaded} onChange={(e) => { void toggleBrowserHeaded(e.target.checked); }} />
+                {t('browser.showDuring')}
+              </label>
+              <p className="card-sub" style={{ marginTop: 8 }}>
+                {browserInfo?.open
+                  ? t('browser.openAt', { url: browserInfo.url || '—' })
+                  : t('browser.closed')}
+              </p>
+              <div className="form-actions">
+                <button type="button" className="btn btn-primary" onClick={() => { void (async () => { try { setBrowserInfo(await api()('browser:show')); } catch { /* no IPC */ } })(); }}>{t('browser.open')}</button>
+                <button type="button" className="btn" onClick={() => { void (async () => { try { setBrowserInfo(await api()('browser:close')); } catch { /* no IPC */ } })(); }}>{t('browser.close')}</button>
               </div>
             </div>
 

@@ -1349,3 +1349,7 @@ textarea.field { resize: vertical; min-height: 84px; line-height: 1.55; }
   color: var(--accent); border-color: var(--accent);
   background: var(--accent-soft);
 }
+
+/* Agent browser: human handoff banner */
+.browser-handoff { flex-wrap: wrap; }
+.browser-handoff .btn { padding: 2px 8px; font-size: 11px; margin-left: 4px; }

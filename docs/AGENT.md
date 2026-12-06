@@ -42,6 +42,7 @@ calling et pour les équipes (politique lecture/écriture par dossier).
 | `remember` | fait durable dans `.openharness/memory.md` |
 | `delegate_task` | sous-agent au contexte neuf, même projet, sans récursion |
 | `web_search` / `web_read` | recherche et lecture web (SSRF-guardées) |
+| `browser_open` / `browser_snapshot` / `browser_click` / `browser_type` / `browser_press` / `browser_scroll` / `browser_back` / `browser_screenshot` / `browser_wait` / `browser_request_user` / `browser_close` | vrai navigateur Chromium piloté (navigation, saisie, captures) |
 | `use_skill` | charge une skill `SKILL.md` |
 | `mcp__serveur__outil` | outils des serveurs MCP connectés |
 
@@ -49,6 +50,40 @@ Tous les chemins sont résolus dans la racine du projet (refus des sorties par
 `..`, liens symboliques vérifiés). `run_command` est un vrai shell : il n'est
 pas confiné par un bac à sable OS, c'est le choix explicite de l'utilisateur qui
 ouvre le projet.
+
+## Navigateur et vision
+
+L'agent peut piloter un vrai navigateur Chromium (`electron/browser-agent.ts`)
+au lieu de seulement lire du HTML :
+
+- `browser_open` charge une URL http(s) et renvoie le texte de la page et ses
+  éléments interactifs, chacun étiqueté `[eN]`.
+- `browser_click`, `browser_type` (avec `submit`), `browser_press`,
+  `browser_scroll` et `browser_back` agissent sur la vraie page ; les références
+  `[eN]` sont rafraîchies à chaque snapshot et après chaque action.
+- `browser_screenshot` renvoie une capture JPEG (≤1280 px) au modèle comme
+  image réelle : il voit la mise en page, les images et les erreurs visuelles,
+  pas seulement le texte. Les fichiers sont écrits dans
+  `userData/browser-shots/`.
+- `browser_wait` laisse le temps à une page dynamique de se charger.
+
+La fenêtre vit dans une session persistante séparée (`persist:agent-browser`) :
+les cookies d'un site restent donc disponibles d'une navigation à l'autre. Elle
+n'a ni accès Node, ni permissions OS (caméra, micro, notifications, presse-papier
+refusés), ni téléchargements, ni popups, ni `file:`/`data:`/`javascript:` ; les
+identifiants dans l'URL sont refusés. Le choix « Afficher la fenêtre pendant la
+navigation » (Paramètres → Navigateur de l'agent) la montre en direct.
+
+### Captcha et vérification humaine
+
+Une page qui ressemble à un captcha, un « Checking your browser » Cloudflare, un
+blocage anti-bot ou une demande de 2FA déclenche un **passage de main** : la
+fenêtre est affichée, l'événement `browser:handoff` fait apparaître une bannière
+dans le chat, et les instructions données au modèle lui interdisent de contourner
+la vérification. Il appelle `browser_request_user`, l'utilisateur résout le
+defi dans la fenêtre réelle, répond « c'est fait », puis l'agent reprend avec
+`browser_snapshot`. Les sessions étant persistantes, un site déjà validé ne
+redemande généralement pas de captcha.
 
 ## Checkpoints et restauration
 
@@ -87,7 +122,9 @@ l'API, la recherche gratuite reprend en repli.
 
 - MCP : transport stdio uniquement (pas de HTTP/SSE ni OAuth).
 - Pas de mode headless/CLI, ni d'approbation par outil.
-- Pas de navigateur pilotable ni de capture d'écran pour vérifier une UI.
+- Le navigateur ne télécharge rien, n'accepte pas les popups et ne se connecte
+  pas tout seul (pas de gestionnaire de mots de passe) : l'utilisateur reste
+  maître des captchas et des connexions.
 - Les sous-agents sont séquentiels (un appel = un sous-agent).
 - Un endpoint personnalisé qui refuse `tools` doit désactiver les outils natifs.
 

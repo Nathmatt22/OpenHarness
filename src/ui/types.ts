@@ -6,6 +6,10 @@ export interface SearchProviderInfo { id: string; label: string; endpoint: strin
 export interface SearchConfig { providers: SearchProviderInfo[]; provider: string; hasKey: boolean; }
 /** One per-turn file checkpoint shown in a chat. */
 export interface CheckpointInfo { id: string; label: string; created_at: string; files: number; skipped: number; reverted: boolean; }
+/** Agent browser window state. */
+export interface BrowserStatus { open: boolean; visible: boolean; url: string; title: string; }
+/** Human handoff requested by the agent browser (captcha, login…). */
+export interface BrowserHandoff { reason: string; url: string; }
 /** A discussion folder shown in the sidebar. */
 export interface Folder { id: string; name: string; created_at: string; }
 /** A file the user attached to a message (payload kept inline). */
@@ -83,6 +87,10 @@ export interface Invoke {
   (channel: 'search:config'): Promise<SearchConfig>;
   (channel: 'search:save', data: { provider: string; apiKey?: string; clearKey?: boolean }): Promise<{ provider: string; hasKey: boolean }>;
   (channel: 'search:test', data: { provider: string; apiKey?: string }): Promise<string>;
+  (channel: 'browser:status'): Promise<BrowserStatus>;
+  (channel: 'browser:show'): Promise<BrowserStatus>;
+  (channel: 'browser:hide'): Promise<BrowserStatus>;
+  (channel: 'browser:close'): Promise<BrowserStatus>;
   (channel: 'conversation:delete', data: { id: string }): Promise<boolean>;
   (channel: 'conversation:rename', data: { id: string; title: string }): Promise<boolean>;
   (channel: 'conversation:move', data: { id: string; folderId: string | null }): Promise<boolean>;

@@ -5,8 +5,10 @@ export interface ProviderInput { type: ProviderType; baseUrl?: string; apiKey?: 
 export interface Attachment { name: string; mime: string; size: number; kind: 'image' | 'pdf' | 'text'; data?: string; text?: string; }
 /** One native tool call (arguments kept as the raw JSON string). */
 export interface ToolCall { id: string; name: string; input: string; }
+/** One inline image attached to a tool result (screenshots, vision). */
+export interface ToolImage { mime: string; data: string; }
 /** One tool result fed back to the model. */
-export interface ToolResult { id: string; name: string; output: string; isError?: boolean; }
+export interface ToolResult { id: string; name: string; output: string; isError?: boolean; images?: ToolImage[]; }
 /** One tool exposed to the model. */
 export interface ToolSpec { name: string; description: string; inputSchema: Record<string, unknown>; }
 
@@ -120,7 +122,15 @@ function anthropicMessages(messages: ChatMessage[]): unknown[] {
       const blocks: any[] = message.toolResults.map((result) => ({
         type: 'tool_result',
         tool_use_id: result.id,
-        content: result.output.slice(0, 100_000),
+        content: result.images?.length
+          ? [
+              { type: 'text', text: result.output.slice(0, 100_000) },
+              ...result.images.slice(0, 2).map((image) => ({
+                type: 'image',
+                source: { type: 'base64', media_type: image.mime, data: image.data }
+              }))
+            ]
+          : result.output.slice(0, 100_000),
         ...(result.isError ? { is_error: true } : {})
       }));
       if (message.content) blocks.push({ type: 'text', text: message.content });
@@ -167,8 +177,16 @@ function openAiMessages(messages: ChatMessage[]): unknown[] {
       continue;
     }
     if (message.toolResults?.length) {
+      const images: any[] = [];
       for (const result of message.toolResults) {
         out.push({ role: 'tool', tool_call_id: result.id, content: result.output.slice(0, 100_000) });
+        for (const image of result.images ?? []) {
+          images.push({ type: 'image_url', image_url: { url: `data:${image.mime};base64,${image.data}` } });
+        }
+      }
+      // OpenAI tool messages are text-only: screenshots ride in a user turn.
+      if (images.length) {
+        out.push({ role: 'user', content: [{ type: 'text', text: 'Captures d’écran des outils :' }, ...images.slice(0, 2)] });
       }
       if (message.content) out.push({ role: 'user', content: message.content });
       continue;
