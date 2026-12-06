@@ -1,9 +1,13 @@
 # Changelog
 
-## 0.8.3 - Le dmg macOS tourne aussi sur Mac Intel
+## 0.8.3 - Le dmg macOS tourne aussi sur Mac Intel, recherche web et suivi d’usage
 
 - **dmg universel** : les versions 0.8.1 et 0.8.2 étaient compilées sur un runner macOS Apple Silicon et ne contenaient que la tranche **arm64**. Sur un Mac Intel (x86_64), macOS refuse alors l’application (« non prise en charge sur ce type de Mac »). La configuration macOS construit maintenant une application **universelle** (arm64 + x86_64), fusionnée avec `@electron/universal` : un seul dmg pour les Mac Intel et Apple Silicon, module natif `better-sqlite3` compris.
-- Le reste est identique à 0.8.2 (interface menthe/ardoise, activité dépliable).
+- **Recherche web réelle** : le marqueur `WEB_SEARCH:` interroge DuckDuckGo (HTML puis version légère) et bascule sur Wikipédia si besoin ; les résultats reviennent en titres, extraits et liens que l’agent peut ouvrir avec `WEB_READ`.
+- **Suivi d’usage** : chaque réponse indique les tokens entrée/sortie et sa durée, le fil affiche le total de la conversation, et une mention signale les comptages estimés. Réglable dans Paramètres → Usage.
+- **Thème AMOLED** : une case dans Paramètres → Thème force les noirs purs sur les thèmes sombres et les blancs purs sur les thèmes clairs, pour toutes les identités ; le choix est mémorisé.
+- **Équipe en direct** : chaque tour d’agent s’affiche dès qu’il est écrit au lieu d’attendre la fin de la mission.
+- **Intro du harness déplacée** : le rappel des capacités (web, MCP, skills) part dans le prompt système au lieu du premier message de l’utilisateur, et les conversations existantes sont nettoyées à l’affichage.
 
 ## 0.8.2 - Interface menthe et ardoise, activité dépliable
 
