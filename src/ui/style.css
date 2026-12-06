@@ -1375,3 +1375,6 @@ textarea.field { resize: vertical; min-height: 84px; line-height: 1.55; }
 .usage-bar-fill { width: 100%; border-radius: 4px 4px 0 0; background: color-mix(in srgb, var(--accent, #7aa2ff) 70%, transparent); min-height: 3px; }
 .usage-bar span { font-size: 9px; color: var(--text-dim, #aab); }
 .usage-row { display: flex; justify-content: space-between; gap: 10px; padding: 3px 0; font-size: 12px; }
+
+/* Progressive rendering: rows outside the viewport are not laid out/painted. */
+.message-row { content-visibility: auto; contain-intrinsic-size: auto 120px; }
