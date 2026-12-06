@@ -24,6 +24,10 @@ import {
   listSkills, loadSkill, skillCatalogSummary, sourcePaths, type SkillMeta
 } from './skills';
 import { readWebPage, searchWeb, WebPolicyError, MAX_PAGE_BYTES, WEB_TIMEOUT_MS } from './web';
+import {
+  configureDebugLog, setDebugLogEnabled, logEvent, logError, withLogSuppression,
+  debugLogInfo, readDebugLogTail, clearDebugLog, debugLogPath
+} from './debug-log';
 import { TOOL_RESULTS_PREFIX, stripActionLines, type StepKind } from '../shared/tool-results';
 
 let win: BrowserWindow;
@@ -46,7 +50,8 @@ const allowed = new Set([
   'mcp:list', 'mcp:save', 'mcp:delete', 'mcp:connect', 'mcp:disconnect', 'mcp:status',
   'skills:list', 'skills:reload', 'skills:read',
   'teamchat:create', 'teamchat:list', 'teamchat:messages', 'teamchat:send', 'teamchat:stop',
-  'mission:start', 'mission:stop', 'mission:events'
+  'mission:start', 'mission:stop', 'mission:events',
+  'logs:info', 'logs:tail', 'logs:clear', 'logs:reveal'
 ]);
 const emittedChannels = new Set([
   'chat:delta', 'chat:error', 'mission:event', 'mission:done', 'mission:started', 'agent:activity', 'agent:step',
@@ -57,7 +62,16 @@ function fail(message: string): never { throw new Error(message); }
 
 function register(channel: string, handler: (data: any) => unknown) {
   if (!allowed.has(channel)) throw new Error('Invalid IPC channel');
-  ipcMain.handle(channel, async (_event, data) => handler(data));
+  ipcMain.handle(channel, async (_event, data) => {
+    try {
+      return await handler(data);
+    } catch (error) {
+      // The journal keeps the exact IPC channel, payload and full stack, but an
+      // incognito conversation must leave no trace at all.
+      if (!conversationIsIncognito(data?.conversationId)) logError('ipc', channel, error, { data });
+      throw error;
+    }
+  });
 }
 
 function connectionRow(id: string): any {
@@ -84,6 +98,15 @@ function emit(channel: string, data: unknown) {
 
 function agent(id: string) {
   return database().prepare('SELECT * FROM agents WHERE id=?').get(id) as any;
+}
+
+/** Incognito conversations are never written to the debug journal. */
+function conversationIsIncognito(id: unknown): boolean {
+  if (!isString(id)) return false;
+  try {
+    const row = database().prepare('SELECT incognito FROM conversations WHERE id=?').get(id) as any;
+    return row?.incognito === 1;
+  } catch { return false; }
 }
 
 /** Alias used by the team-chat paths. */
@@ -370,18 +393,29 @@ function buildWebContext(): string {
 async function performWebAction(request: ParsedRequest): Promise<string> {
   const tag = request.tag ? ` [${request.tag}]` : '';
   const query = String(request.path || '').trim();
+  const startedAt = Date.now();
+  logEvent('web', 'action.request', { action: request.action, url: query, tag: request.tag || null });
   try {
     if (request.action === 'WEB_SEARCH') {
-      if (!query) return `WEB_CONTENT${tag} impossible : requête de recherche vide.`;
+      if (!query) {
+        logEvent('web', 'action.response', { action: request.action, url: query, status: 'failed', error: 'requête vide' });
+        return `WEB_CONTENT${tag} impossible : requête de recherche vide.`;
+      }
       const results = await searchWeb(query);
-      return `WEB_CONTENT${tag} recherche « ${query} »\n${results}`;
+      const result = `WEB_CONTENT${tag} recherche « ${query} »\n${results}`;
+      logEvent('web', 'action.response', { action: request.action, url: query, status: 'done', characters: result.length, durationMs: Date.now() - startedAt });
+      return result;
     }
     if (!/^https?:\/\//i.test(query)) {
+      logEvent('web', 'action.response', { action: request.action, url: query, status: 'failed', error: 'URL http(s) attendue', durationMs: Date.now() - startedAt });
       return `WEB_CONTENT${tag} impossible : URL http(s) attendue (reçu : « ${query.slice(0, 100)} »).`;
     }
     const page = await readWebPage(query);
-    return `WEB_CONTENT${tag} ${query}\n${page}`;
+    const result = `WEB_CONTENT${tag} ${query}\n${page}`;
+    logEvent('web', 'action.response', { action: request.action, url: query, status: 'done', characters: result.length, durationMs: Date.now() - startedAt });
+    return result;
   } catch (e) {
+    logError('web', 'action.failed', e, { action: request.action, url: query, durationMs: Date.now() - startedAt });
     const reason = e instanceof WebPolicyError ? e.message
       : e instanceof Error ? `impossible : ${e.message}` : String(e);
     const subject = request.action === 'WEB_SEARCH' ? `recherche « ${query.slice(0, 100)} »` : '';
@@ -416,6 +450,9 @@ async function performHarnessAction(request: ParsedRequest, signal: AbortSignal)
     }
     return `ACTION_RESULT${tag} action inconnue : ${request.action}.`;
   } catch (e) {
+    logError('harness', 'action.failed', e, {
+      action: request.action, path: request.path, content: request.content, tag: request.tag || null
+    });
     // Never throw: refusals and transport errors come back as tagged text.
     const reason = e instanceof Error ? e.message : String(e);
     const label = request.action === 'MSKILL' ? 'SKILL_CONTENT' : 'MCP_RESULT';
@@ -561,7 +598,18 @@ function openMachineBrowser(machineId: string, pageIndex?: number): string {
   browser.webContents.on('will-navigate', (event, url) => {
     let host = '';
     try { host = new URL(url).hostname; } catch { /* not a web url */ }
-    if (!allowedHosts.has(host)) event.preventDefault();
+    if (!allowedHosts.has(host)) {
+      logEvent('browser', 'machine.navigation.blocked', { machineId, url, host });
+      event.preventDefault();
+    } else {
+      logEvent('browser', 'machine.navigation', { machineId, url, host });
+    }
+  });
+  browser.webContents.on('did-navigate', (_event, url, httpResponseCode) => {
+    logEvent('browser', 'machine.did-navigate', { machineId, url, httpResponseCode });
+  });
+  browser.webContents.on('did-fail-load', (_event, code, description, url) => {
+    logError('browser', 'machine.load.failed', new Error(`${code}: ${description}`), { machineId, url });
   });
   void browser.loadURL(pages[index].url);
   return key;
@@ -637,6 +685,12 @@ async function runAgentTurn(
   // capabilities (MCP, skills, web access) ride here too, never in the user's
   // message: they steer the agent without showing up as the user's words.
   const system = `${instructions}\n\n${RESPONSE_STYLE}${opts?.extraSystem ? `\n\n${opts.extraSystem}` : ''}`;
+  const turnStartedAt = Date.now();
+  logEvent('agent', 'turn.start', {
+    conversationId, agentId: opts?.agentId, teamId: opts?.teamId, missionId: opts?.missionId,
+    maxRounds, folders: ws.folders, writable: [...ws.writable], allowRun: ws.allowRun,
+    instructions, system
+  });
   try {
     for (let round = 1; round <= maxRounds; round += 1) {
       const conversation = database().prepare('SELECT * FROM conversations WHERE id=?').get(conversationId) as any;
@@ -668,13 +722,26 @@ async function runAgentTurn(
         id: thinkingId, kind: 'thinking', status: 'done',
         text: draft.length > 4000 ? `${draft.slice(0, 4000)}…` : draft
       }, opts);
-      if (!requests.length || round >= maxRounds) return content;
+      logEvent('agent', 'round', {
+        conversationId, agentId: opts?.agentId, missionId: opts?.missionId, round,
+        content, draft, actions: requests.map((r) => ({ action: r.action, path: r.path, tag: r.tag || null })),
+        durationMs: Date.now() - startedAt, usage
+      });
+      if (!requests.length || round >= maxRounds) {
+        logEvent('agent', 'turn.end', { conversationId, agentId: opts?.agentId, durationMs: Date.now() - turnStartedAt, content });
+        return content;
+      }
       const results: string[] = [];
       for (const request of requests) {
         const kind = stepKindFor(request.action);
         const detail = request.path || '';
         const stepId = randomUUID();
+        const actionStartedAt = Date.now();
         emitStep(conversationId, { id: stepId, kind, detail, status: 'running' }, opts);
+        logEvent('agent', 'action.request', {
+          conversationId, agentId: opts?.agentId, missionId: opts?.missionId, round,
+          action: request.action, path: request.path, content: request.content, tag: request.tag || null
+        });
         let result: string;
         if (request.action === 'MTOOL' || request.action === 'MSKILL'
           || request.action === 'WEB_READ' || request.action === 'WEB_SEARCH') {
@@ -717,12 +784,24 @@ async function runAgentTurn(
           id: stepId, kind, detail, status: failed ? 'failed' : 'done',
           text: result.length > 12000 ? `${result.slice(0, 12000)}…` : result
         }, opts);
+        logEvent('agent', 'action.response', {
+          conversationId, agentId: opts?.agentId, missionId: opts?.missionId, round,
+          action: request.action, path: request.path, status: failed ? 'failed' : 'done',
+          durationMs: Date.now() - actionStartedAt, result
+        });
       }
       saveTeamMessage(conversationId, 'user',
         `${TOOL_RESULTS_PREFIX} (dossiers assignés) :\n${results.join('\n\n')}\n\n` +
         'Continue à partir de ces résultats. Ces lignes outil ne sont pas des réponses de l’utilisateur.');
     }
+    logEvent('agent', 'turn.end', { conversationId, agentId: opts?.agentId, durationMs: Date.now() - turnStartedAt, content });
     return content;
+  } catch (error) {
+    logError('agent', 'turn.failed', error, {
+      conversationId, agentId: opts?.agentId, teamId: opts?.teamId, missionId: opts?.missionId,
+      durationMs: Date.now() - turnStartedAt
+    });
+    throw error;
   } finally {
     setActivity(conversationId, 'idle', opts?.agentId, opts?.missionId);
   }
@@ -824,6 +903,16 @@ async function answer(conversationId: string, agentId: string, streamKey: string
 app.whenReady().then(() => {
   initDatabase();
   const d = database();
+  const debugSetting = d.prepare('SELECT value FROM settings WHERE key=?').get('debug.logging') as any;
+  configureDebugLog({
+    directory: path.join(app.getPath('userData'), 'logs'),
+    enabled: debugSetting?.value === '1'
+  });
+  logEvent('app', 'started', {
+    version: typeof app.getVersion === 'function' ? app.getVersion() : 'unknown',
+    platform: process.platform, arch: process.arch,
+    electron: process.versions.electron, node: process.versions.node, logFile: debugLogPath()
+  });
 
   Menu.setApplicationMenu(null);
 
@@ -841,7 +930,10 @@ app.whenReady().then(() => {
     DELETE FROM file_edits WHERE conversation_id IN (SELECT id FROM conversations WHERE incognito=1);
     DELETE FROM conversations WHERE incognito=1;`);
   purgeIncognito();
-  app.on('before-quit', () => { try { purgeIncognito(); } catch { /* database already closed */ } });
+  app.on('before-quit', () => {
+    try { purgeIncognito(); } catch { /* database already closed */ }
+    logEvent('app', 'quit', { platform: process.platform });
+  });
 
   win = new BrowserWindow({
     width: 1440, height: 920, minWidth: 960, minHeight: 640,
@@ -858,9 +950,17 @@ app.whenReady().then(() => {
   if (process.env.VITE_DEV_SERVER_URL) void win.loadURL(process.env.VITE_DEV_SERVER_URL);
   else if (!app.isPackaged) void win.loadURL('http://localhost:5173');
   else void win.loadFile(path.join(__dirname, '../../dist/index.html'));
-  win.webContents.on('did-fail-load', (_e, code, description, url) =>
-    console.error(`Renderer load failed (${code}): ${description} [${url}]`));
-  win.webContents.on('render-process-gone', (_e, details) => console.error('Renderer process stopped:', details));
+  win.webContents.on('did-fail-load', (_e, code, description, url) => {
+    console.error(`Renderer load failed (${code}): ${description} [${url}]`);
+    logError('renderer', 'load.failed', new Error(`${code}: ${description}`), { url });
+  });
+  win.webContents.on('render-process-gone', (_e, details) => {
+    console.error('Renderer process stopped:', details);
+    logError('renderer', 'process.gone', new Error('Renderer process stopped'), details);
+  });
+  win.webContents.on('console-message', (_e, level, message, line, sourceId) => {
+    if (level >= 2) logEvent('renderer', 'console', { level, message, line, sourceId });
+  });
 
   register('app:init', () => ({
     agents: d.prepare('SELECT * FROM agents ORDER BY custom,name').all(),
@@ -896,6 +996,8 @@ app.whenReady().then(() => {
     if (value.length > 10000) fail('Valeur de réglage trop longue.');
     d.prepare('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value')
       .run(p.key.trim(), value);
+    if (p.key.trim() === 'debug.logging') setDebugLogEnabled(value === '1');
+    logEvent('settings', 'set', { key: p.key.trim(), value });
     return true;
   });
 
@@ -1021,7 +1123,31 @@ app.whenReady().then(() => {
   register('link:open', async (p: any) => {
     const url = isString(p?.url) ? p.url.trim() : '';
     if (!/^https?:\/\//i.test(url)) fail('Lien http(s) uniquement.');
-    await shell.openExternal(url);
+    logEvent('browser', 'openExternal', { url });
+    try {
+      await shell.openExternal(url);
+      logEvent('browser', 'openExternal.done', { url });
+    } catch (error) {
+      logError('browser', 'openExternal.failed', error, { url });
+      throw error;
+    }
+    return true;
+  });
+
+  /* ── optional debug journal (settings → Journal) ───────────────────── */
+  register('logs:info', () => debugLogInfo());
+  register('logs:tail', (p: any) => {
+    const maxBytes = Math.min(Math.max(Number(p?.maxBytes) || 220_000, 1_000), 1_000_000);
+    return readDebugLogTail(maxBytes);
+  });
+  register('logs:clear', () => {
+    clearDebugLog();
+    return debugLogInfo();
+  });
+  register('logs:reveal', async () => {
+    const info = debugLogInfo();
+    if (info.exists) shell.showItemInFolder(info.path);
+    else await shell.openPath(path.dirname(info.path));
     return true;
   });
 
@@ -1068,7 +1194,15 @@ app.whenReady().then(() => {
     // they never become part of the user's own message, but every turn keeps
     // them (the catalog can change between messages).
     const intro = `${buildMcpContext()}${skillsEnabled() ? buildSkillsContext() : ''}${buildWebContext()}`;
-    saveMessage(p.conversationId, 'user', p.content.trim(), cleanAttachments(p.attachments));
+    const attachments = cleanAttachments(p.attachments);
+    const incognito = conversationIsIncognito(p.conversationId);
+    if (!incognito) {
+      logEvent('chat', 'send', {
+        conversationId: p.conversationId, agentId: p.agentId, content: p.content,
+        attachments: attachments.map((file) => ({ name: file.name, mime: file.mime, size: file.size, kind: file.kind, data: file.data, text: file.text }))
+      });
+    }
+    saveMessage(p.conversationId, 'user', p.content.trim(), attachments);
     // Solo chats share the action-marker loop (MTOOL / MSKILL / workspace and
     // VM refusals) and the stop button with team conversations.
     const active = controllers.get(p.conversationId);
@@ -1076,9 +1210,9 @@ app.whenReady().then(() => {
     const signal = new AbortController();
     controllers.set(p.conversationId, signal);
     try {
-      const result = await runAgentTurn(p.conversationId, a.instructions,
-        { folders: [], writable: new Set(), allowRun: false }, signal.signal, { agentId: p.agentId, extraSystem: intro });
-      void autoTitle(p.conversationId);
+      const result = await withLogSuppression(incognito, () => runAgentTurn(p.conversationId, a.instructions,
+        { folders: [], writable: new Set(), allowRun: false }, signal.signal, { agentId: p.agentId, extraSystem: intro }));
+      if (!incognito) void autoTitle(p.conversationId);
       return result;
     } catch (e) {
       emit('chat:error', { id: p.conversationId, error: String(e instanceof Error ? e.message : e) });
@@ -1369,7 +1503,12 @@ app.whenReady().then(() => {
       const harnessIntro = `${buildMcpContext()}${buildSkillsContext()}${buildWebContext()}`;
       // A real conversation: the message is the user's plain speech, not a
       // harness wrapper. Participant instructions live in the system prompt.
-      saveTeamMessage(p.conversationId, 'user', fresh && intro ? `${p.content.trim()}${intro}` : p.content.trim(), undefined, cleanAttachments(p.attachments));
+      const attachments = cleanAttachments(p.attachments);
+      logEvent('teamchat', 'send', {
+        conversationId: p.conversationId, teamId: conversation.team_id, mention: mention || null,
+        content: p.content, attachments: attachments.map((file) => ({ name: file.name, mime: file.mime, size: file.size, kind: file.kind, data: file.data, text: file.text }))
+      });
+      saveTeamMessage(p.conversationId, 'user', fresh && intro ? `${p.content.trim()}${intro}` : p.content.trim(), undefined, attachments);
       const chatRules = 'Tchat d’équipe : réponds directement à l’utilisateur en tant que participant, en une seule réponse courte et naturelle. Les autres messages du fil font partie de la conversation : ne répète pas ce qu’un autre agent vient de dire, apporte seulement ce qui manque. Si la réponse a déjà été donnée, abstiens-toi de reformuler.';
       const order = mention ? [mention, ...roster.filter((a) => a !== mention)] : roster;
       for (const agentId of order) {
@@ -1404,6 +1543,7 @@ app.whenReady().then(() => {
     if (!ids.length) fail('L’équipe est vide.');
     const id = randomUUID();
     controllers.set(id, new AbortController());
+    logEvent('mission', 'start', { missionId: id, teamId: p.teamId, task: p.task });
     emit('mission:started', { missionId: id });
     d.prepare('INSERT INTO missions VALUES(?,?,?,?,?,?)').run(id, p.teamId, p.task.trim(), 'running', '', new Date().toISOString());
     const record = (aid: string, text: string) => {

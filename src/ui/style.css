@@ -835,6 +835,16 @@ textarea.field { resize: vertical; min-height: 84px; line-height: 1.55; }
   color: color-mix(in srgb, var(--danger) 82%, var(--text));
 }
 
+.log-preview {
+  max-height: 320px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 10.5px;
+  line-height: 1.45;
+  margin-top: 12px;
+}
+
 .skill-preview {
   margin: 12px 0 0; padding: 12px; max-height: 280px; overflow-y: auto;
   background: var(--surface-2); border: 1px solid var(--line);
