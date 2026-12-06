@@ -2,7 +2,7 @@ import { Fragment, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { PapIcon } from './icons';
 import { renderMarkdown } from './markdown';
-import { Agent, ChatMessage, Connection, Conversation, Folder, type AgentStep } from './types';
+import { Agent, ChatMessage, Connection, Conversation, Folder, type AgentStep, type Attachment } from './types';
 import { ActivityBadge, ActivitySteps, stepsFromToolMessage } from './ActivitySteps';
 import { isToolResultsMessage, stripActionLines } from '../../shared/tool-results';
 import { stripHarnessIntro } from '../../shared/harness-intro';
@@ -154,8 +154,10 @@ export function Sidebar({ data, nav, connectionLabel, connected, light, open, on
     <aside className={`sidebar ${open ? 'open' : ''}`}>
       <div className="brand">
         <span className="brand-word">OpenHarness</span>
-        <button className="icon-btn side-close" title={t('side.closeMenu')} onClick={onClose}>
-          <PapIcon name="stop" size={12} />
+        <button type="button" className="icon-btn side-close" title={t('side.closeMenu')} aria-label={t('side.closeMenu')} onClick={onClose}>
+          <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+            <path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+          </svg>
         </button>
       </div>
 
@@ -327,8 +329,10 @@ function NavItem({ icon, label, active, onClick }: { icon: string; label: string
 export function PageHead({ title, subtitle, menuLabel, onMenu }: { title: string; subtitle?: string; menuLabel: string; onMenu: () => void }) {
   return (
     <header className="page-head">
-      <button className="icon-btn page-menu" title={menuLabel} onClick={onMenu}>
-        <PapIcon name="layers" size={18} />
+      <button type="button" className="icon-btn page-menu" title={menuLabel} aria-label={menuLabel} onClick={onMenu}>
+        <svg width="17" height="17" viewBox="0 0 17 17" fill="none" aria-hidden="true">
+          <path d="M2.5 4.5h12M2.5 8.5h12M2.5 12.5h12" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+        </svg>
       </button>
       <div className="page-head-text">
         <h1>{title}</h1>
@@ -338,7 +342,28 @@ export function PageHead({ title, subtitle, menuLabel, onMenu }: { title: string
   );
 }
 
-export function ChatView({ agent, agents, onAgent, messages, streaming, busy, error, text, setText, onSend, onStop, connections, connectionId, onConnectionChange, hasConnections, activity, steps, showUsage, sentTick, t } : {
+export function AttachmentList({ files, onRemove }: { files?: Attachment[]; onRemove?: (index: number) => void }) {
+  if (!files?.length) return null;
+  return (
+    <div className="attachments">
+      {files.map((file, index) => (
+        file.kind === 'image' && file.data ? (
+          <span className="attachment-thumb" key={`${file.name}-${index}`}>
+            <img src={`data:${file.mime};base64,${file.data}`} alt={file.name} />
+            {onRemove && <button type="button" className="attachment-remove" title={file.name} onClick={() => onRemove(index)}>×</button>}
+          </span>
+        ) : (
+          <span className="attachment-file" key={`${file.name}-${index}`} title={`${file.name} · ${Math.max(1, Math.round(file.size / 1024))} Ko`}>
+            <PapIcon name="layers" size={11} /> {file.name}
+            {onRemove && <button type="button" className="attachment-remove" title={file.name} onClick={() => onRemove(index)}>×</button>}
+          </span>
+        )
+      ))}
+    </div>
+  );
+}
+
+export function ChatView({ agent, agents, onAgent, messages, streaming, busy, error, text, setText, onSend, onStop, connections, connectionId, onConnectionChange, hasConnections, activity, steps, showUsage, sentTick, attachments, onPickFiles, onRemoveAttachment, t } : {
   agent?: Agent; agents: Agent[]; onAgent: (id: string) => void;
   messages: ChatMessage[]; streaming: string; busy: boolean; error: string;
   text: string; setText: (t: string) => void; onSend: () => void; onStop: () => void;
@@ -346,6 +371,10 @@ export function ChatView({ agent, agents, onAgent, messages, streaming, busy, er
   activity?: { agentId?: string; activity: Activity };
   steps?: AgentStep[];
   showUsage?: boolean;
+  /** Files staged for the next message. */
+  attachments?: Attachment[];
+  onPickFiles?: () => void;
+  onRemoveAttachment?: (index: number) => void;
   /** Incremented when the user sends: pin their message at the top. */
   sentTick?: number;
   t: TFunction;
@@ -445,6 +474,7 @@ export function ChatView({ agent, agents, onAgent, messages, streaming, busy, er
                         {m.role === 'user' ? t('chat.you') : agent?.name}
                         {streamingBubble && activity && <ActivityBadge activity={activity.activity} agent={agent} t={t} />}
                       </div>
+                      <AttachmentList files={m.attachments} />
                       {m.content ? (
                         // Model output is markdown; the renderer is injection-safe
                         // (escape-first, whitelist of tags, no dangerous URLs).
@@ -471,6 +501,7 @@ export function ChatView({ agent, agents, onAgent, messages, streaming, busy, er
           <div className="banner info"><PapIcon name="settings" size={13} /> <span>{t('chat.noConnectionBanner')}</span></div>
         )}
         <div className="composer">
+          <AttachmentList files={attachments} onRemove={onRemoveAttachment} />
           <textarea
             value={text}
             rows={1}
@@ -479,6 +510,11 @@ export function ChatView({ agent, agents, onAgent, messages, streaming, busy, er
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); onSend(); } }}
           />
           <div className="composer-tools">
+            <button type="button" className="composer-attach" title={t('chat.attach')} aria-label={t('chat.attach')} onClick={onPickFiles}>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="M8.5 12.5l6.2-6.2a3.4 3.4 0 014.8 4.8l-8 8a5.4 5.4 0 01-7.6-7.6l7.4-7.4" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </button>
             {connections.length > 0 ? (
               <label className="composer-context" title={t('chat.connection')}>
                 <select className="select mini" value={connectionId} onChange={(e) => onConnectionChange(e.target.value)}>
@@ -490,7 +526,7 @@ export function ChatView({ agent, agents, onAgent, messages, streaming, busy, er
             )}
             {busy
               ? <button className="composer-send stop" onClick={onStop}>{t('chat.stopShort')}</button>
-              : <button className="composer-send" disabled={!text.trim()} onClick={onSend}>{t('chat.send')}</button>}
+              : <button className="composer-send" disabled={!text.trim() && !attachments?.length} onClick={onSend}>{t('chat.send')}</button>}
           </div>
         </div>
         <div className="composer-hint">{t('chat.enterHint')}</div>

@@ -5,7 +5,7 @@ import { AgentsPage } from './AgentsPage';
 import { TeamView } from './TeamView';
 import { TeamChatView } from './TeamChatView';
 import { useAmoled, useAppData, useLang, useRealtime, useTheme, type Page } from './hooks';
-import { api, type Agent, type ChatMessage, type Connection } from './types';
+import { api, type Agent, type Attachment, type ChatMessage, type Connection } from './types';
 
 export default function App() {
   const { data, loadError, refresh } = useAppData();
@@ -17,6 +17,19 @@ export default function App() {
   useEffect(() => {
     setShowUsage(data?.settings?.['ui.showUsage'] === '1');
   }, [data?.settings?.['ui.showUsage']]);
+  // Markdown links and consulted pages open in the real browser, never inside
+  // the sandboxed renderer (window.open is denied by the main process).
+  useEffect(() => {
+    const onClick = (event: MouseEvent) => {
+      const anchor = (event.target as HTMLElement | null)?.closest?.('a[href]') as HTMLAnchorElement | null;
+      const href = anchor?.getAttribute('href') ?? '';
+      if (!/^https?:\/\//i.test(href)) return;
+      event.preventDefault();
+      void api()('link:open', { url: href });
+    };
+    document.addEventListener('click', onClick);
+    return () => document.removeEventListener('click', onClick);
+  }, []);
   const toggleUsage = async (next: boolean) => {
     setShowUsage(next);
     try { await api()('settings:set', { key: 'ui.showUsage', value: next ? '1' : '0' }); } catch { /* keep in-memory value */ }
@@ -29,6 +42,7 @@ export default function App() {
   const [teamConvId, setTeamConvId] = useState('');
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [text, setText] = useState('');
+  const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [streaming, setStreaming] = useState('');
   const [streamAgent, setStreamAgent] = useState('');
   const [teamBusy, setTeamBusy] = useState(false);
@@ -118,7 +132,8 @@ export default function App() {
 
   const send = async () => {
     const content = text.trim();
-    if (!content || busy || !currentAgent) return;
+    const files = attachments;
+    if ((!content && !files.length) || busy || !currentAgent) return;
     setError('');
     let convId = conversationId;
     if (!convId) {
@@ -129,12 +144,12 @@ export default function App() {
         activeConversation.current = convId;
       } catch (e) { setError(String(e instanceof Error ? e.message : e)); return; }
     }
-    setText('');
-    setMessages(m => [...m, { id: 'local', role: 'user', content }, { id: 'local', role: 'assistant', content: '' }]);
+    setText(''); setAttachments([]);
+    setMessages(m => [...m, { id: 'local', role: 'user', content, attachments: files }, { id: 'local', role: 'assistant', content: '' }]);
     setSentTick((value) => value + 1);
     resetStream(); setBusy(true); realtime.clearSteps(convId);
     try {
-      await api()('chat:send', { conversationId: convId, agentId: currentAgent.id, content });
+      await api()('chat:send', { conversationId: convId, agentId: currentAgent.id, content: content || t('chat.attachmentOnly'), attachments: files });
       // The reloaded history carries the persisted steps; drop the live copy.
       setMessages(await api()('conversation:messages', { id: convId }));
       resetStream();
@@ -151,13 +166,13 @@ export default function App() {
   };
 
   /** Team chat: the thread view creates the conversation, App runs the turn. */
-  const sendTeam = async (convId: string, content: string, mention: string | null) => {
+  const sendTeam = async (convId: string, content: string, mention: string | null, files: Attachment[] = []) => {
     setError('');
     activeConversation.current = convId;
     setSentTick((value) => value + 1);
     resetStream(); setTeamBusy(true); realtime.clearSteps(convId);
     try {
-      await api()('teamchat:send', { conversationId: convId, content, mention });
+      await api()('teamchat:send', { conversationId: convId, content: content || t('chat.attachmentOnly'), mention, attachments: files });
     } catch (e) {
       setError(String(e instanceof Error ? e.message : e));
     } finally {
@@ -342,6 +357,12 @@ export default function App() {
               connectionId={currentConnection?.id ?? ''}
               onConnectionChange={setConnectionId}
               hasConnections={data.connections.length > 0}
+              attachments={attachments}
+              onPickFiles={async () => {
+                try { const picked = await api()('files:pick'); setAttachments((current) => [...current, ...picked].slice(0, 4)); }
+                catch (e) { setError(String(e instanceof Error ? e.message : e)); }
+              }}
+              onRemoveAttachment={(index) => setAttachments((current) => current.filter((_, i) => i !== index))}
               t={t}
             />
           </div>

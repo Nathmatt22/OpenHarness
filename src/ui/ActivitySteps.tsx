@@ -4,7 +4,7 @@ import { parseToolResults, type StepKind } from '../../shared/tool-results';
 import type { AgentStep } from './types';
 import type { Activity } from './hooks';
 import type { TFunction } from './i18n';
-import type { Agent } from './types';
+import { api, type Agent } from './types';
 
 const ICONS: Record<StepKind, string> = {
   thinking: 'sparkles',
@@ -77,7 +77,20 @@ function ActivityRow({ step, t }: { step: AgentStep; t: TFunction }) {
           ? <span className="pulse" />
           : <PapIcon name={ICONS[step.kind] ?? 'sparkles'} size={12} />}
         <span className="activity-step-label">{t(`step.${step.kind}`)}</span>
-        {step.detail && <span className="activity-step-detail" title={step.detail}>{step.detail}</span>}
+        {step.detail && (/^https?:\/\//i.test(step.detail) && step.kind === 'web' ? (
+          <span
+            className="activity-step-detail step-link"
+            role="link"
+            tabIndex={0}
+            title={`${step.detail} — ${t('step.openPage')}`}
+            onClick={(e) => { e.stopPropagation(); void api()('link:open', { url: step.detail! }); }}
+            onKeyDown={(e) => { if (e.key === 'Enter') { e.stopPropagation(); void api()('link:open', { url: step.detail! }); } }}
+          >
+            {step.detail} ↗
+          </span>
+        ) : (
+          <span className="activity-step-detail" title={step.detail}>{step.detail}</span>
+        ))}
         {step.status === 'failed' && <span className="activity-step-failed">{t('step.failed')}</span>}
         {expandable && <span className="activity-step-toggle">{open ? t('step.hide') : t('step.details')}</span>}
       </button>

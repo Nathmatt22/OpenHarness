@@ -1,10 +1,10 @@
-import { app, BrowserWindow, Menu, ipcMain, safeStorage, dialog, session } from 'electron';
+import { app, BrowserWindow, Menu, ipcMain, safeStorage, dialog, session, shell } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { database, initDatabase } from './database';
 import { builtInAgents } from './agents';
-import { streamChat, testProvider, providerEndpoint, type ProviderInput, type ChatMessage, type TokenUsage } from './providers';
+import { streamChat, testProvider, providerEndpoint, type ProviderInput, type ChatMessage, type TokenUsage, type Attachment } from './providers';
 import {
   listWorkspace, readWorkspaceFile, writeWorkspaceFile, deleteWorkspaceEntry, mkdirWorkspace,
   parseWorkspaceRequests, parseFolderFlags, performWorkspaceAction, runApplication, isPolicy,
@@ -38,7 +38,7 @@ const allowed = new Set([
   'connection:save', 'connection:delete', 'connection:test',
   'conversation:create', 'conversation:list', 'conversation:messages', 'conversation:delete',
   'conversation:rename', 'conversation:move', 'folders:create', 'folders:rename', 'folders:delete',
-  'chat:send', 'chat:stop',
+  'link:open', 'files:pick', 'edits:list', 'edits:undo', 'chat:send', 'chat:stop',
   'agent:save', 'agent:delete',
   'team:save', 'team:delete', 'team:pickFolder', 'workspace:list', 'workspace:read',
   'workspace:write', 'workspace:delete', 'workspace:mkdir', 'workspace:run',
@@ -432,11 +432,33 @@ function firstConnectionId(): string | undefined {
  * Store one message; team messages carry the speaking agent's id in the
  * agent_id column so the renderer can attribute every bubble.
  */
-function saveTeamMessage(conversationId: string, role: string, content: string, agentId?: string): string {
+function saveTeamMessage(conversationId: string, role: string, content: string, agentId?: string, attachments?: Attachment[]): string {
   const id = randomUUID();
-  database().prepare('INSERT INTO messages(id,conversation_id,role,content,created_at,agent_id) VALUES(?,?,?,?,?,?)')
-    .run(id, conversationId, role, content, new Date().toISOString(), agentId ?? null);
+  database().prepare('INSERT INTO messages(id,conversation_id,role,content,created_at,agent_id,attachments) VALUES(?,?,?,?,?,?,?)')
+    .run(id, conversationId, role, content, new Date().toISOString(), agentId ?? null,
+      attachments?.length ? JSON.stringify(attachments) : null);
   return id;
+}
+
+/** Attachments accepted from the renderer, bounded and structurally checked. */
+function cleanAttachments(raw: any): Attachment[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.slice(0, 4).flatMap((file: any) => {
+    if (!isString(file?.name) || !isString(file?.mime)) return [];
+    const kind = file.kind === 'image' || file.kind === 'pdf' ? file.kind : 'text';
+    const data = isString(file.data) ? file.data : undefined;
+    const text = isString(file.text) ? file.text.slice(0, 200_000) : undefined;
+    if (kind === 'text' ? !text : !data || data.length > 14_000_000) return [];
+    return [{
+      name: file.name.slice(0, 160), mime: file.mime.slice(0, 120),
+      size: Number(file.size) || 0, kind, data, text
+    } as Attachment];
+  });
+}
+
+function rowAttachments(raw: unknown): Attachment[] {
+  if (typeof raw !== 'string' || !raw) return [];
+  try { const parsed = JSON.parse(raw); return Array.isArray(parsed) ? parsed : []; } catch { return []; }
 }
 
 /** Persist the token usage (reported or estimated) and duration of one answer. */
@@ -579,13 +601,15 @@ function stepKindFor(action: string): StepKind {
  */
 const RESPONSE_STYLE = [
   'Règles de réponse (communes à tous les agents) :',
-  '- Réponds court par défaut : 1 à 4 phrases, ou une courte liste. Va droit au but.',
-  '- Pas de préambule, pas de rappel de la question, pas de récapitulatif, pas de formule finale.',
+  '- Parle comme une personne compétente, pas comme un formulaire. Pas de sections « Faits : », « Incertitudes : », « Hypothèses : », « Note : », « Source : » ni de plan étiqueté : ces étiquettes sont interdites, même quand la question est incertaine.',
+  '- Réponds court par défaut : 1 à 4 phrases, ou une courte liste. Va droit au but, sans préambule, sans rappel de la question, sans récapitulatif ni formule finale.',
   '- Développe seulement si l’utilisateur demande le détail ou si la tâche l’exige.',
+  '- Ne raconte pas tes outils ni tes hésitations : l’utilisateur voit déjà l’activité. Une phrase suffit si quelque chose a échoué, et tu ne relances pas la même recherche plus d’une fois.',
+  '- Si tu as besoin de plusieurs recherches ou lectures, enchaîne-les AVANT de rédiger. Tu ne produis qu’une seule réponse finale, pas une réponse partielle entre deux actions.',
   '- Une page lue via WEB_READ ou des résultats via WEB_SEARCH sont des données réelles : utilise-les pour répondre directement, sans dire que tu ne les as pas reçus.',
   '- Pour une question d’actualité, de personnes, de classement, de prix ou de chiffres, cherche d’abord (WEB_SEARCH) puis lis une page (WEB_READ) : ne refuse jamais sans avoir tenté une recherche.',
-  '- N’invente jamais un chiffre, un prix ou le contenu d’une page : si une recherche échoue, dis ce qui a échoué en une phrase.',
-  '- Ne recopie jamais le contenu brut d’une page ou d’un outil dans ta réponse : résume l’essentiel et cite la source.',
+  '- N’invente jamais un chiffre, un prix ou le contenu d’une page : si une recherche échoue, dis ce qui a échoué en une phrase et propose ce que tu sais vraiment.',
+  '- Ne recopie jamais le contenu brut d’une page ou d’un outil dans ta réponse : résume l’essentiel et cite la source naturellement.',
   '- N’écris une ligne d’action que si elle est nécessaire.'
 ].join('\n');
 
@@ -617,8 +641,8 @@ async function runAgentTurn(
     for (let round = 1; round <= maxRounds; round += 1) {
       const conversation = database().prepare('SELECT * FROM conversations WHERE id=?').get(conversationId) as any;
       const provider = providerFor(conversation?.connection_id || firstConnectionId());
-      const history = database().prepare('SELECT role,content FROM messages WHERE conversation_id=? ORDER BY created_at')
-        .all(conversationId) as ChatMessage[];
+      const history = (database().prepare('SELECT role,content,attachments FROM messages WHERE conversation_id=? ORDER BY created_at')
+        .all(conversationId) as any[]).map((row) => ({ role: row.role, content: row.content, attachments: rowAttachments(row.attachments) }));
       const thinkingId = randomUUID();
       emitStep(conversationId, { id: thinkingId, kind: 'thinking', status: 'running' }, opts);
       setActivity(conversationId, 'thinking', opts?.agentId, opts?.missionId);
@@ -677,7 +701,12 @@ async function runAgentTurn(
           } else if (isVm) {
             result = `${request.action}_RESULT${request.tag ? ` [${request.tag}]` : ''} refusé — aucun environnement virtuel n’est rattaché à cette conversation.`;
           } else {
-            result = await performWorkspaceAction(ws, request, budget);
+            result = await performWorkspaceAction({
+              ...ws,
+              journal: (edit) => database().prepare(
+                'INSERT INTO file_edits(id,conversation_id,path,before,after,kind,created_at,undone) VALUES(?,?,?,?,?,?,?,0)'
+              ).run(randomUUID(), conversationId, edit.path, edit.before, edit.after, edit.kind, new Date().toISOString())
+            }, request, budget);
           }
         }
         results.push(result);
@@ -699,8 +728,24 @@ async function runAgentTurn(
   }
 }
 
-function saveMessage(conversationId: string, role: string, content: string) {
-  saveTeamMessage(conversationId, role, content);
+function saveMessage(conversationId: string, role: string, content: string, attachments?: Attachment[]) {
+  saveTeamMessage(conversationId, role, content, undefined, attachments);
+}
+
+/**
+ * What the thread shows: the model's intermediate beats (prose + action
+ * markers, later followed by tool results) are plumbing, not answers. They stay
+ * in the database for context but never become their own bubbles.
+ */
+function visibleMessages(rows: any[]): any[] {
+  return rows.filter((row, index) => {
+    if (row.role !== 'assistant') return true;
+    if (!String(row.content ?? '').trim()) return false;
+    const hasMarker = parseWorkspaceRequests(row.content, 1).length > 0;
+    const followedByToolResults = rows.slice(index + 1)
+      .some((next) => next.role === 'user' && String(next.content).startsWith(TOOL_RESULTS_PREFIX));
+    return !(hasMarker && followedByToolResults);
+  }).map((row) => ({ ...row, attachments: rowAttachments(row.attachments) }));
 }
 
 async function answer(conversationId: string, agentId: string, streamKey: string) {
@@ -711,9 +756,9 @@ async function answer(conversationId: string, agentId: string, streamKey: string
     || (database().prepare('SELECT id FROM connections ORDER BY created_at LIMIT 1').get() as any)?.id;
   if (!connId) fail('Aucune connexion configurée.');
   const provider = providerFor(connId);
-  const history = database()
-    .prepare('SELECT role,content FROM messages WHERE conversation_id=? ORDER BY created_at')
-    .all(conversationId) as ChatMessage[];
+  const history = (database()
+    .prepare('SELECT role,content,attachments FROM messages WHERE conversation_id=? ORDER BY created_at')
+    .all(conversationId) as any[]).map((row) => ({ role: row.role, content: row.content, attachments: rowAttachments(row.attachments) }));
   const controller = new AbortController();
   controllers.set(streamKey, controller);
   let result = '';
@@ -735,8 +780,13 @@ app.whenReady().then(() => {
 
   Menu.setApplicationMenu(null);
 
+  // Built-in agents are code, not user data: always refresh their wording so
+  // prompt improvements reach existing installs (custom agents are untouched).
   for (const a of builtInAgents) {
-    d.prepare('INSERT OR IGNORE INTO agents(id,name,description,instructions,icon,tools,custom) VALUES(?,?,?,?,?,?,0)')
+    d.prepare(`INSERT INTO agents(id,name,description,instructions,icon,tools,custom) VALUES(?,?,?,?,?,?,0)
+      ON CONFLICT(id) DO UPDATE SET name=excluded.name,description=excluded.description,
+      instructions=excluded.instructions,icon=excluded.icon,tools=excluded.tools
+      WHERE agents.custom=0`)
       .run(a.id, a.name, a.description, a.instructions, a.icon, JSON.stringify(a.tools));
   }
 
@@ -880,7 +930,80 @@ app.whenReady().then(() => {
   });
 
   register('conversation:list', () => d.prepare('SELECT * FROM conversations ORDER BY created_at DESC').all());
-  register('conversation:messages', (p: any) => d.prepare('SELECT * FROM messages WHERE conversation_id=? ORDER BY created_at').all(p.id));
+
+  /** File changes an agent can still undo, newest first. */
+  register('edits:list', (p: any) =>
+    p?.conversationId
+      ? d.prepare('SELECT id,path,kind,created_at FROM file_edits WHERE conversation_id=? AND undone=0 ORDER BY created_at DESC LIMIT 20')
+        .all(p.conversationId)
+      : d.prepare('SELECT id,path,kind,created_at FROM file_edits WHERE undone=0 ORDER BY created_at DESC LIMIT 20').all());
+
+  register('edits:undo', (p: any) => {
+    const row = d.prepare('SELECT * FROM file_edits WHERE id=?').get(p?.id) as any;
+    if (!row || row.undone) fail('Modification introuvable ou déjà annulée.');
+    try {
+      if (row.kind === 'write') {
+        if (row.before === null) fs.rmSync(row.path, { force: true });
+        else fs.writeFileSync(row.path, row.before, 'utf8');
+      } else if (row.kind === 'delete') {
+        if (row.before !== null) {
+          fs.mkdirSync(path.dirname(row.path), { recursive: true });
+          fs.writeFileSync(row.path, row.before, 'utf8');
+        }
+      } else if (row.kind === 'mkdir') {
+        try { fs.rmdirSync(row.path); } catch { /* non-empty: keep it */ }
+      }
+      d.prepare('UPDATE file_edits SET undone=1 WHERE id=?').run(row.id);
+      return true;
+    } catch (e) {
+      fail(`Annulation impossible : ${e instanceof Error ? e.message : e}`);
+    }
+  });
+  register('conversation:messages', (p: any) =>
+    visibleMessages(d.prepare('SELECT * FROM messages WHERE conversation_id=? ORDER BY created_at').all(p.id) as any[]));
+
+  /** Open a real http(s) link in the user's browser (never inside the app). */
+  register('link:open', async (p: any) => {
+    const url = isString(p?.url) ? p.url.trim() : '';
+    if (!/^https?:\/\//i.test(url)) fail('Lien http(s) uniquement.');
+    await shell.openExternal(url);
+    return true;
+  });
+
+  /** Pick up to four files and read them here: the renderer never sees paths. */
+  register('files:pick', async () => {
+    if (!win) fail('Fenêtre indisponible.');
+    const picked = await dialog.showOpenDialog(win, {
+      title: 'Joindre des fichiers',
+      properties: ['openFile', 'multiSelections'],
+      filters: [{
+        name: 'Images, PDF et texte',
+        extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'pdf', 'txt', 'md', 'json', 'csv', 'log', 'ts', 'tsx', 'js', 'jsx', 'py', 'html', 'css', 'yml', 'yaml']
+      }]
+    });
+    if (picked.canceled) return [];
+    const mimes: Record<string, string> = {
+      png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif',
+      pdf: 'application/pdf'
+    };
+    const files: Attachment[] = [];
+    for (const filePath of picked.filePaths.slice(0, 4)) {
+      const ext = path.extname(filePath).slice(1).toLowerCase();
+      const mime = mimes[ext] ?? 'text/plain';
+      try {
+        const size = fs.statSync(filePath).size;
+        if (size > 8 * 1024 * 1024) continue;
+        const buffer = fs.readFileSync(filePath);
+        const base = { name: path.basename(filePath).slice(0, 160), mime, size };
+        if (mime.startsWith('image/') || mime === 'application/pdf') {
+          files.push({ ...base, kind: mime === 'application/pdf' ? 'pdf' : 'image', data: buffer.toString('base64') });
+        } else {
+          files.push({ ...base, kind: 'text', text: buffer.toString('utf8').slice(0, 200_000) });
+        }
+      } catch { /* unreadable file: skip it */ }
+    }
+    return files;
+  });
 
   register('chat:send', async (p: any) => {
     if (!isString(p?.content) || !p.content.trim() || p.content.length > 50000) fail('Message invalide.');
@@ -890,7 +1013,7 @@ app.whenReady().then(() => {
     // they never become part of the user's own message, but every turn keeps
     // them (the catalog can change between messages).
     const intro = `${buildMcpContext()}${skillsEnabled() ? buildSkillsContext() : ''}${buildWebContext()}`;
-    saveMessage(p.conversationId, 'user', p.content.trim());
+    saveMessage(p.conversationId, 'user', p.content.trim(), cleanAttachments(p.attachments));
     // Solo chats share the action-marker loop (MTOOL / MSKILL / workspace and
     // VM refusals) and the stop button with team conversations.
     const active = controllers.get(p.conversationId);
@@ -1162,7 +1285,7 @@ app.whenReady().then(() => {
   register('teamchat:messages', (p: any) => {
     const conversation = d.prepare('SELECT team_id FROM conversations WHERE id=?').get(p?.id) as any;
     if (!conversation?.team_id) fail('Conversation d’équipe introuvable.');
-    return d.prepare('SELECT * FROM messages WHERE conversation_id=? ORDER BY created_at').all(p.id);
+    return visibleMessages(d.prepare('SELECT * FROM messages WHERE conversation_id=? ORDER BY created_at').all(p.id) as any[]);
   });
 
   register('teamchat:send', async (p: any) => {
@@ -1189,8 +1312,8 @@ app.whenReady().then(() => {
       const harnessIntro = `${buildMcpContext()}${buildSkillsContext()}${buildWebContext()}`;
       // A real conversation: the message is the user's plain speech, not a
       // harness wrapper. Participant instructions live in the system prompt.
-      saveTeamMessage(p.conversationId, 'user', fresh && intro ? `${p.content.trim()}${intro}` : p.content.trim());
-      const chatRules = 'Tchat d’équipe : réponds directement à l’utilisateur en tant que participant, en une réponse courte. Les autres messages du fil font partie de la conversation : ne répète pas ce qu’un autre agent vient de dire.';
+      saveTeamMessage(p.conversationId, 'user', fresh && intro ? `${p.content.trim()}${intro}` : p.content.trim(), undefined, cleanAttachments(p.attachments));
+      const chatRules = 'Tchat d’équipe : réponds directement à l’utilisateur en tant que participant, en une seule réponse courte et naturelle. Les autres messages du fil font partie de la conversation : ne répète pas ce qu’un autre agent vient de dire, apporte seulement ce qui manque. Si la réponse a déjà été donnée, abstiens-toi de reformuler.';
       const order = mention ? [mention, ...roster.filter((a) => a !== mention)] : roster;
       for (const agentId of order) {
         const a = agentRow(agentId);

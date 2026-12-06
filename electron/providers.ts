@@ -1,6 +1,7 @@
 export type ProviderType = 'claude' | 'openai' | 'custom';
 export interface ProviderInput { type: ProviderType; baseUrl?: string; apiKey?: string; model: string; }
-export interface ChatMessage { role: 'system' | 'user' | 'assistant'; content: string; }
+export interface Attachment { name: string; mime: string; size: number; kind: 'image' | 'pdf' | 'text'; data?: string; text?: string; }
+export interface ChatMessage { role: 'system' | 'user' | 'assistant'; content: string; attachments?: Attachment[]; }
 
 /** Official provider endpoints. Users never configure these. */
 const OFFICIAL_ENDPOINTS: Record<Exclude<ProviderType, 'custom'>, string> = {
@@ -49,22 +50,62 @@ async function* sseFrames(body: ReadableStream<Uint8Array>, signal?: AbortSignal
 
 function fail(message: string): never { throw new Error(message); }
 
+/** Claude content blocks: images and PDFs natively, text files inline. */
+function claudeContent(message: ChatMessage): unknown {
+  if (!message.attachments?.length) return message.content;
+  const parts: any[] = [{ type: 'text', text: message.content }];
+  for (const file of message.attachments) {
+    if (file.kind === 'image' && file.data) {
+      parts.push({ type: 'image', source: { type: 'base64', media_type: file.mime, data: file.data } });
+    } else if (file.kind === 'pdf' && file.data) {
+      parts.push({ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: file.data } });
+    } else if (file.text) {
+      parts.push({ type: 'text', text: `Fichier joint « ${file.name} » :\n${file.text}` });
+    }
+  }
+  return parts;
+}
+
+/** OpenAI content parts: images natively, text files inline (PDFs are flagged). */
+function openAiContent(message: ChatMessage): unknown {
+  if (!message.attachments?.length) return message.content;
+  const parts: any[] = [{ type: 'text', text: message.content }];
+  for (const file of message.attachments) {
+    if (file.kind === 'image' && file.data) {
+      parts.push({ type: 'image_url', image_url: { url: `data:${file.mime};base64,${file.data}` } });
+    } else if (file.text) {
+      parts.push({ type: 'text', text: `Fichier joint « ${file.name} » :\n${file.text}` });
+    } else if (file.kind === 'pdf') {
+      parts.push({ type: 'text', text: `(PDF joint « ${file.name} » : ce fournisseur ne lit pas les PDF. Demande à l’utilisateur de coller le texte si nécessaire.)` });
+    }
+  }
+  return parts;
+}
+
 function anthropicBody(model: string, messages: ChatMessage[], stream: boolean) {
   return JSON.stringify({
     model,
     max_tokens: 4096,
     system: messages.find((m) => m.role === 'system')?.content,
-    messages: messages.filter((m) => m.role !== 'system').map((m) => ({ role: m.role, content: m.content })),
+    messages: messages.filter((m) => m.role !== 'system').map((m) => ({ role: m.role, content: claudeContent(m) })),
     stream
   });
 }
 
 function openAiBody(model: string, messages: ChatMessage[], stream: boolean, includeUsage = false) {
   return JSON.stringify({
-    model, messages, stream,
+    model,
+    messages: messages.map((m) => m.role === 'system' ? m : { role: m.role, content: openAiContent(m) }),
+    stream,
     // OpenAI only reports usage on the final stream chunk when asked to.
     ...(stream && includeUsage ? { stream_options: { include_usage: true } } : {})
   });
+}
+
+/** Prompt text of one message, used for the fallback token estimate. */
+function messageText(message: ChatMessage): string {
+  const texts = (message.attachments ?? []).map((file) => file.text ?? '').join('');
+  return `${message.content}${texts}`;
 }
 
 function headersFor(provider: ProviderInput, stream: boolean): Record<string, string> {
@@ -132,7 +173,7 @@ export async function* streamChat(
   let outputChars = 0;
   const report = (estimated: boolean) => {
     if (!onUsage) return;
-    const promptChars = messages.reduce((sum, message) => sum + message.content.length, 0);
+    const promptChars = messages.reduce((sum, message) => sum + messageText(message).length, 0);
     const finalInput = input || estimateTokens(promptChars);
     const finalOutput = output || estimateTokens(outputChars);
     onUsage({ input: finalInput, output: finalOutput, total: finalInput + finalOutput, estimated });

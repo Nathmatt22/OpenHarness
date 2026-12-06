@@ -3,8 +3,11 @@ export interface Connection { id: string; name: string; type: string; base_url: 
 export interface Conversation { id: string; title: string; agent_id: string; connection_id: string | null; team_id?: string | null; folder_id?: string | null; created_at: string; }
 /** A discussion folder shown in the sidebar. */
 export interface Folder { id: string; name: string; created_at: string; }
+/** A file the user attached to a message (payload kept inline). */
+export interface Attachment { name: string; mime: string; size: number; kind: 'image' | 'pdf' | 'text'; data?: string; text?: string; }
 export interface ChatMessage {
   id: string; role: string; content: string; agent_id?: string | null; created_at?: string;
+  attachments?: Attachment[];
   /** Token usage and generation time of one assistant answer (optional). */
   input_tokens?: number | null; output_tokens?: number | null;
   duration_ms?: number | null; tokens_estimated?: number | null;
@@ -64,11 +67,15 @@ export interface Invoke {
   (channel: 'conversation:delete', data: { id: string }): Promise<boolean>;
   (channel: 'conversation:rename', data: { id: string; title: string }): Promise<boolean>;
   (channel: 'conversation:move', data: { id: string; folderId: string | null }): Promise<boolean>;
+  (channel: 'link:open', data: { url: string }): Promise<boolean>;
+  (channel: 'edits:list', data: { conversationId: string }): Promise<{ id: string; path: string; kind: string; created_at: string }[]>;
+  (channel: 'edits:undo', data: { id: string }): Promise<boolean>;
+  (channel: 'files:pick'): Promise<Attachment[]>;
   (channel: 'folders:create', data: { name: string }): Promise<{ id: string }>;
   (channel: 'folders:rename', data: { id: string; name: string }): Promise<boolean>;
   (channel: 'folders:delete', data: { id: string }): Promise<boolean>;
   (channel: 'conversation:messages', data: { id: string }): Promise<ChatMessage[]>;
-  (channel: 'chat:send', data: { conversationId: string; agentId: string; content: string }): Promise<{ content: string }>;
+  (channel: 'chat:send', data: { conversationId: string; agentId: string; content: string; attachments?: Attachment[] }): Promise<{ content: string }>;
   (channel: 'chat:stop', data: { id: string }): Promise<boolean>;
   (channel: 'agent:save', data: { id?: string; name: string; description?: string; instructions: string }): Promise<{ id: string }>;
   (channel: 'agent:delete', data: { id: string }): Promise<boolean>;
@@ -98,7 +105,7 @@ export interface Invoke {
   (channel: 'teamchat:create', data: { teamId: string; title?: string }): Promise<{ id: string }>;
   (channel: 'teamchat:list'): Promise<Conversation[]>;
   (channel: 'teamchat:messages', data: { id: string }): Promise<ChatMessage[]>;
-  (channel: 'teamchat:send', data: { conversationId: string; content: string; mention?: string | null }): Promise<{ content: string }>;
+  (channel: 'teamchat:send', data: { conversationId: string; content: string; mention?: string | null; attachments?: Attachment[] }): Promise<{ content: string }>;
   (channel: 'teamchat:stop', data: { id: string }): Promise<boolean>;
   (channel: 'mission:start', data: { teamId: string; task: string }): Promise<{ id: string; result: string }>;
   (channel: 'mission:stop', data: { id: string }): Promise<boolean>;

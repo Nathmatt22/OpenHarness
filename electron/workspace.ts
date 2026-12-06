@@ -155,7 +155,16 @@ export function readWorkspaceFile(folders: string[], relative: string): string {
 }
 
 /** Write `content` into the first writable assigned folder that can host `relative`. */
-export function writeWorkspaceFile(folders: string[], writable: Set<string>, relative: string, content: string): string {
+/** What an agent changed, kept so the user can undo it. */
+export interface FileEdit {
+  path: string; relative: string; before: string | null; after: string | null;
+  kind: 'write' | 'delete' | 'mkdir';
+}
+
+export function writeWorkspaceFile(
+  folders: string[], writable: Set<string>, relative: string, content: string,
+  journal?: (edit: FileEdit) => void
+): string {
   const clean = cleanRelative(relative);
   const data = Buffer.from(String(content ?? ''), 'utf8');
   if (!writable.size) fail('Aucun dossier en écriture pour cette équipe.');
@@ -163,15 +172,23 @@ export function writeWorkspaceFile(folders: string[], writable: Set<string>, rel
   for (const root of folders) {
     if (!writable.has(root)) continue;
     const target = resolveForWrite(root, path.resolve(root, clean));
+    let before: string | null = null;
+    try {
+      if (fs.existsSync(target) && fs.statSync(target).isFile()) before = fs.readFileSync(target, 'utf8');
+    } catch { /* unreadable previous content: undo becomes a delete */ }
     fs.mkdirSync(path.dirname(target), { recursive: true });
     fs.writeFileSync(target, data);
+    journal?.({ path: target, relative: clean, before, after: String(content ?? ''), kind: 'write' });
     return `${data.length} octet(s) écrits`;
   }
   fail('Chemin hors des dossiers en écriture.');
 }
 
 /** Delete an empty folder or a file inside a writable assigned folder (never the root itself). */
-export function deleteWorkspaceEntry(folders: string[], writable: Set<string>, relative: string): string {
+export function deleteWorkspaceEntry(
+  folders: string[], writable: Set<string>, relative: string,
+  journal?: (edit: FileEdit) => void
+): string {
   const clean = cleanRelative(relative);
   if (!writable.size) fail('Aucun dossier en écriture pour cette équipe.');
   for (const root of folders) {
@@ -192,22 +209,31 @@ export function deleteWorkspaceEntry(folders: string[], writable: Set<string>, r
     if (real === realRoot) fail('Impossible de supprimer la racine du dossier.');
     if (fs.statSync(real).isDirectory()) {
       fs.rmdirSync(real); // refuses when not empty: no recursive destruction
+      journal?.({ path: real, relative: clean, before: null, after: null, kind: 'mkdir' });
       return `dossier supprimé`;
     }
+    let before: string | null = null;
+    try { before = fs.readFileSync(real, 'utf8'); } catch { /* unreadable: undo becomes a plain delete */ }
     fs.unlinkSync(real);
+    journal?.({ path: real, relative: clean, before, after: null, kind: 'delete' });
     return 'fichier supprimé';
   }
   fail('Fichier introuvable dans les dossiers en écriture.');
 }
 
 /** Create a folder (and parents) inside a writable assigned folder. */
-export function mkdirWorkspace(folders: string[], writable: Set<string>, relative: string): string {
+export function mkdirWorkspace(
+  folders: string[], writable: Set<string>, relative: string,
+  journal?: (edit: FileEdit) => void
+): string {
   const clean = cleanRelative(relative);
   if (!writable.size) fail('Aucun dossier en écriture pour cette équipe.');
   for (const root of folders) {
     if (!writable.has(root)) continue;
     const target = resolveForWrite(root, path.resolve(root, clean));
+    const existed = fs.existsSync(target);
     fs.mkdirSync(target, { recursive: true });
+    if (!existed) journal?.({ path: target, relative: clean, before: null, after: null, kind: 'mkdir' });
     return 'dossier prêt';
   }
   fail('Chemin hors des dossiers en écriture.');
@@ -517,7 +543,11 @@ function unescapeLiteral(text: string): string {
 
 export { parseFolderFlags, folderEmbeds };
 
-export interface WorkspaceFolders { folders: string[]; writable: Set<string>; allowRun: boolean; }
+export interface WorkspaceFolders {
+  folders: string[]; writable: Set<string>; allowRun: boolean;
+  /** Optional undo journal, supplied per agent turn. */
+  journal?: (edit: FileEdit) => void;
+}
 
 /**
  * Execute one parsed workspace action and return the result as text for the
@@ -540,14 +570,14 @@ export async function performWorkspaceAction(
         if (budget.writeBytes + size > MAX_TURN_WRITE_BYTES) {
           return `WRITE_RESULT${tag} ${req.path} — refusé : quota d'écriture de l'étape atteint.`;
         }
-        const result = writeWorkspaceFile(ws.folders, ws.writable, req.path, content);
+        const result = writeWorkspaceFile(ws.folders, ws.writable, req.path, content, ws.journal);
         budget.writeBytes += size;
         return `WRITE_RESULT${tag} ${req.path} — ${result}.`;
       }
       case 'DELETE':
-        return `DELETE_RESULT${tag} ${req.path} — ${deleteWorkspaceEntry(ws.folders, ws.writable, req.path)}.`;
+        return `DELETE_RESULT${tag} ${req.path} — ${deleteWorkspaceEntry(ws.folders, ws.writable, req.path, ws.journal)}.`;
       case 'MKDIR':
-        return `MKDIR_RESULT${tag} ${req.path} — ${mkdirWorkspace(ws.folders, ws.writable, req.path)}.`;
+        return `MKDIR_RESULT${tag} ${req.path} — ${mkdirWorkspace(ws.folders, ws.writable, req.path, ws.journal)}.`;
       case 'RUN':
       case 'RUN_WAIT': {
         if (!ws.allowRun) return `RUN_RESULT${tag} refusé — le lancement d’applications est désactivé pour cette équipe.`;
