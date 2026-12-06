@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.4 - Deux dmg macOS, un pour Intel et un pour Apple Silicon
+
+- **La vraie cause sur Mac Intel** : les dmg 0.8.1 et 0.8.2 ne contenaient qu’une tranche **arm64**. Le dmg « universel » de 0.8.3 corrigeait le binaire principal, mais le module natif `better_sqlite3.node` embarqué restait arm64 : sur un Mac Intel, l’application se serait arrêtée dès l’ouverture de la base de données.
+- **Correction** : deux images disque sont maintenant compilées chacune nativement sur son architecture, donc avec le bon module SQLite — `OpenHarness-0.8.4-x64.dmg` pour les Mac Intel et `OpenHarness-0.8.4-arm64.dmg` pour les Mac Apple Silicon. Les deux workflows de release (tag et publication automatique) produisent et attachent les deux fichiers.
+- Contrôlé en extrayant les images publiées : binaire principal et `better_sqlite3.node` dans l’architecture annoncée pour chacune.
+- Le reste est identique à 0.8.3.
+
 ## 0.8.3 - Le dmg macOS tourne aussi sur Mac Intel, recherche web et suivi d’usage
 
 - **dmg universel** : les versions 0.8.1 et 0.8.2 étaient compilées sur un runner macOS Apple Silicon et ne contenaient que la tranche **arm64**. Sur un Mac Intel (x86_64), macOS refuse alors l’application (« non prise en charge sur ce type de Mac »). La configuration macOS construit maintenant une application **universelle** (arm64 + x86_64), fusionnée avec `@electron/universal` : un seul dmg pour les Mac Intel et Apple Silicon, module natif `better-sqlite3` compris.

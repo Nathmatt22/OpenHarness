@@ -27,10 +27,15 @@ jobs:
               release/*.AppImage
               release/*.yml
           - os: macos-latest
-            command: build:mac
-            artifact: OpenHarness-macOS
+            command: build:mac:x64
+            artifact: OpenHarness-macOS-x64
             paths: |
-              release/*.dmg
+              release/*-x64.dmg
+          - os: macos-latest
+            command: build:mac:arm64
+            artifact: OpenHarness-macOS-arm64
+            paths: |
+              release/*-arm64.dmg
           - os: ubuntu-latest
             command: build:android
             artifact: OpenHarness-Android

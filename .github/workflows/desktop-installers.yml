@@ -79,9 +79,13 @@ jobs:
             command: build:linux
             asset: release/*.AppImage
           - os: macos-latest
-            label: macOS dmg
-            command: build:mac
-            asset: release/*.dmg
+            label: macOS dmg (Intel x64)
+            command: build:mac:x64
+            asset: release/*-x64.dmg
+          - os: macos-latest
+            label: macOS dmg (Apple Silicon arm64)
+            command: build:mac:arm64
+            asset: release/*-arm64.dmg
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
