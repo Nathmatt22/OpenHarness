@@ -2,7 +2,7 @@ import { Fragment, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { PapIcon } from './icons';
 import { ArtifactPanel, MessageContent, type OpenArtifact } from './ArtifactPanel';
-import { Agent, ChatMessage, Connection, Conversation, Folder, api, type AgentStep, type Attachment, type CheckpointInfo, type BrowserHandoff, type ApprovalRequest } from './types';
+import { Agent, ChatMessage, Connection, Conversation, Folder, api, type AgentStep, type Attachment, type CheckpointInfo, type CheckpointDiff, type BrowserHandoff, type ApprovalRequest } from './types';
 import { ActivityBadge, ActivitySteps, stepsFromToolMessage } from './ActivitySteps';
 import { isToolResultsMessage, stripActionLines } from '../../shared/tool-results';
 import { stripHarnessIntro } from '../../shared/harness-intro';
@@ -12,7 +12,7 @@ import type { Activity } from './hooks';
 import type { TFunction } from './i18n';
 
 export type Space = 'solo' | 'team' | 'teamchat';
-export type Nav = 'chat' | 'team' | 'agents' | 'connections' | '';
+export type Nav = 'chat' | 'team' | 'agents' | 'automations' | 'connections' | '';
 
 /** Per-agent identity colours (letter avatars), as in the reference design. */
 const AGENT_COLORS = ['#4fd8bf', '#5b8cf0', '#9d7bf0', '#e05fb0', '#ef6b6b', '#e8934a', '#b8c94a', '#5ec46a', '#4fbf9f'];
@@ -36,7 +36,7 @@ export function AgentAvatar({ name, index, size = 28 }: { name: string; index?: 
   );
 }
 
-export function Sidebar({ data, nav, connectionLabel, connected, light, open, onClose, onNewChat, onOpenConversation, onDeleteConversation, onRenameConversation, onMoveConversation, onCreateFolder, onRenameFolder, onDeleteFolder, onChat, onTeams, onAgents, onSettings, incognito, onIncognito, onThemeToggle, t } : {
+export function Sidebar({ data, nav, connectionLabel, connected, light, open, onClose, onNewChat, onOpenConversation, onDeleteConversation, onRenameConversation, onMoveConversation, onCreateFolder, onRenameFolder, onDeleteFolder, onChat, onTeams, onAgents, onAutomations, onSettings, incognito, onIncognito, onThemeToggle, t } : {
   data: any; nav: Nav; connectionLabel: string; connected: boolean; light: boolean;
   open?: boolean; onClose?: () => void; onNewChat: () => void;
   onOpenConversation: (id: string) => void; onDeleteConversation: (id: string) => void;
@@ -45,7 +45,7 @@ export function Sidebar({ data, nav, connectionLabel, connected, light, open, on
   onCreateFolder: (name: string, conversationId?: string) => Promise<void>;
   onRenameFolder: (id: string, name: string) => Promise<void>;
   onDeleteFolder: (id: string) => Promise<void>;
-  onChat: () => void; onTeams: () => void; onAgents: () => void; onSettings: () => void;
+  onChat: () => void; onTeams: () => void; onAgents: () => void; onAutomations: () => void; onSettings: () => void;
   incognito?: boolean; onIncognito: () => void;
   onThemeToggle: () => void; t: TFunction;
 }) {
@@ -175,6 +175,7 @@ export function Sidebar({ data, nav, connectionLabel, connected, light, open, on
         <NavItem icon="chat" label={t('side.chat')} active={nav === 'chat'} onClick={onChat} />
         <NavItem icon="users" label={t('side.team')} active={nav === 'team'} onClick={onTeams} />
         <NavItem icon="sparkles" label={t('side.agents')} active={nav === 'agents'} onClick={onAgents} />
+        <NavItem icon="clock" label={t('side.automations')} active={nav === 'automations'} onClick={onAutomations} />
         <NavItem icon="settings" label={t('side.settings')} active={nav === 'connections'} onClick={onSettings} />
       </nav>
 
@@ -421,6 +422,30 @@ export function ChatView({ agent, agents, onAgent, messages, streaming, busy, er
   useEffect(() => { setArtifact(null); }, [messages[0]?.id]);
   // Per-turn checkpoints (restore the files an agent turn touched).
   const [points, setPoints] = useState<CheckpointInfo[] | null>(null);
+  const [diffs, setDiffs] = useState<CheckpointDiff[] | null>(null);
+  const [diffPoint, setDiffPoint] = useState('');
+  const [interrupted, setInterrupted] = useState(false);
+  const [resuming, setResuming] = useState(false);
+  useEffect(() => {
+    if (!conversationId) { setInterrupted(false); return; }
+    void api()('chat:interrupted')
+      .then((rows) => setInterrupted(rows.some((row) => row.id === conversationId)))
+      .catch(() => setInterrupted(false));
+  }, [conversationId, messages.length]);
+
+  const loadDiff = async (id: string) => {
+    setDiffPoint(id);
+    try { setDiffs(await api()('checkpoints:diff', { id })); } catch { setDiffs([]); }
+  };
+
+  const resumeTurn = async () => {
+    if (!conversationId || resuming) return;
+    setResuming(true);
+    try { await api()('chat:resume', { conversationId }); } catch { /* shown by chat error */ }
+    setResuming(false);
+    setInterrupted(false);
+    onReloadMessages?.();
+  };
   const [pointsOpen, setPointsOpen] = useState(false);
   const [pointsBusy, setPointsBusy] = useState('');
   useEffect(() => { setPoints(null); setPointsOpen(false); }, [conversationId]);
@@ -499,22 +524,49 @@ export function ChatView({ agent, agents, onAgent, messages, streaming, busy, er
                 <div className="checkpoint-title">{t('chat.checkpoints')}</div>
                 {!points?.length && <div className="muted">{t('chat.noCheckpoints')}</div>}
                 {points?.map((point) => (
-                  <button
-                    key={point.id}
-                    type="button"
-                    disabled={point.reverted || pointsBusy === point.id}
-                    onClick={() => { void restorePoint(point.id); }}
-                  >
-                    {new Date(point.created_at).toLocaleString()} · {point.files} {t('chat.files')}
-                    {point.skipped ? ` (${point.skipped} ${t('chat.skipped')})` : ''}
-                    {point.reverted ? ` · ${t('chat.restored')}` : ''}
-                  </button>
+                  <div key={point.id} style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+                    <button
+                      type="button"
+                      style={{ flex: 1 }}
+                      disabled={point.reverted || pointsBusy === point.id}
+                      onClick={() => { void restorePoint(point.id); }}
+                    >
+                      {new Date(point.created_at).toLocaleString()} · {point.files} {t('chat.files')}
+                      {point.skipped ? ` (${point.skipped} ${t('chat.skipped')})` : ''}
+                      {point.reverted ? ` · ${t('chat.restored')}` : ''}
+                    </button>
+                    <button type="button" onClick={() => { void loadDiff(point.id); }}>{t('chat.diff')}</button>
+                  </div>
                 ))}
               </div>
             )}
           </div>
         )}
       </div>
+
+      {diffs && (
+        <div className="card" style={{ margin: '8px 18px 0', maxHeight: 320, overflow: 'auto' }}>
+          <div className="form-actions" style={{ justifyContent: 'space-between' }}>
+            <strong>{t('chat.diffTitle')}</strong>
+            <button type="button" className="text-btn" onClick={() => setDiffs(null)}>{t('chat.diffClose')}</button>
+          </div>
+          {!diffs.length && <p className="card-sub">{t('chat.diffEmpty')}</p>}
+          {diffs.map((file) => (
+            <details key={file.relative} style={{ marginTop: 6 }}>
+              <summary>{file.relative} (+{file.added} / −{file.removed})</summary>
+              <pre className="skill-preview log-preview">{file.diff}</pre>
+              <button type="button" className="btn" onClick={() => { void api()('checkpoints:revertFile', { id: diffPoint, relative: file.relative }).then(() => { setDiffs(null); onReloadMessages?.(); }); }}>{t('chat.revertFile')}</button>
+            </details>
+          ))}
+        </div>
+      )}
+
+      {interrupted && (
+        <div className="banner info" style={{ margin: '8px 18px 0' }}>
+          <span>{t('chat.interrupted')}</span>
+          <button type="button" className="btn" disabled={resuming} onClick={() => { void resumeTurn(); }}>{t('chat.resume')}</button>
+        </div>
+      )}
 
       <div className="messages" ref={messagesRef}>
         {showUsage && <ConversationUsage messages={messages} t={t} />}

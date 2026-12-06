@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, ipcMain, safeStorage, dialog, session, shell, clipboard } from 'electron';
+import { app, BrowserWindow, Menu, ipcMain, safeStorage, dialog, session, shell, clipboard, Notification } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -10,7 +10,10 @@ import {
   type ToolSpec, type ToolCall, type ToolResult, type ChatEvent
 } from './providers';
 import { projectToolSpecs, executeProjectTool, isProjectTool } from './agent-tools';
-import { createCheckpoint, snapshotFile, listCheckpoints, revertCheckpoint } from './checkpoints';
+import { createCheckpoint, snapshotFile, listCheckpoints, revertCheckpoint, checkpointDiffs, revertCheckpointFile } from './checkpoints';
+import { compactHistory } from './compaction';
+import { normalizeDelegations, formatDelegationResults } from './delegation';
+import { nextRunAt, validateSchedule, describeSchedule } from './automations';
 import { buildProjectContext, invalidateProjectContext } from './project-context';
 import { SEARCH_PROVIDERS, isSearchProvider, searchWithProvider, type SearchProvider } from './search-api';
 import {
@@ -487,6 +490,64 @@ async function performHarnessAction(request: ParsedRequest, signal: AbortSignal)
   }
 }
 
+/** Run one automation now: real conversation, full agent tools, saved result. */
+const automationBusy = new Set<string>();
+async function runAutomation(id: string): Promise<void> {
+  if (automationBusy.has(id)) return;
+  const row = database().prepare('SELECT * FROM automations WHERE id=?').get(id) as any;
+  if (!row) return;
+  automationBusy.add(id);
+  const runId = randomUUID();
+  const conversationId = randomUUID();
+  const startedAt = new Date().toISOString();
+  database().prepare('INSERT INTO automation_runs(id,automation_id,started_at,status,conversation_id) VALUES(?,?,?,?,?)')
+    .run(runId, id, startedAt, 'running', conversationId);
+  try {
+    const agentRow = agent(row.agent_id) ?? (database().prepare('SELECT * FROM agents ORDER BY custom, name LIMIT 1').get() as any);
+    if (!agentRow) throw new Error('Aucun agent disponible.');
+    database().prepare('INSERT INTO conversations(id,title,agent_id,connection_id,created_at,incognito,project_path) VALUES(?,?,?,?,?,0,?)')
+      .run(conversationId, `Automatisation — ${row.title}`.slice(0, 100), agentRow.id, row.connection_id || null, startedAt, row.project_path || null);
+    saveMessage(conversationId, 'user', String(row.prompt));
+    let root = typeof row.project_path === 'string' ? row.project_path : '';
+    if (root) { try { if (!fs.statSync(root).isDirectory()) root = ''; } catch { root = ''; } }
+    const result = await runAgentTurn(conversationId, agentRow.instructions,
+      { folders: root ? [root] : [], writable: root ? new Set([root]) : new Set<string>(), allowRun: !!root },
+      new AbortController().signal,
+      { agentId: agentRow.id, projectRoot: root, nativeTools: !!root, extraSystem: `${buildWebContext()}\n${NATIVE_TOOL_GUIDE}` });
+    database().prepare('UPDATE automation_runs SET finished_at=?,status=?,message=? WHERE id=?')
+      .run(new Date().toISOString(), 'done', result.slice(0, 20_000), runId);
+    database().prepare('UPDATE automations SET last_run_at=?, next_run_at=? WHERE id=?')
+      .run(new Date().toISOString(), nextRunAt(row.schedule_kind, String(row.schedule_value)).toISOString(), id);
+    if (row.notify && Notification.isSupported()) {
+      new Notification({ title: row.title || 'Automatisation', body: result.slice(0, 180) || 'Terminé.' }).show();
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    database().prepare('UPDATE automation_runs SET finished_at=?,status=?,message=? WHERE id=?')
+      .run(new Date().toISOString(), 'failed', message, runId);
+    if (row.notify && Notification.isSupported()) {
+      new Notification({ title: `${row.title || 'Automatisation'} — échec`, body: message.slice(0, 180) }).show();
+    }
+  } finally {
+    automationBusy.delete(id);
+  }
+}
+
+/** Start every automation whose next run is due (bounded per tick). */
+function checkAutomations(): void {
+  const now = new Date().toISOString();
+  const due = database().prepare(
+    `SELECT id,schedule_kind,schedule_value FROM automations
+     WHERE enabled=1 AND (next_run_at IS NULL OR next_run_at<=?) ORDER BY next_run_at LIMIT 3`
+  ).all(now) as any[];
+  for (const row of due) {
+    // Advance first so a slow run cannot be scheduled twice.
+    database().prepare('UPDATE automations SET next_run_at=? WHERE id=?')
+      .run(nextRunAt(row.schedule_kind, String(row.schedule_value)).toISOString(), row.id);
+    void runAutomation(row.id);
+  }
+}
+
 /** Fallback connection id: the oldest configured connection. */
 function firstConnectionId(): string | undefined {
   return (database().prepare('SELECT id FROM connections ORDER BY created_at LIMIT 1').get() as any)?.id;
@@ -741,6 +802,11 @@ function maxTokensSetting(): number {
   return Math.max(256, Math.round(raw));
 }
 
+function contextBudgetSetting(): number {
+  const value = Number(settingValue('agent.contextBudget', '120000'));
+  return Number.isFinite(value) && value > 0 ? value : 120000;
+}
+
 function maxRoundsSetting(): number {
   const value = Number(settingValue('agent.maxRounds', '12')) || 12;
   return Math.max(2, Math.min(40, value));
@@ -927,8 +993,9 @@ function nativeToolSpecs(root: string, allowDelegate = true): { specs: ToolSpec[
       inputSchema: {
         type: 'object' as const, properties: {
           agent_id: { type: 'string', description: 'Agent id or name (optional; defaults to the first built-in agent).' },
-          task: { type: 'string', description: 'Complete, self-contained instructions for the sub-agent.' }
-        }, required: ['task']
+          task: { type: 'string', description: 'Complete, self-contained instructions for the sub-agent.' },
+          tasks: { type: 'array', items: { type: 'string' }, description: 'Up to 4 independent sub-tasks, run in parallel (prefer this over task).' }
+        }, required: []
       }
     }] : [])
   );
@@ -1050,32 +1117,35 @@ async function executeNativeTool(
       }
     }
     if (call.name === 'delegate_task') {
-      const task = String(input.task ?? '').trim();
-      if (!task) return failed('task est requis.');
-      const wanted = String(input.agent_id ?? '').trim();
-      const target = (wanted
-        ? (database().prepare('SELECT * FROM agents WHERE id=? OR lower(name)=lower(?) LIMIT 1').get(wanted, wanted) as any)
+      const request = normalizeDelegations(input);
+      if (!request.tasks.length) return failed('task ou tasks est requis.');
+      const target = (request.agentId
+        ? (database().prepare('SELECT * FROM agents WHERE id=? OR lower(name)=lower(?) LIMIT 1').get(request.agentId, request.agentId) as any)
         : null) ?? (database().prepare('SELECT * FROM agents ORDER BY custom, name LIMIT 1').get() as any);
       if (!target) return failed('Aucun agent disponible pour déléguer.');
       const parent = ctx.conversationId
         ? database().prepare('SELECT connection_id FROM conversations WHERE id=?').get(ctx.conversationId) as any
         : null;
-      const subConversation = randomUUID();
-      database().prepare('INSERT INTO conversations(id,title,agent_id,connection_id,created_at,incognito,project_path) VALUES(?,?,?,?,?,0,?)')
-        .run(subConversation, `Sous-tâche — ${task.slice(0, 40)}`, target.id, parent?.connection_id ?? null, new Date().toISOString(), ctx.root || null);
-      try {
-        saveMessage(subConversation, 'user', task);
-        const result = await runAgentTurn(subConversation, target.instructions,
-          { folders: ctx.root ? [ctx.root] : [], writable: ctx.root ? new Set([ctx.root]) : new Set<string>(), allowRun: !!ctx.root },
-          ctx.signal, { agentId: target.id, projectRoot: ctx.root, nativeTools: !!ctx.root, maxRounds: 8, allowDelegate: false });
-        return { id: call.id, name: call.name, output: result || '(le sous-agent n’a rien renvoyé)' };
-      } finally {
+      // Each sub-task gets its own temporary conversation; up to 4 run in parallel.
+      const runOne = async (task: string): Promise<string> => {
+        const subConversation = randomUUID();
+        database().prepare('INSERT INTO conversations(id,title,agent_id,connection_id,created_at,incognito,project_path) VALUES(?,?,?,?,?,0,?)')
+          .run(subConversation, `Sous-tâche — ${task.slice(0, 40)}`, target.id, parent?.connection_id ?? null, new Date().toISOString(), ctx.root || null);
         try {
-          database().prepare('DELETE FROM messages WHERE conversation_id=?').run(subConversation);
-          database().prepare('DELETE FROM checkpoints WHERE conversation_id=?').run(subConversation);
-          database().prepare('DELETE FROM conversations WHERE id=?').run(subConversation);
-        } catch { /* temporary conversation cleanup is best-effort */ }
-      }
+          saveMessage(subConversation, 'user', task);
+          return await runAgentTurn(subConversation, target.instructions,
+            { folders: ctx.root ? [ctx.root] : [], writable: ctx.root ? new Set([ctx.root]) : new Set<string>(), allowRun: !!ctx.root },
+            ctx.signal, { agentId: target.id, projectRoot: ctx.root, nativeTools: !!ctx.root, maxRounds: 8, allowDelegate: false });
+        } finally {
+          try {
+            database().prepare('DELETE FROM messages WHERE conversation_id=?').run(subConversation);
+            database().prepare('DELETE FROM checkpoints WHERE conversation_id=?').run(subConversation);
+            database().prepare('DELETE FROM conversations WHERE id=?').run(subConversation);
+          } catch { /* temporary conversation cleanup is best-effort */ }
+        }
+      };
+      const results = await Promise.all(request.tasks.map((task) => runOne(task)));
+      return { id: call.id, name: call.name, output: formatDelegationResults(request.tasks, results.map((result) => result || '(le sous-agent n’a rien renvoyé)')) };
     }
     const mapped = ctx.mcp.get(call.name);
     if (mapped) {
@@ -1144,7 +1214,7 @@ async function runAgentTurn(
   const thinkGuide = opts?.think
     ? 'Mode réflexion : analyse le problème en profondeur et vérifie ton raisonnement avant de répondre. Ne montre pas ton raisonnement interne, seulement la réponse finale.'
     : '';
-  const system = `${instructions}\n\n${RESPONSE_STYLE}${guide ? `\n\n${guide}` : ''}${thinkGuide ? `\n\n${thinkGuide}` : ''}${projectContext ? `\n\n${projectContext}` : ''}${opts?.extraSystem ? `\n\n${opts.extraSystem}` : ''}`;
+  let system = `${instructions}\n\n${RESPONSE_STYLE}${guide ? `\n\n${guide}` : ''}${thinkGuide ? `\n\n${thinkGuide}` : ''}${projectContext ? `\n\n${projectContext}` : ''}${opts?.extraSystem ? `\n\n${opts.extraSystem}` : ''}`;
   const turnStartedAt = Date.now();
   const checkpointId = projectRoot ? createCheckpoint(database(), conversationId, new Date().toISOString()) : '';
   let editsThisTurn = 0;
@@ -1159,7 +1229,11 @@ async function runAgentTurn(
     for (let round = 1; round <= maxRounds; round += 1) {
       const conversation = database().prepare('SELECT * FROM conversations WHERE id=?').get(conversationId) as any;
       const provider = providerFor(conversation?.connection_id || firstConnectionId());
-      const history = loadAgentHistory(conversationId);
+      const compacted = compactHistory(loadAgentHistory(conversationId), contextBudgetSetting());
+      const history = compacted.messages;
+      if (compacted.omitted) {
+        system += `\n\n[${compacted.omitted} messages antérieurs ont été omis pour tenir dans le budget de contexte.]`;
+      }
       const tools = native && nativeToolsSetting() ? nativeToolSpecs(projectRoot, opts?.allowDelegate !== false) : null;
       const thinkingId = randomUUID();
       emitStep(conversationId, { id: thinkingId, kind: 'thinking', status: 'running' }, opts);
@@ -1173,23 +1247,35 @@ async function runAgentTurn(
         tools: tools?.specs.length ? tools.specs : undefined,
         maxTokens: maxTokensSetting() || undefined, cache: provider.type === 'claude', think: !!opts?.think
       };
-      const events: AsyncIterable<ChatEvent | string> = tools?.specs.length
-        ? streamChatEvents(provider, [{ role: 'system', content: system }, ...history], signal, streamOptions, (reported) => { usage = reported; })
-                  : streamChat(provider, [{ role: 'system', content: system }, ...history], signal, (reported) => { usage = reported; }, { maxTokens: maxTokensSetting() || undefined, cache: provider.type === 'claude' });
-      for await (const event of events) {
-        if (typeof event === 'string') {
-          content += event;
-          emit('chat:delta', { id: conversationId, streamId: conversationId, delta: event, agentId: opts?.agentId });
-          continue;
+      const pump = async (active: ProviderInput) => {
+        const events: AsyncIterable<ChatEvent | string> = tools?.specs.length
+          ? streamChatEvents(active, [{ role: 'system', content: system }, ...history], signal, streamOptions, (reported) => { usage = reported; })
+          : streamChat(active, [{ role: 'system', content: system }, ...history], signal, (reported) => { usage = reported; }, { maxTokens: maxTokensSetting() || undefined, cache: active.type === 'claude' });
+        for await (const event of events) {
+          if (typeof event === 'string') {
+            content += event;
+            emit('chat:delta', { id: conversationId, streamId: conversationId, delta: event, agentId: opts?.agentId });
+            continue;
+          }
+          if (event.type === 'text') {
+            content += event.text;
+            emit('chat:delta', { id: conversationId, streamId: conversationId, delta: event.text, agentId: opts?.agentId });
+          } else if (event.type === 'thinking') {
+            thinkingText += event.text;
+          } else {
+            toolCalls.push({ id: event.id, name: event.name, input: event.input });
+          }
         }
-        if (event.type === 'text') {
-          content += event.text;
-          emit('chat:delta', { id: conversationId, streamId: conversationId, delta: event.text, agentId: opts?.agentId });
-        } else if (event.type === 'thinking') {
-          thinkingText += event.text;
-        } else {
-          toolCalls.push({ id: event.id, name: event.name, input: event.input });
-        }
+      };
+      const primaryId = conversation?.connection_id || firstConnectionId();
+      const fallbackId = settingValue('agent.fallbackConnection', '');
+      try {
+        await pump(provider);
+      } catch (error) {
+        const canFallback = !content && !toolCalls.length && fallbackId && fallbackId !== primaryId && connectionRow(fallbackId);
+        if (!canFallback) throw error;
+        logEvent('agent', 'provider.fallback', { conversationId, from: primaryId, to: fallbackId });
+        await pump(providerFor(fallbackId));
       }
       lastText = content;
       const messageId = saveTeamMessage(conversationId, 'assistant', content, opts?.agentId, undefined,
@@ -1494,6 +1580,12 @@ app.whenReady().then(() => {
 
   // The agent browser hands the floor back to the user when a captcha or an
   // anti-bot check needs a human (the window is already shown).
+  // A previous launch may have been killed mid-turn or mid-automation.
+  database().prepare("UPDATE agent_runs SET status='interrupted' WHERE status='running'").run();
+  database().prepare("UPDATE automation_runs SET status='failed', finished_at=? WHERE status='running'").run(new Date().toISOString());
+  setInterval(checkAutomations, 60_000);
+  setTimeout(checkAutomations, 4_000);
+
   configureBrowser({
     onHandoff: (info) => {
       logEvent('browser', 'handoff', info);
@@ -1766,6 +1858,16 @@ app.whenReady().then(() => {
   register('checkpoints:revert', (p: any) => {
     if (!isString(p?.id)) fail('Point de restauration requis.');
     const result = revertCheckpoint(d, p.id);
+    invalidateProjectContext();
+    return result;
+  });
+  register('checkpoints:diff', (p: any) => {
+    if (!isString(p?.id)) fail('Point de restauration requis.');
+    return checkpointDiffs(d, p.id);
+  });
+  register('checkpoints:revertFile', (p: any) => {
+    if (!isString(p?.id) || !isString(p?.relative)) fail('Fichier requis.');
+    const result = revertCheckpointFile(d, p.id, p.relative);
     invalidateProjectContext();
     return result;
   });
@@ -2046,6 +2148,10 @@ app.whenReady().then(() => {
     if (active) active.abort();
     const signal = new AbortController();
     controllers.set(p.conversationId, signal);
+    const runId = randomUUID();
+    let runOk = false;
+    d.prepare('INSERT INTO agent_runs(id,conversation_id,started_at,updated_at,status) VALUES(?,?,?,?,?)')
+      .run(runId, p.conversationId, new Date().toISOString(), new Date().toISOString(), 'running');
     try {
       const conversation = d.prepare('SELECT project_path FROM conversations WHERE id=?').get(p.conversationId) as any;
       let projectRoot = typeof conversation?.project_path === 'string' ? conversation.project_path : '';
@@ -2058,16 +2164,87 @@ app.whenReady().then(() => {
       const result = await withLogSuppression(incognito, () => runAgentTurn(p.conversationId, a.instructions,
         workspace, signal.signal, { agentId: p.agentId, extraSystem: intro, projectRoot, nativeTools: !!projectRoot, think: !!p.think }));
       void autoTitle(p.conversationId);
+      runOk = true;
       return result;
     } catch (e) {
       emit('chat:error', { id: p.conversationId, error: String(e instanceof Error ? e.message : e) });
       throw e;
     } finally {
       controllers.delete(p.conversationId);
+      d.prepare('UPDATE agent_runs SET status=?,updated_at=? WHERE id=?')
+        .run(runOk ? 'done' : 'failed', new Date().toISOString(), runId);
     }
   });
 
   register('chat:stop', (p: any) => { controllers.get(p.id)?.abort(); return true; });
+
+  /** Conversations whose last turn was interrupted (app closed mid-run). */
+  register('chat:interrupted', () => d.prepare(
+    `SELECT r.conversation_id id, c.title, c.agent_id, r.started_at
+     FROM agent_runs r JOIN conversations c ON c.id=r.conversation_id
+     WHERE r.status='interrupted' GROUP BY r.conversation_id ORDER BY r.started_at DESC LIMIT 20`
+  ).all());
+
+  /** Resume an interrupted turn: answer the already-saved last user message. */
+  register('chat:resume', async (p: any) => {
+    if (!isString(p?.conversationId)) fail('Conversation requise.');
+    const conversation = d.prepare('SELECT * FROM conversations WHERE id=?').get(p.conversationId) as any;
+    if (!conversation) fail('Conversation inconnue.');
+    const last = d.prepare("SELECT content FROM messages WHERE conversation_id=? AND role='user' ORDER BY rowid DESC LIMIT 1").get(p.conversationId) as any;
+    const a = agent(conversation.agent_id);
+    if (!a || !last) fail('Rien à reprendre dans cette conversation.');
+    let root = typeof conversation.project_path === 'string' ? conversation.project_path : '';
+    if (root) { try { if (!fs.statSync(root).isDirectory()) root = ''; } catch { root = ''; } }
+    const active = controllers.get(p.conversationId);
+    if (active) active.abort();
+    const signal = new AbortController();
+    controllers.set(p.conversationId, signal);
+    try {
+      const result = await runAgentTurn(p.conversationId, a.instructions,
+        { folders: root ? [root] : [], writable: root ? new Set([root]) : new Set<string>(), allowRun: !!root },
+        signal.signal, { agentId: conversation.agent_id, projectRoot: root, nativeTools: !!root, think: !!p.think });
+      d.prepare("UPDATE agent_runs SET status='done', updated_at=? WHERE conversation_id=? AND status='interrupted'")
+        .run(new Date().toISOString(), p.conversationId);
+      return result;
+    } finally {
+      controllers.delete(p.conversationId);
+    }
+  });
+
+  /** Automations: list/save/delete/run now/history. */
+  register('automations:list', () => d.prepare('SELECT * FROM automations ORDER BY created_at DESC').all());
+  register('automations:runs', (p: any) => d.prepare(
+    'SELECT id,started_at,finished_at,status,message,conversation_id FROM automation_runs WHERE automation_id=? ORDER BY started_at DESC LIMIT 100'
+  ).all(p?.automationId));
+  register('automations:save', (p: any) => {
+    const kind = String(p?.scheduleKind || 'daily');
+    const value = String(p?.scheduleValue || '');
+    const error = validateSchedule(kind, value);
+    if (error) fail(error);
+    if (!isString(p?.title) || !p.title.trim() || !isString(p?.prompt) || !p.prompt.trim()) fail('Titre et instruction requis.');
+    const id = p.id || randomUUID();
+    const next = p.enabled === false ? null : nextRunAt(kind as any, value).toISOString();
+    d.prepare(`INSERT INTO automations(id,title,agent_id,connection_id,prompt,project_path,schedule_kind,schedule_value,enabled,notify,next_run_at,created_at)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
+      ON CONFLICT(id) DO UPDATE SET title=excluded.title,agent_id=excluded.agent_id,connection_id=excluded.connection_id,
+      prompt=excluded.prompt,project_path=excluded.project_path,schedule_kind=excluded.schedule_kind,
+      schedule_value=excluded.schedule_value,enabled=excluded.enabled,notify=excluded.notify,next_run_at=excluded.next_run_at`)
+      .run(id, p.title.trim(), p.agentId || null, p.connectionId || null, p.prompt.trim(), p.projectPath || null,
+        kind, value, p.enabled === false ? 0 : 1, p.notify === false ? 0 : 1, next, new Date().toISOString());
+    return { id, description: describeSchedule(kind as any, value) };
+  });
+  register('automations:delete', (p: any) => {
+    d.prepare('DELETE FROM automation_runs WHERE automation_id=?').run(p.id);
+    d.prepare('DELETE FROM automations WHERE id=?').run(p.id);
+    return true;
+  });
+  register('automations:run', async (p: any) => {
+    if (!isString(p?.id)) fail('Automatisation requise.');
+    d.prepare('UPDATE automations SET next_run_at=? WHERE id=?')
+      .run(nextRunAt('interval', '60').toISOString(), p.id);
+    void runAutomation(p.id);
+    return true;
+  });
 
   register('agent:save', (p: any) => {
     if (!isString(p?.name) || !p.name.trim()) fail('Le nom de l’agent est requis.');

@@ -113,7 +113,9 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
       ['agent.verifyCommand', String(f.get('verifyCommand') || '')],
       ['agent.nativeTools', f.get('nativeTools') ? '1' : '0'],
       ['agent.sandbox', String(f.get('sandbox') || 'auto')],
-      ['agent.approvals', f.get('approvals') ? '1' : '0']
+      ['agent.approvals', f.get('approvals') ? '1' : '0'],
+      ['agent.fallbackConnection', String(f.get('fallbackConnection') || '')],
+      ['agent.contextBudget', String(f.get('contextBudget') || '120000')]
     ];
     try {
       for (const [key, value] of values) await api()('settings:set', { key, value });
@@ -1058,6 +1060,18 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
                   {t('set.approvals')}
                 </label>
                 <p className="card-sub" style={{ marginTop: 0 }}>{t('set.approvalsHint')}</p>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                  <label style={{ display: 'grid', gap: 6, fontSize: 12 }}>{t('set.contextBudget')}
+                    <input className="field" type="number" name="contextBudget" min={4000} step={10000} defaultValue={data?.settings?.['agent.contextBudget'] ?? '120000'} />
+                  </label>
+                  <label style={{ display: 'grid', gap: 6, fontSize: 12 }}>{t('set.fallback')}
+                    <select className="field" name="fallbackConnection" defaultValue={data?.settings?.['agent.fallbackConnection'] ?? ''}>
+                      <option value="">{t('set.fallbackNone')}</option>
+                      {(data?.connections ?? []).map((connection: { id: string; name: string }) => <option key={connection.id} value={connection.id}>{connection.name}</option>)}
+                    </select>
+                  </label>
+                </div>
+                <p className="card-sub" style={{ marginTop: 0 }}>{t('set.fallbackHint')}</p>
                 <div className="form-actions"><button className="btn btn-primary">{t('set.searchSave')}</button></div>
               </form>
             </div>

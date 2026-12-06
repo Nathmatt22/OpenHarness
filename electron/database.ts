@@ -103,6 +103,37 @@ function migrate(database: Database.Database) {
       existed INTEGER,
       content TEXT,
       skipped INTEGER DEFAULT 0
+    );
+    CREATE TABLE IF NOT EXISTS agent_runs(
+      id TEXT PRIMARY KEY,
+      conversation_id TEXT,
+      started_at TEXT,
+      updated_at TEXT,
+      status TEXT
+    );
+    CREATE TABLE IF NOT EXISTS automations(
+      id TEXT PRIMARY KEY,
+      title TEXT,
+      agent_id TEXT,
+      connection_id TEXT,
+      prompt TEXT,
+      project_path TEXT,
+      schedule_kind TEXT,
+      schedule_value TEXT,
+      enabled INTEGER DEFAULT 1,
+      notify INTEGER DEFAULT 1,
+      next_run_at TEXT,
+      last_run_at TEXT,
+      created_at TEXT
+    );
+    CREATE TABLE IF NOT EXISTS automation_runs(
+      id TEXT PRIMARY KEY,
+      automation_id TEXT,
+      started_at TEXT,
+      finished_at TEXT,
+      status TEXT,
+      message TEXT,
+      conversation_id TEXT
     );`);
 }
 export function database() { if (!db) throw new Error('Database not initialized'); return db; }

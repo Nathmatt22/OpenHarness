@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { diffStat, unifiedDiff } from './diff';
 
 /**
  * Per-turn file checkpoints.
@@ -83,6 +84,28 @@ export interface CheckpointInfo {
   files: number;
   skipped: number;
   reverted: boolean;
+}
+
+export function checkpointDiffs(db: any, checkpointId: string) {
+  const rows = db.prepare('SELECT relative,path,existed,content,skipped FROM checkpoint_files WHERE checkpoint_id=? ORDER BY relative').all(checkpointId) as any[];
+  return rows.map((row) => {
+    if (row.skipped) return { relative: row.relative, skipped: true, added: 0, removed: 0, diff: 'Fichier non restaurable (binaire ou trop gros).' };
+    const before = typeof row.content === 'string' ? row.content : '';
+    let after = '';
+    try { after = fs.readFileSync(row.path, 'utf8'); } catch { after = ''; }
+    const stat = diffStat(before, after);
+    return { relative: row.relative, skipped: false, deleted: row.existed === 0, ...stat, diff: unifiedDiff(before, after, row.relative) };
+  });
+}
+
+/** Restore one file from a checkpoint (or delete it if it did not exist). */
+export function revertCheckpointFile(db: any, checkpointId: string, relative: string): string {
+  const row = db.prepare('SELECT path,existed,content,skipped FROM checkpoint_files WHERE checkpoint_id=? AND relative=?').get(checkpointId, relative) as any;
+  if (!row) throw new Error('Fichier absent de ce point de restauration.');
+  if (row.skipped) throw new Error('Fichier non restaurable (binaire ou trop gros).');
+  if (row.existed) fs.writeFileSync(row.path, row.content ?? '', 'utf8');
+  else fs.rmSync(row.path, { force: true });
+  return relative;
 }
 
 export function listCheckpoints(db: Db, conversationId: string, limit = 20): CheckpointInfo[] {
