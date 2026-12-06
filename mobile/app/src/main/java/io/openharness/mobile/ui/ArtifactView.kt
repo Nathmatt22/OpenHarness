@@ -72,9 +72,9 @@ fun MessageContent(
         parts.forEachIndexed { index, part ->
             if (index > 0) Spacer(Modifier.height(8.dp))
             when (part) {
-                is MessagePart.Text -> Text(
-                    part.value,
-                    color = tokens.text,
+                is MessagePart.Text -> MarkdownText(
+                    source = part.value,
+                    tokens = tokens,
                     fontSize = fontSize,
                     lineHeight = lineHeight
                 )
