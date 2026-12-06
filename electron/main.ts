@@ -4,7 +4,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { database, initDatabase } from './database';
 import { builtInAgents } from './agents';
-import { streamChat, testProvider, providerEndpoint, type ProviderInput, type ChatMessage } from './providers';
+import { streamChat, testProvider, providerEndpoint, type ProviderInput, type ChatMessage, type TokenUsage } from './providers';
 import {
   listWorkspace, readWorkspaceFile, writeWorkspaceFile, deleteWorkspaceEntry, mkdirWorkspace,
   parseWorkspaceRequests, parseFolderFlags, performWorkspaceAction, runApplication, isPolicy,
@@ -23,7 +23,7 @@ import {
 import {
   listSkills, loadSkill, skillCatalogSummary, sourcePaths, type SkillMeta
 } from './skills';
-import { readWebPage, WebPolicyError, MAX_PAGE_BYTES, WEB_TIMEOUT_MS } from './web';
+import { readWebPage, searchWeb, WebPolicyError, MAX_PAGE_BYTES, WEB_TIMEOUT_MS } from './web';
 import { TOOL_RESULTS_PREFIX, stripActionLines, type StepKind } from '../shared/tool-results';
 
 let win: BrowserWindow;
@@ -48,7 +48,8 @@ const allowed = new Set([
   'mission:start', 'mission:stop', 'mission:events'
 ]);
 const emittedChannels = new Set([
-  'chat:delta', 'chat:error', 'mission:event', 'mission:done', 'mission:started', 'agent:activity', 'agent:step'
+  'chat:delta', 'chat:error', 'mission:event', 'mission:done', 'mission:started', 'agent:activity', 'agent:step',
+  'teamchat:turn', 'teamchat:message'
 ]);
 const isString = (v: unknown): v is string => typeof v === 'string';
 function fail(message: string): never { throw new Error(message); }
@@ -242,8 +243,8 @@ function buildVmContext(teamId: string): string {
     lines.push('L’exécution de commandes dans la machine est désactivée pour cette équipe : seules les actions fichiers sont disponibles.');
   }
   lines.push(
-    'Il n’y a pas de navigateur interactif pilotable par ces marqueurs : pour le web, utilise tes propres connaissances' +
-    (pages.length ? ` et les raccourcis du bureau (${pages.map((p) => p.label).join(', ')})` : '') +
+    'Le navigateur du bureau n’est pas pilotable par ces marqueurs : pour le web, utilise WEB_SEARCH (recherche) puis WEB_READ (lecture d’une page)' +
+    (pages.length ? ` ; les raccourcis du bureau (${pages.map((p) => p.label).join(', ')}) restent disponibles` : '') +
     '. N’invente jamais une exécution : si tu n’as pas réellement lancé de commande, dis-le.'
   );
   return '\n\n' + lines.map((l) => `- ${l}`).join('\n');
@@ -356,27 +357,34 @@ function buildSkillsContext(): string {
  */
 function buildWebContext(): string {
   return [
-    '',
-    'Accès web contraint disponible : pour lire une page web, écris une ligne complète "WEB_READ: https://…" (http/https uniquement, ports 80 et 443).',
-    '- Le contenu textuel de la page (titres, paragraphes, liens en markdown) te revient dans un message étiqueté WEB_CONTENT de la même conversation.',
-    `- Limites : ${Math.round(MAX_PAGE_BYTES / 1024)} Ko par page, ${Math.round(WEB_TIMEOUT_MS / 1000)} s maximum, réseaux privés refusés. N’invente jamais le contenu d’une page que tu n’as pas réellement lue.`
-  ].map((l) => `- ${l}`).join('\n').replace(/^- Accès web/, 'Accès web');
+    'Accès web disponible (recherche et lecture réelles, exécutées par l’application) :',
+    '- Pour chercher, écris une ligne complète "WEB_SEARCH: ta requête". Les résultats (titres, extraits, liens) te reviennent dans un message étiqueté WEB_CONTENT.',
+    '- Pour lire une page précise, écris une ligne complète "WEB_READ: https://…" (http/https uniquement, ports 80 et 443).',
+    '- Pour toute question d’actualité, de personnes, de classement, de prix ou de chiffres, tu DOIS chercher (WEB_SEARCH) puis lire au moins une page utile (WEB_READ) avant de répondre. Ne refuse jamais sans avoir tenté une recherche.',
+    `- Limites : ${Math.round(MAX_PAGE_BYTES / 1024)} Ko par page, ${Math.round(WEB_TIMEOUT_MS / 1000)} s maximum, réseaux privés refusés. N’invente jamais le contenu d’une page que tu n’as pas réellement lue : si une recherche échoue, dis ce qui a échoué en une phrase.`
+  ].join('\n');
 }
 
-/** Execute one WEB_READ action (constrained fetch + text extraction). */
+/** Execute one WEB_SEARCH / WEB_READ action (constrained fetch + extraction). */
 async function performWebAction(request: ParsedRequest): Promise<string> {
   const tag = request.tag ? ` [${request.tag}]` : '';
-  const url = String(request.path || '').trim();
+  const query = String(request.path || '').trim();
   try {
-    if (!/^https?:\/\//i.test(url)) {
-      return `WEB_CONTENT${tag} impossible : URL http(s) attendue (reçu : « ${url.slice(0, 100)} »).`;
+    if (request.action === 'WEB_SEARCH') {
+      if (!query) return `WEB_CONTENT${tag} impossible : requête de recherche vide.`;
+      const results = await searchWeb(query);
+      return `WEB_CONTENT${tag} recherche « ${query} »\n${results}`;
     }
-    const page = await readWebPage(url);
-    return `WEB_CONTENT${tag} ${url}\n${page}`;
+    if (!/^https?:\/\//i.test(query)) {
+      return `WEB_CONTENT${tag} impossible : URL http(s) attendue (reçu : « ${query.slice(0, 100)} »).`;
+    }
+    const page = await readWebPage(query);
+    return `WEB_CONTENT${tag} ${query}\n${page}`;
   } catch (e) {
     const reason = e instanceof WebPolicyError ? e.message
       : e instanceof Error ? `impossible : ${e.message}` : String(e);
-    return `WEB_CONTENT${tag} impossible : ${reason}`;
+    const subject = request.action === 'WEB_SEARCH' ? `recherche « ${query.slice(0, 100)} »` : '';
+    return `WEB_CONTENT${tag} impossible : ${subject ? `${subject} — ` : ''}${reason}`;
   }
 }
 
@@ -423,9 +431,18 @@ function firstConnectionId(): string | undefined {
  * Store one message; team messages carry the speaking agent's id in the
  * agent_id column so the renderer can attribute every bubble.
  */
-function saveTeamMessage(conversationId: string, role: string, content: string, agentId?: string) {
+function saveTeamMessage(conversationId: string, role: string, content: string, agentId?: string): string {
+  const id = randomUUID();
   database().prepare('INSERT INTO messages(id,conversation_id,role,content,created_at,agent_id) VALUES(?,?,?,?,?,?)')
-    .run(randomUUID(), conversationId, role, content, new Date().toISOString(), agentId ?? null);
+    .run(id, conversationId, role, content, new Date().toISOString(), agentId ?? null);
+  return id;
+}
+
+/** Persist the token usage (reported or estimated) and duration of one answer. */
+function recordUsage(messageId: string, usage: TokenUsage | undefined, durationMs: number) {
+  if (!usage) return;
+  database().prepare('UPDATE messages SET input_tokens=?,output_tokens=?,duration_ms=?,tokens_estimated=? WHERE id=?')
+    .run(usage.input, usage.output, durationMs, usage.estimated ? 1 : 0, messageId);
 }
 
 /** Live agent activity states surfaced to the renderer. */
@@ -547,7 +564,7 @@ function emitStep(
 
 /** Action marker → timeline step kind. */
 const STEP_KINDS: Record<string, StepKind> = {
-  WEB_READ: 'web', MTOOL: 'mcp', MSKILL: 'skill',
+  WEB_SEARCH: 'web', WEB_READ: 'web', MTOOL: 'mcp', MSKILL: 'skill',
   READ: 'file', WRITE: 'write', MKDIR: 'create', DELETE: 'delete', RUN: 'run', RUN_WAIT: 'run'
 };
 function stepKindFor(action: string): StepKind {
@@ -564,8 +581,9 @@ const RESPONSE_STYLE = [
   '- Réponds court par défaut : 1 à 4 phrases, ou une courte liste. Va droit au but.',
   '- Pas de préambule, pas de rappel de la question, pas de récapitulatif, pas de formule finale.',
   '- Développe seulement si l’utilisateur demande le détail ou si la tâche l’exige.',
-  '- Une page lue via WEB_READ est une donnée réelle : utilise-la pour répondre directement, sans dire que tu ne l’as pas reçue.',
-  '- N’invente jamais un chiffre, un prix ou le contenu d’une page : sans donnée réellement lue, dis-le en une phrase.',
+  '- Une page lue via WEB_READ ou des résultats via WEB_SEARCH sont des données réelles : utilise-les pour répondre directement, sans dire que tu ne les as pas reçus.',
+  '- Pour une question d’actualité, de personnes, de classement, de prix ou de chiffres, cherche d’abord (WEB_SEARCH) puis lis une page (WEB_READ) : ne refuse jamais sans avoir tenté une recherche.',
+  '- N’invente jamais un chiffre, un prix ou le contenu d’une page : si une recherche échoue, dis ce qui a échoué en une phrase.',
   '- Ne recopie jamais le contenu brut d’une page ou d’un outil dans ta réponse : résume l’essentiel et cite la source.',
   '- N’écris une ligne d’action que si elle est nécessaire.'
 ].join('\n');
@@ -584,14 +602,16 @@ async function runAgentTurn(
   instructions: string,
   ws: WorkspaceFolders,
   signal: AbortSignal,
-  opts?: { agentId?: string; maxRounds?: number; missionId?: string; teamId?: string }
+  opts?: { agentId?: string; maxRounds?: number; missionId?: string; teamId?: string; extraSystem?: string }
 ): Promise<string> {
   const maxRounds = opts?.maxRounds ?? 3;
   let content = '';
   const budget = { writeBytes: 0 };
   // Every agent gets the same brevity/tool-output contract on top of its own
-  // instructions (short answers, real data only, no raw page dumps).
-  const system = `${instructions}\n\n${RESPONSE_STYLE}`;
+  // instructions (short answers, real data only, no raw page dumps). Harness
+  // capabilities (MCP, skills, web access) ride here too, never in the user's
+  // message: they steer the agent without showing up as the user's words.
+  const system = `${instructions}\n\n${RESPONSE_STYLE}${opts?.extraSystem ? `\n\n${opts.extraSystem}` : ''}`;
   try {
     for (let round = 1; round <= maxRounds; round += 1) {
       const conversation = database().prepare('SELECT * FROM conversations WHERE id=?').get(conversationId) as any;
@@ -602,11 +622,19 @@ async function runAgentTurn(
       emitStep(conversationId, { id: thinkingId, kind: 'thinking', status: 'running' }, opts);
       setActivity(conversationId, 'thinking', opts?.agentId, opts?.missionId);
       content = '';
-      for await (const delta of streamChat(provider, [{ role: 'system', content: system }, ...history], signal)) {
+      let usage: TokenUsage | undefined;
+      const startedAt = Date.now();
+      for await (const delta of streamChat(
+        provider,
+        [{ role: 'system', content: system }, ...history],
+        signal,
+        (reported) => { usage = reported; }
+      )) {
         content += delta;
         emit('chat:delta', { id: conversationId, streamId: conversationId, delta, agentId: opts?.agentId });
       }
-      saveTeamMessage(conversationId, 'assistant', content, opts?.agentId);
+      const messageId = saveTeamMessage(conversationId, 'assistant', content, opts?.agentId);
+      recordUsage(messageId, usage, Date.now() - startedAt);
       const requests = parseWorkspaceRequests(content);
       // The model's own words in this round, without the action markers: that is
       // the "reflection" a user can expand on the thinking step.
@@ -623,11 +651,13 @@ async function runAgentTurn(
         const stepId = randomUUID();
         emitStep(conversationId, { id: stepId, kind, detail, status: 'running' }, opts);
         let result: string;
-        if (request.action === 'MTOOL' || request.action === 'MSKILL' || request.action === 'WEB_READ') {
+        if (request.action === 'MTOOL' || request.action === 'MSKILL'
+          || request.action === 'WEB_READ' || request.action === 'WEB_SEARCH') {
+          const isWeb = request.action === 'WEB_READ' || request.action === 'WEB_SEARCH';
           const phase: AgentActivity =
-            request.action === 'WEB_READ' ? 'web' : request.action === 'MTOOL' ? 'mcp' : 'skill';
+            isWeb ? 'web' : request.action === 'MTOOL' ? 'mcp' : 'skill';
           setActivity(conversationId, phase, opts?.agentId, opts?.missionId, detail);
-          result = request.action === 'WEB_READ'
+          result = isWeb
             ? await performWebAction(request)
             : await performHarnessAction(request, signal);
         } else {
@@ -815,10 +845,11 @@ app.whenReady().then(() => {
     if (!isString(p?.content) || !p.content.trim() || p.content.length > 50000) fail('Message invalide.');
     const a = agent(p.agentId);
     if (!a) fail('Agent inconnu.');
-    // MCP tools and skills ride with the first message of a solo conversation.
-    const fresh = !d.prepare('SELECT id FROM messages WHERE conversation_id=?').get(p.conversationId);
-    const intro = fresh ? `${buildMcpContext()}${skillsEnabled() ? buildSkillsContext() : ''}${buildWebContext()}` : '';
-    saveMessage(p.conversationId, 'user', p.content.trim() + intro);
+    // MCP tools, skills and the web-access policy are system-prompt context:
+    // they never become part of the user's own message, but every turn keeps
+    // them (the catalog can change between messages).
+    const intro = `${buildMcpContext()}${skillsEnabled() ? buildSkillsContext() : ''}${buildWebContext()}`;
+    saveMessage(p.conversationId, 'user', p.content.trim());
     // Solo chats share the action-marker loop (MTOOL / MSKILL / workspace and
     // VM refusals) and the stop button with team conversations.
     const active = controllers.get(p.conversationId);
@@ -827,7 +858,7 @@ app.whenReady().then(() => {
     controllers.set(p.conversationId, signal);
     try {
       return await runAgentTurn(p.conversationId, a.instructions,
-        { folders: [], writable: new Set(), allowRun: false }, signal.signal, { agentId: p.agentId });
+        { folders: [], writable: new Set(), allowRun: false }, signal.signal, { agentId: p.agentId, extraSystem: intro });
     } catch (e) {
       emit('chat:error', { id: p.conversationId, error: String(e instanceof Error ? e.message : e) });
       throw e;
@@ -1112,28 +1143,25 @@ app.whenReady().then(() => {
       const vmContext = buildVmContext(conversation.team_id);
       const intro = [buildWorkspaceContext(ws), vmContext].filter(Boolean).join('');
       const fresh = !d.prepare('SELECT id FROM messages WHERE conversation_id=?').get(p.conversationId);
-      if (fresh) {
-        // MCP tools and (optionally) skills ride along with the workspace intro.
-        const harnessIntro = `${buildMcpContext()}${buildSkillsContext()}${buildWebContext()}`;
-        if (intro || harnessIntro) {
-          saveTeamMessage(p.conversationId, 'user',
-            `${p.content.trim()}${intro}${harnessIntro}\n\nPour obtenir le contenu d'un fichier ou exécuter une action, utilise les lignes actions décrites ci-dessus dans ta réponse.`);
-        } else {
-          saveTeamMessage(p.conversationId, 'user',
-            `L'utilisateur écrit à l’équipe : ${p.content.trim()}\n` +
-            `Réponds directement, en une réponse courte et actionnable. Ne répète pas les réponses des autres agents.`);
-        }
-      } else {
-        saveTeamMessage(p.conversationId, 'user',
-          `L'utilisateur écrit à l’équipe : ${p.content.trim()}\n` +
-          `Réponds directement, en une réponse courte et actionnable. Ne répète pas les réponses des autres agents.`);
-      }
+      // Harness capabilities belong to the system prompt: the thread shows the
+      // user's words and the team's workspace, not the tool catalog.
+      const harnessIntro = `${buildMcpContext()}${buildSkillsContext()}${buildWebContext()}`;
+      // A real conversation: the message is the user's plain speech, not a
+      // harness wrapper. Participant instructions live in the system prompt.
+      saveTeamMessage(p.conversationId, 'user', fresh && intro ? `${p.content.trim()}${intro}` : p.content.trim());
+      const chatRules = 'Tchat d’équipe : réponds directement à l’utilisateur en tant que participant, en une réponse courte. Les autres messages du fil font partie de la conversation : ne répète pas ce qu’un autre agent vient de dire.';
       const order = mention ? [mention, ...roster.filter((a) => a !== mention)] : roster;
       for (const agentId of order) {
         const a = agentRow(agentId);
         if (!a) continue;
+        // Each participant takes the floor in turn: the renderer resets the
+        // stream, shows who is speaking, then receives the finished bubble.
+        emit('teamchat:turn', { conversationId: p.conversationId, agentId, name: a.name });
         await runAgentTurn(p.conversationId, a.instructions, ws, signal.signal,
-          { agentId, teamId: teamHasMachine(conversation.team_id) ? conversation.team_id : undefined });
+          { agentId, teamId: teamHasMachine(conversation.team_id) ? conversation.team_id : undefined, extraSystem: `${harnessIntro}\n\n${chatRules}` });
+        const saved = d.prepare('SELECT * FROM messages WHERE conversation_id=? AND role=? ORDER BY rowid DESC LIMIT 1')
+          .get(p.conversationId, 'assistant') as any;
+        if (saved) emit('teamchat:message', { conversationId: p.conversationId, message: saved });
       }
       const answers = d.prepare('SELECT content FROM messages WHERE conversation_id=? AND role=? ORDER BY created_at')
         .all(p.conversationId, 'assistant') as { content: string }[];
@@ -1169,6 +1197,8 @@ app.whenReady().then(() => {
     const ws = teamCapabilities(p.teamId);
     const workspaceContext = buildWorkspaceContext(ws);
     const vmContext = buildVmContext(p.teamId);
+    // Tool catalog and web policy are prompt context, not conversation text.
+    const harnessIntro = `${buildMcpContext()}${buildSkillsContext()}${buildWebContext()}`;
 
     // Tool loop: the model signals actions with full-line markers (READ/WRITE/
     // DELETE/MKDIR/RUN/RUN_WAIT and the VM_* family), the main process executes
@@ -1176,7 +1206,7 @@ app.whenReady().then(() => {
     // back within the same turn.
     const runMissionTurn = async (conversationId: string, instructions: string, agentId: string): Promise<string> =>
       runAgentTurn(conversationId, instructions, ws, controllers.get(id)!.signal,
-        { agentId, missionId: id, teamId: teamHasMachine(p.teamId) ? p.teamId : undefined });
+        { agentId, missionId: id, teamId: teamHasMachine(p.teamId) ? p.teamId : undefined, extraSystem: harnessIntro });
 
     let context = `Mission: ${p.task.trim()}`;
     try {
@@ -1193,7 +1223,7 @@ app.whenReady().then(() => {
           `Mission globale: ${p.task}\n\nContexte et résultats des agents précédents:\n${context}` +
           (workspaceContext || vmContext
             ? `\n${[workspaceContext, vmContext].filter(Boolean).join('')}\n\nPour obtenir le contenu d'un fichier ou exécuter une action, utilise les lignes actions décrites ci-dessus dans ta réponse.`
-            : '') + `${buildMcpContext()}${buildSkillsContext()}${buildWebContext()}`);
+            : ''));
         const result = await runMissionTurn(conv, a.instructions, a.id);
         context += `\n\n${a.name}: ${result}`;
         record(a.id, result);

@@ -4,10 +4,12 @@ import { Agent, Connection, Endpoints, Vme, McpStatus, SkillInfo, api } from './
 import { parseFolderFlags, encodeFolderFlags } from '../../shared/workspace-flags';
 import type { Lang, TFunction } from './i18n';
 
-export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangChange, t, theme, onThemeChange, anchor }: {
+export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangChange, t, theme, onThemeChange, showUsage, onShowUsageChange, amoled, onAmoledChange, anchor }: {
   data: any; refresh: () => Promise<void>; notice: string; setNotice: (n: string) => void;
   lang: Lang; onLangChange: (l: Lang) => void; t: TFunction;
   theme?: string; onThemeChange?: (theme: 'dark' | 'light' | 'claude-dark' | 'claude-light') => void;
+  showUsage?: boolean; onShowUsageChange?: (next: boolean) => void;
+  amoled?: boolean; onAmoledChange?: (next: boolean) => void;
   anchor?: string;
 }) {
   const [testing, setTesting] = useState('');
@@ -294,6 +296,14 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
               <option value="claude-light">{t('set.themeClaudeLight')}</option>
             </select>
           </div>
+          <label className="check-item" title={t('set.amoledSub')}>
+            <input
+              type="checkbox"
+              checked={!!amoled}
+              onChange={(e) => onAmoledChange?.(e.target.checked)}
+            />
+            {t('set.amoled')}
+          </label>
           <div className="lang-picker" title={t('set.languageSub')}>
             <span className="field-label">{t('set.language')}</span>
             <select
@@ -318,7 +328,8 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
             ['set-agents', t('set.agents')],
             ['set-vme', t('set.vme')],
             ['set-mcp', t('set.mcp')],
-            ['set-skills', t('set.skills')]
+            ['set-skills', t('set.skills')],
+            ['set-usage', t('set.usage')]
           ].map(([anchor, label]) => (
             <button
               key={anchor}
@@ -736,6 +747,20 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
                 {skillSources.map((src) => `${src.source} : ${src.dir}${src.exists ? '' : ` (${t('set.skillsAbsent')})`}`).join(' · ')}
               </p>
               <p className="card-sub" style={{ marginTop: 6 }}>{t('set.skillsHint')}</p>
+            </div>
+
+            <div className="card" id="set-usage">
+              <h2>{t('set.usage')}</h2>
+              <p className="card-sub">{t('set.usageSub')}</p>
+              <label className="check-item">
+                <input
+                  type="checkbox"
+                  checked={!!showUsage}
+                  onChange={(e) => onShowUsageChange?.(e.target.checked)}
+                />
+                {t('set.usageToggle')}
+              </label>
+              <p className="card-sub" style={{ marginTop: 8 }}>{t('set.usageHint')}</p>
             </div>
             {skillPreview && (
               <div className="card">

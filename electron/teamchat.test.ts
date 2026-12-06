@@ -144,6 +144,15 @@ describe('team chat (E2E)', () => {
     expect(deltas.length).toBeGreaterThan(0);
     expect(deltas[0].data.agentId).toBe(alpha.id);
 
+    // Real chat: each participant takes the floor, then its finished bubble is
+    // pushed as soon as it is written (no batch at the end of the roster).
+    const turns = mockEvents.filter((e) => e.channel === 'teamchat:turn').map((e) => e.data.agentId);
+    expect(turns).toEqual([alpha.id, beta.id]);
+    const bubbles = mockEvents
+      .filter((e) => e.channel === 'teamchat:message')
+      .map((e) => e.data.message.agent_id);
+    expect(bubbles).toEqual([alpha.id, beta.id]);
+
     const Database = (await import('better-sqlite3')).default as unknown as new (file: string) => {
       prepare: (sql: string) => { get: (...params: unknown[]) => any; all: (...params: unknown[]) => any[]; };
       close: () => void;
@@ -151,8 +160,11 @@ describe('team chat (E2E)', () => {
     const db = new Database(path.join(dataDir, 'openharness.sqlite'));
     const rows = db.prepare('SELECT role,content,agent_id FROM messages WHERE conversation_id=? ORDER BY created_at')
       .all(created.id) as any[];
-    // user, assistant(Alpha), assistant(Beta)
+    // user, assistant(Alpha), assistant(Beta) — the user's message is plain
+    // speech, never a harness wrapper.
     expect(rows.map((r) => r.role)).toEqual(['user', 'assistant', 'assistant']);
+    expect(rows[0].content.startsWith('Bonjour l’équipe')).toBe(true);
+    expect(rows[0].content).not.toContain('L’utilisateur écrit');
     expect(rows[1].agent_id).toBe(alpha.id);
     expect(rows[2].agent_id).toBe(beta.id);
     db.close();

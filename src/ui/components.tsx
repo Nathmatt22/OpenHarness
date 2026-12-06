@@ -1,9 +1,11 @@
-import { Fragment } from 'react';
+import { Fragment, useEffect, useRef } from 'react';
 import { PapIcon } from './icons';
 import { renderMarkdown } from './markdown';
 import { Agent, ChatMessage, Connection, Conversation, type AgentStep } from './types';
 import { ActivityBadge, ActivitySteps, stepsFromToolMessage } from './ActivitySteps';
 import { isToolResultsMessage, stripActionLines } from '../../shared/tool-results';
+import { stripHarnessIntro } from '../../shared/harness-intro';
+import { ConversationUsage, UsageNote } from './Usage';
 import type { Activity } from './hooks';
 import type { TFunction } from './i18n';
 
@@ -120,14 +122,16 @@ export function PageHead({ title, subtitle, menuLabel, onMenu }: { title: string
   );
 }
 
-export function ChatView({ agent, agents, onAgent, messages, streaming, busy, error, text, setText, onSend, onStop, connections, connectionId, onConnectionChange, hasConnections, activity, steps, scrollRef, t } : {
+export function ChatView({ agent, agents, onAgent, messages, streaming, busy, error, text, setText, onSend, onStop, connections, connectionId, onConnectionChange, hasConnections, activity, steps, showUsage, sentTick, t } : {
   agent?: Agent; agents: Agent[]; onAgent: (id: string) => void;
   messages: ChatMessage[]; streaming: string; busy: boolean; error: string;
   text: string; setText: (t: string) => void; onSend: () => void; onStop: () => void;
   connections: Connection[]; connectionId: string; onConnectionChange: (id: string) => void; hasConnections: boolean;
   activity?: { agentId?: string; activity: Activity };
   steps?: AgentStep[];
-  scrollRef?: React.RefObject<HTMLElement>;
+  showUsage?: boolean;
+  /** Incremented when the user sends: pin their message at the top. */
+  sentTick?: number;
   t: TFunction;
 }) {
   // The in-flight assistant answer is the streaming text itself, rendered as the
@@ -135,17 +139,40 @@ export function ChatView({ agent, agents, onAgent, messages, streaming, busy, er
   // a response can physically appear only once. Action markers (WEB_READ:/READ:/…)
   // are internal requests: they stay out of the visible answer and live in the
   // activity steps instead.
-  const cleaned: ChatMessage[] = messages.map((m) =>
-    m.role === 'assistant' ? { ...m, content: stripActionLines(m.content) } : m);
+  const cleaned: ChatMessage[] = messages.map((m) => {
+    if (m.role === 'assistant') return { ...m, content: stripActionLines(m.content) };
+    // Legacy messages stored the harness capability blurb as the user's words.
+    if (m.role === 'user') return { ...m, content: stripHarnessIntro(m.content) };
+    return m;
+  });
   const live = steps ?? [];
   const visible: ChatMessage[] = streaming
-    ? [...cleaned.filter((m) => !(m.role === 'assistant' && m.content === '')),
+    ? [...cleaned.filter((m) => m.content.trim() !== ''),
        { id: 'streaming', role: 'assistant', content: stripActionLines(streaming) }]
-    : cleaned.filter((m) => m.role !== 'assistant' || m.content !== '');
+    : cleaned.filter((m) => m.content.trim() !== '');
   const empty = !visible.length;
+  const messagesRef = useRef<HTMLDivElement>(null);
+  const lastUserRef = useRef<HTMLElement>(null);
+  let lastUserId = '';
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    if (messages[i].role === 'user') { lastUserId = messages[i].id; break; }
+  }
+  // A send pins the user's own message at the top; the answer grows below it.
+  useEffect(() => {
+    const box = messagesRef.current;
+    const el = lastUserRef.current;
+    if (!box || !el || !sentTick) return;
+    box.scrollTo({ top: box.scrollTop + el.getBoundingClientRect().top - box.getBoundingClientRect().top - 8, behavior: 'smooth' });
+  }, [sentTick]);
+  // Opening a thread (or switching conversation) shows the latest messages;
+  // appending to the open thread leaves the position to the send/stream logic.
+  useEffect(() => {
+    const box = messagesRef.current;
+    if (box && messages.length) box.scrollTop = box.scrollHeight;
+  }, [messages[0]?.id]);
 
   return (
-    <section className="chat-view" ref={scrollRef}>
+    <section className="chat-view">
       <div className="agent-bar">
         {agents.map((a, i) => (
           <button
@@ -160,7 +187,8 @@ export function ChatView({ agent, agents, onAgent, messages, streaming, busy, er
         ))}
       </div>
 
-      <div className="messages">
+      <div className="messages" ref={messagesRef}>
+        {showUsage && <ConversationUsage messages={messages} t={t} />}
         {empty ? (
           <div className="thread-empty">
             <h2>{agent?.name || 'OpenHarness'}</h2>
@@ -185,7 +213,10 @@ export function ChatView({ agent, agents, onAgent, messages, streaming, busy, er
               return (
                 <Fragment key={m.id || `msg-${i}`}>
                   {streamingBubble && live.length > 0 && <ActivitySteps steps={live} live t={t} />}
-                  <article className={`message ${m.role === 'user' ? 'user' : 'assistant'}`}>
+                  <article
+                    className={`message ${m.role === 'user' ? 'user' : 'assistant'}`}
+                    ref={m.role === 'user' && m.id === lastUserId ? lastUserRef : undefined}
+                  >
                     <div className="avatar">
                       {m.role === 'user'
                         ? <PapIcon name="users" size={13} />
@@ -203,6 +234,7 @@ export function ChatView({ agent, agents, onAgent, messages, streaming, busy, er
                       ) : busy && i === visible.length - 1 ? (
                         <div className="typing"><span /><span /><span /></div>
                       ) : null}
+                      {showUsage && m.role === 'assistant' && !streamingBubble && <UsageNote message={m} t={t} />}
                     </div>
                   </article>
                 </Fragment>

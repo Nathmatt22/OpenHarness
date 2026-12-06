@@ -66,6 +66,16 @@ describe('request parsing', () => {
     expect(requests[0].tag).toBe('tools');
   });
 
+  it('parses WEB_SEARCH as a real search request', () => {
+    const requests = parseWorkspaceRequests([
+      'WEB_SEARCH: candidats présidentielle 2027',
+      'Je lis ensuite `WEB_READ: https://exemple.org/page`.'
+    ].join('\n'));
+    expect(requests.map((r) => r.action)).toEqual(['WEB_SEARCH', 'WEB_READ']);
+    expect(requests[0].path).toBe('candidats présidentielle 2027');
+    expect(requests[1].path).toBe('https://exemple.org/page');
+  });
+
   it('keeps READ extraction backwards compatible', () => {
     const content = 'READ: a.txt\nWRITE: b.txt | x\nREAD: c/d.txt';
     const reads = parseWorkspaceRequests(content, 5).filter((r) => r.action === 'READ').map((r) => r.path);

@@ -3,13 +3,23 @@ import { Sidebar, PageHead, ChatView, type Nav } from './components';
 import { SettingsPage } from './Settings';
 import { TeamView } from './TeamView';
 import { TeamChatView } from './TeamChatView';
-import { useAppData, useLang, useRealtime, useTheme, type Page } from './hooks';
+import { useAmoled, useAppData, useLang, useRealtime, useTheme, type Page } from './hooks';
 import { api, type Agent, type ChatMessage, type Connection } from './types';
 
 export default function App() {
   const { data, loadError, refresh } = useAppData();
   const { theme, setTheme, light } = useTheme(data);
   const { lang, setLang, t } = useLang(data);
+  const { amoled, setAmoled } = useAmoled(data);
+  // Optional readout: tokens and generation time per answer and per thread.
+  const [showUsage, setShowUsage] = useState(false);
+  useEffect(() => {
+    setShowUsage(data?.settings?.['ui.showUsage'] === '1');
+  }, [data?.settings?.['ui.showUsage']]);
+  const toggleUsage = async (next: boolean) => {
+    setShowUsage(next);
+    try { await api()('settings:set', { key: 'ui.showUsage', value: next ? '1' : '0' }); } catch { /* keep in-memory value */ }
+  };
   const [page, setPage] = useState<Page>('chat');
   const [settingsAnchor, setSettingsAnchor] = useState('');
   const [mode, setMode] = useState<'solo' | 'team' | 'teamchat'>('solo');
@@ -26,7 +36,8 @@ export default function App() {
   const [notice, setNotice] = useState('');
   const [connectionId, setConnectionId] = useState('');
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const scrollRef = useRef<HTMLDivElement>(null);
+  // Incremented on every send: the view pins the user's message at the top.
+  const [sentTick, setSentTick] = useState(0);
   // Latest active ids in refs so event handlers never read stale closures.
   const activeConversation = useRef('');
   const streamingRef = useRef('');
@@ -53,7 +64,18 @@ export default function App() {
 
   const realtime = useRealtime(
     (d) => { if (d.streamId === activeConversation.current) appendStream(d.delta, d.agentId); },
-    (e) => { if (e.id === activeConversation.current) { setBusy(false); setTeamBusy(false); setError(e.error); resetStream(); } }
+    (e) => { if (e.id === activeConversation.current) { setBusy(false); setTeamBusy(false); setError(e.error); resetStream(); } },
+    // Team chat: a new participant takes the floor, then each finished answer
+    // replaces its live stream with the persisted bubble.
+    (x) => {
+      if (x?.conversationId !== activeConversation.current) return;
+      resetStream();
+      setStreamAgent(x.agentId ?? '');
+    },
+    (x) => {
+      if (x?.conversationId !== activeConversation.current) return;
+      resetStream();
+    }
   );
 
   // Live activity for the open team chat thread (what the agents are doing).
@@ -64,11 +86,6 @@ export default function App() {
   useEffect(() => {
     if (!agentId && data.agents.length) setAgentId(data.agents[0].id);
   }, [data.agents, agentId]);
-
-  useEffect(() => {
-    const el = scrollRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [messages, streaming]);
 
   useEffect(() => {
     if (page !== 'chat') return;
@@ -113,6 +130,7 @@ export default function App() {
     }
     setText('');
     setMessages(m => [...m, { id: 'local', role: 'user', content }, { id: 'local', role: 'assistant', content: '' }]);
+    setSentTick((value) => value + 1);
     resetStream(); setBusy(true); realtime.clearSteps(convId);
     try {
       await api()('chat:send', { conversationId: convId, agentId: currentAgent.id, content });
@@ -135,6 +153,7 @@ export default function App() {
   const sendTeam = async (convId: string, content: string, mention: string | null) => {
     setError('');
     activeConversation.current = convId;
+    setSentTick((value) => value + 1);
     resetStream(); setTeamBusy(true); realtime.clearSteps(convId);
     try {
       await api()('teamchat:send', { conversationId: convId, content, mention });
@@ -181,7 +200,7 @@ export default function App() {
   };
 
   return (
-    <div className={`app ${light ? 'light' : ''} ${theme.startsWith('claude') ? 'claude' : ''}`}>
+    <div className={`app ${light ? 'light' : ''} ${theme.startsWith('claude') ? 'claude' : ''} ${amoled ? 'amoled' : ''}`}>
       <Sidebar
         data={data}
         nav={nav}
@@ -216,7 +235,7 @@ export default function App() {
         )}
 
         {page === 'settings' && (
-          <SettingsPage data={data} refresh={refresh} notice={notice} setNotice={setNotice} lang={lang} onLangChange={setLang} t={t} theme={theme} onThemeChange={setTheme} anchor={settingsAnchor} />
+          <SettingsPage data={data} refresh={refresh} notice={notice} setNotice={setNotice} lang={lang} onLangChange={setLang} t={t} theme={theme} onThemeChange={setTheme} showUsage={showUsage} onShowUsageChange={(next) => { void toggleUsage(next); }} amoled={amoled} onAmoledChange={(next) => { void setAmoled(next); }} anchor={settingsAnchor} />
         )}
 
         {page === 'team' && (
@@ -250,6 +269,8 @@ export default function App() {
             busy={teamBusy}
             activity={teamActivity}
             steps={liveSteps}
+            showUsage={showUsage}
+            sentTick={sentTick}
             error={error}
             onClearError={() => setError('')}
             onSend={sendTeam}
@@ -269,6 +290,8 @@ export default function App() {
               busy={busy}
               activity={realtime.activities[conversationId]}
               steps={liveSteps}
+              showUsage={showUsage}
+              sentTick={sentTick}
               error={error}
               text={text}
               setText={setText}
@@ -278,7 +301,6 @@ export default function App() {
               connectionId={currentConnection?.id ?? ''}
               onConnectionChange={setConnectionId}
               hasConnections={data.connections.length > 0}
-              scrollRef={scrollRef}
               t={t}
             />
           </div>
