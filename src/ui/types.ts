@@ -123,6 +123,8 @@ export interface Invoke {
   (channel: 'logs:reveal'): Promise<boolean>;
   (channel: 'clipboard:read'): Promise<string>;
   (channel: 'clipboard:write', data: { text: string }): Promise<boolean>;
+  (channel: 'artifact:open', data: { name: string; html: string }): Promise<boolean>;
+  (channel: 'artifact:save', data: { messageId: string; index: number; code: string }): Promise<{ content: string }>;
   (channel: 'update:check'): Promise<DesktopUpdate | null>;
   (channel: 'update:download', data: { info: DesktopUpdate }): Promise<{ path: string; name: string }>;
   (channel: 'update:install'): Promise<'installer' | 'appimage' | 'dmg' | 'folder'>;

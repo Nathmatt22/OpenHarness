@@ -138,9 +138,8 @@ export default function App() {
     setAgentId(currentAgent.id);
   };
 
-  const send = async () => {
-    const content = text.trim();
-    const files = attachments;
+  /** One solo turn: used by the composer and by an artifact revision request. */
+  const runTurn = async (content: string, files: Attachment[]) => {
     if ((!content && !files.length) || busy || !currentAgent) return;
     setError('');
     let convId = conversationId;
@@ -152,7 +151,6 @@ export default function App() {
         activeConversation.current = convId;
       } catch (e) { setError(String(e instanceof Error ? e.message : e)); return; }
     }
-    setText(''); setAttachments([]);
     setMessages(m => [...m, { id: 'local', role: 'user', content, attachments: files }, { id: 'local', role: 'assistant', content: '' }]);
     setSentTick((value) => value + 1);
     resetStream(); setBusy(true); realtime.clearSteps(convId);
@@ -169,6 +167,19 @@ export default function App() {
       // A new conversation only reaches the sidebar once the list is reloaded.
       void refresh();
     }
+  };
+
+  const send = async () => {
+    const content = text.trim();
+    const files = attachments;
+    if ((!content && !files.length) || busy || !currentAgent) return;
+    setText(''); setAttachments([]);
+    await runTurn(content, files);
+  };
+
+  /** Artifact panel: ask the agent to rewrite the page it just produced. */
+  const reviseArtifact = async (instruction: string) => {
+    await runTurn(t('artifact.revisePrompt', { instruction }), []);
   };
 
   const stop = async () => {
@@ -401,6 +412,10 @@ export default function App() {
               setText={setText}
               onSend={send}
               onStop={stop}
+              onReloadMessages={async () => {
+                if (conversationId) setMessages(await api()('conversation:messages', { id: conversationId }));
+              }}
+              onReviseArtifact={(instruction) => { void reviseArtifact(instruction); }}
               connections={data.connections}
               connectionId={currentConnection?.id ?? ''}
               onConnectionChange={setConnectionId}

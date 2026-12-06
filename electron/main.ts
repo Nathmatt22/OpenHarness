@@ -30,6 +30,7 @@ import {
 } from './debug-log';
 import { fetchLatest, downloadInstaller, installUpdate } from './updater';
 import { TOOL_RESULTS_PREFIX, stripActionLines, type StepKind } from '../shared/tool-results';
+import { replaceArtifactCode } from '../shared/artifacts';
 import { EVENT_CHANNELS, INVOKE_CHANNELS } from '../shared/ipc-channels';
 
 let win: BrowserWindow;
@@ -649,7 +650,8 @@ const RESPONSE_STYLE = [
   '- Pour une question d’actualité, de personnes, de classement, de prix ou de chiffres, cherche d’abord (WEB_SEARCH) puis lis une page (WEB_READ) : ne refuse jamais sans avoir tenté une recherche.',
   '- N’invente jamais un chiffre, un prix ou le contenu d’une page : si une recherche échoue, dis ce qui a échoué en une phrase et propose ce que tu sais vraiment.',
   '- Ne recopie jamais le contenu brut d’une page ou d’un outil dans ta réponse : résume l’essentiel et cite la source naturellement.',
-  '- N’écris une ligne d’action que si elle est nécessaire.'
+  '- N’écris une ligne d’action que si elle est nécessaire.',
+  '- Quand l’utilisateur demande une interface, une page, un visuel ou un petit outil, réponds avec UN seul bloc ```html autonome (HTML, CSS et JavaScript dans le même fichier, sans dépendance externe) : l’application l’affiche comme un artefact prévisualisable, avec aperçu interactif et code. Un court texte autour du bloc suffit.'
 ].join('\n');
 
 /**
@@ -1169,6 +1171,53 @@ app.whenReady().then(() => {
       throw error;
     }
     return true;
+  });
+
+  /**
+   * Artifacts: open a generated page in the user's real browser. The renderer
+   * sends the final document (SVG already wrapped); it is written to a temp
+   * file because `shell.openExternal` refuses data: URLs.
+   */
+  register('artifact:open', async (p: any) => {
+    const html = isString(p?.html) ? p.html : '';
+    const name = isString(p?.name) ? p.name : 'artifact';
+    if (!html.trim()) fail('Artefact vide.');
+    if (html.length > 2_000_000) fail('Artefact trop volumineux (2 Mo maximum).');
+    const base = name.toLowerCase()
+      .replace(/[^a-z0-9._-]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .replace(/\.(html?|svg)$/i, '')
+      .slice(0, 60) || 'artifact';
+    const file = path.join(app.getPath('temp'), 'openharness-artifacts', `${Date.now()}-${base}.html`);
+    try {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, html, 'utf8');
+      const error = await shell.openPath(file);
+      if (error) fail(error);
+      logEvent('artifact', 'open', { bytes: html.length });
+    } catch (error) {
+      logError('artifact', 'open.failed', error, { bytes: html.length });
+      throw error;
+    }
+    return true;
+  });
+
+  /** Artifacts: persist an edited HTML block inside the message that holds it. */
+  register('artifact:save', (p: any) => {
+    const id = isString(p?.messageId) ? p.messageId : '';
+    const index = Number(p?.index);
+    const code = isString(p?.code) ? p.code : '';
+    if (!id) fail('Message inconnu.');
+    if (!Number.isInteger(index) || index < 1) fail('Artefact inconnu.');
+    if (!code.trim()) fail('Artefact vide.');
+    if (code.length > 2_000_000) fail('Artefact trop volumineux (2 Mo maximum).');
+    const row = database().prepare('SELECT content FROM messages WHERE id=?').get(id) as any;
+    if (!row) fail('Message introuvable.');
+    const content = replaceArtifactCode(String(row.content ?? ''), index, code);
+    if (content === null) fail('Artefact introuvable dans ce message.');
+    database().prepare('UPDATE messages SET content=? WHERE id=?').run(content, id);
+    logEvent('artifact', 'save', { messageId: id, index, bytes: code.length });
+    return { content };
   });
 
   /* ── optional debug journal (settings → Journal) ───────────────────── */

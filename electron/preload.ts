@@ -14,6 +14,7 @@ const invokeChannels = new Set<string>([
   'folders:create', 'folders:rename', 'folders:delete',
   'link:open', 'files:pick', 'edits:list', 'edits:undo',
   'chat:send', 'chat:stop',
+  'artifact:open', 'artifact:save',
   'agent:save', 'agent:delete',
   'team:save', 'team:delete', 'team:pickFolder',
   'workspace:list', 'workspace:read', 'workspace:write',

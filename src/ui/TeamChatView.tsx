@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { PapIcon } from './icons';
-import { renderMarkdown } from './markdown';
+import { ArtifactPanel, MessageContent, type OpenArtifact } from './ArtifactPanel';
 import { Agent, ChatMessage, Conversation, Team, Vme, api, type AgentStep, type Attachment } from './types';
 import { AttachmentList } from './components';
 import { parseFolderFlags } from '../../shared/workspace-flags';
@@ -38,6 +38,9 @@ export function TeamChatView({ teams, agents, vmes, teamConversations, activeId,
   const [mention, setMention] = useState('');
   const [localError, setLocalError] = useState('');
   const scrollRef = useRef<HTMLDivElement>(null);
+  // Artifact preview: one open at a time, closed when the thread changes.
+  const [artifact, setArtifact] = useState<OpenArtifact | null>(null);
+  useEffect(() => { setArtifact(null); }, [activeId]);
   const lastUserRef = useRef<HTMLElement>(null);
 
   const selectedTeam = teams.find((t_) => t_.id === teamId) || teams[0];
@@ -100,9 +103,8 @@ export function TeamChatView({ teams, agents, vmes, teamConversations, activeId,
     box.scrollTo({ top: box.scrollTop + el.getBoundingClientRect().top - box.getBoundingClientRect().top - 8, behavior: 'smooth' });
   }, [sentTick]);
 
-  const send = async () => {
-    const content = text.trim();
-    const files = attachments;
+  /** One team turn: used by the composer and by an artifact revision request. */
+  const runTurn = async (content: string, files: Attachment[]) => {
     if ((!content && !files.length) || busy || !selectedTeam) return;
     setLocalError('');
     onClearError();
@@ -114,7 +116,6 @@ export function TeamChatView({ teams, agents, vmes, teamConversations, activeId,
         onActive(convId);
         onStarted();
       }
-      setText(''); setAttachments([]);
       setMessages((prev) => [...prev, { id: 'local', role: 'user', content, attachments: files }]);
       await onSend(convId, content, mention || null, files);
       setMessages(await api()('teamchat:messages', { id: convId }));
@@ -122,6 +123,19 @@ export function TeamChatView({ teams, agents, vmes, teamConversations, activeId,
       setLocalError(String(e instanceof Error ? e.message : e));
       if (convId) setMessages(await api()('teamchat:messages', { id: convId }).catch(() => []));
     }
+  };
+
+  const send = async () => {
+    const content = text.trim();
+    const files = attachments;
+    if ((!content && !files.length) || busy || !selectedTeam) return;
+    setText(''); setAttachments([]);
+    await runTurn(content, files);
+  };
+
+  /** Artifact panel: ask the team to rewrite the page it just produced. */
+  const reviseArtifact = async (instruction: string) => {
+    await runTurn(t('artifact.revisePrompt', { instruction }), []);
   };
 
   const stop = () => onStop();
@@ -253,7 +267,13 @@ export function TeamChatView({ teams, agents, vmes, teamConversations, activeId,
                     <div className="message-body">
                       <div className="message-author">{speaker(m)}</div>
                       <AttachmentList files={m.attachments} />
-                      <div className="message-text markdown" dangerouslySetInnerHTML={{ __html: renderMarkdown(m.content) }} />
+                      <MessageContent
+                        content={m.content}
+                        idPrefix={m.id || `tm-${i}`}
+                        messageId={m.id && m.id !== 'local' ? m.id : ''}
+                        onOpenArtifact={setArtifact}
+                        t={t}
+                      />
                       {showUsage && m.role === 'assistant' && <UsageNote message={m} t={t} />}
                     </div>
                   </article>
@@ -268,7 +288,13 @@ export function TeamChatView({ teams, agents, vmes, teamConversations, activeId,
                           {agentBy(streamingAgent)?.name || t('team.orchestrator')}
                           {activity && <ActivityBadge activity={activity.activity} agent={agentBy(activity.agentId)} t={t} />}
                         </div>
-                        <div className="message-text markdown" dangerouslySetInnerHTML={{ __html: renderMarkdown(smoothStream) }} />
+                        <MessageContent
+                          content={smoothStream}
+                          idPrefix="team-streaming"
+                          messageId=""
+                          onOpenArtifact={setArtifact}
+                          t={t}
+                        />
                       </div>
                     </article>
                   </>
@@ -360,6 +386,19 @@ export function TeamChatView({ teams, agents, vmes, teamConversations, activeId,
           </div>
         </div>
       </div>
+
+      {artifact && (
+        <ArtifactPanel
+          part={artifact.part}
+          onClose={() => setArtifact(null)}
+          onSave={artifact.messageId ? async (code) => {
+            await api()('artifact:save', { messageId: artifact.messageId, index: artifact.part.index, code });
+            setMessages(await api()('teamchat:messages', { id: activeId }));
+          } : undefined}
+          onRegenerate={(instruction) => { setArtifact(null); void reviseArtifact(instruction); }}
+          t={t}
+        />
+      )}
     </section>
   );
 }

@@ -1162,3 +1162,120 @@ textarea.field { resize: vertical; min-height: 84px; line-height: 1.55; }
   .pipeline-role { display: none; }
   .form-row, .check-list { grid-template-columns: 1fr; }
 }
+
+/* ── Artifacts: interactive HTML previews ──────────────────────────────── */
+.artifact-card {
+  display: flex; align-items: center; gap: 12px;
+  margin: 10px 0 12px; padding: 11px 13px;
+  background: var(--surface); border: 1px solid var(--line-strong);
+  border-radius: var(--radius-m);
+}
+.artifact-card-icon {
+  width: 34px; height: 34px; flex-shrink: 0; border-radius: 9px;
+  display: grid; place-items: center;
+  background: var(--accent-soft); color: var(--accent);
+}
+.artifact-card-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1; }
+.artifact-card-label {
+  font: 600 9.5px var(--font-sans); letter-spacing: .7px;
+  text-transform: uppercase; color: var(--text-3);
+}
+.artifact-card-text strong {
+  font: 600 13.5px var(--font-sans); color: var(--text);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.artifact-card-meta { font: 400 10.5px var(--font-mono); color: var(--text-3); }
+.artifact-card-open { flex-shrink: 0; padding: 6px 12px; font-size: 12px; }
+.artifact-card-open:disabled { opacity: .55; cursor: default; }
+
+.markdown-seg > :first-child { margin-top: 0; }
+.markdown-seg > :last-child { margin-bottom: 0; }
+
+.artifact-overlay {
+  position: fixed; inset: 0; z-index: 120; padding: 26px;
+  display: grid; place-items: center;
+  background: #00000088; backdrop-filter: blur(2px);
+  animation: artifact-fade .14s ease-out;
+}
+@keyframes artifact-fade { from { opacity: 0; } to { opacity: 1; } }
+.artifact-panel {
+  width: min(1080px, 96vw); height: min(88vh, 900px);
+  display: flex; flex-direction: column;
+  background: var(--surface); border: 1px solid var(--line-strong);
+  border-radius: var(--radius-l); box-shadow: var(--shadow-1);
+  overflow: hidden; animation: artifact-rise .18s cubic-bezier(.22, 1, .36, 1);
+}
+@keyframes artifact-rise { from { opacity: 0; transform: translateY(10px) scale(.995); } to { opacity: 1; transform: none; } }
+.artifact-head {
+  display: flex; align-items: center; gap: 14px;
+  padding: 10px 12px 10px 16px; border-bottom: 1px solid var(--line);
+  flex-shrink: 0;
+}
+.artifact-title { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; color: var(--text-2); }
+.artifact-title strong {
+  font: 600 13.5px var(--font-sans); color: var(--text);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.artifact-badge {
+  font: 600 9px var(--font-mono); letter-spacing: .5px;
+  color: var(--accent); background: var(--accent-soft);
+  border-radius: 5px; padding: 2px 6px; flex-shrink: 0;
+}
+.artifact-tabs { display: flex; gap: 2px; background: var(--surface-2); border-radius: 9px; padding: 2px; }
+.artifact-tabs button {
+  border: 0; background: none; cursor: pointer;
+  color: var(--text-2); font: 600 12px var(--font-sans);
+  padding: 5px 12px; border-radius: 7px;
+}
+.artifact-tabs button.active { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px #00000022; }
+.artifact-actions { display: flex; align-items: center; gap: 6px; }
+.artifact-actions .btn { padding: 6px 10px; font-size: 12px; }
+.artifact-body { flex: 1; min-height: 0; position: relative; background: #fff; }
+.artifact-frame { width: 100%; height: 100%; border: 0; display: block; background: #fff; }
+.artifact-code {
+  margin: 0; height: 100%; overflow: auto; padding: 16px 18px;
+  background: var(--surface); color: var(--text);
+  font: 12.5px/1.6 var(--font-mono); white-space: pre;
+}
+.artifact-foot {
+  flex-shrink: 0; padding: 6px 16px;
+  border-top: 1px solid var(--line);
+  background: var(--surface-2);
+  font: 400 10.5px var(--font-sans); color: var(--text-3);
+}
+@media (max-width: 720px) {
+  .artifact-overlay { padding: 10px; }
+  .artifact-panel { height: 92vh; }
+  .artifact-head { flex-wrap: wrap; gap: 8px; }
+  .artifact-actions .btn { padding: 5px 8px; }
+}
+
+/* Artifact editing, regeneration and browser opening */
+.artifact-dirty { color: var(--accent); font-size: 10px; line-height: 1; flex-shrink: 0; }
+.artifact-editor {
+  width: 100%; height: 100%; display: block; resize: none;
+  border: 0; outline: none; padding: 14px 16px; tab-size: 2;
+  background: var(--surface); color: var(--text);
+  font: 12.5px/1.6 var(--font-mono); white-space: pre; overflow: auto;
+}
+.artifact-ask {
+  display: flex; align-items: center; gap: 8px; flex-shrink: 0;
+  padding: 8px 12px; border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+.artifact-ask-input {
+  flex: 1; min-width: 0; padding: 7px 10px; outline: none;
+  background: var(--surface-2); color: var(--text);
+  border: 1px solid var(--line-strong); border-radius: 8px;
+  font: 400 12.5px var(--font-sans);
+}
+.artifact-ask-input:focus { border-color: var(--accent); }
+.artifact-error {
+  flex-shrink: 0; padding: 6px 16px;
+  background: var(--surface-2); color: var(--danger);
+  font: 500 11.5px var(--font-sans);
+}
+.artifact-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.artifact-note { min-width: 0; }
+.artifact-foot-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.artifact-foot-actions .btn { padding: 5px 10px; font-size: 11.5px; }

@@ -1,8 +1,8 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { PapIcon } from './icons';
-import { renderMarkdown } from './markdown';
-import { Agent, ChatMessage, Connection, Conversation, Folder, type AgentStep, type Attachment } from './types';
+import { ArtifactPanel, MessageContent, type OpenArtifact } from './ArtifactPanel';
+import { Agent, ChatMessage, Connection, Conversation, Folder, api, type AgentStep, type Attachment } from './types';
 import { ActivityBadge, ActivitySteps, stepsFromToolMessage } from './ActivitySteps';
 import { isToolResultsMessage, stripActionLines } from '../../shared/tool-results';
 import { stripHarnessIntro } from '../../shared/harness-intro';
@@ -369,10 +369,14 @@ export function AttachmentList({ files, onRemove }: { files?: Attachment[]; onRe
   );
 }
 
-export function ChatView({ agent, agents, onAgent, messages, streaming, busy, error, text, setText, onSend, onStop, connections, connectionId, onConnectionChange, hasConnections, activity, steps, showUsage, sentTick, attachments, onPickFiles, onRemoveAttachment, t } : {
+export function ChatView({ agent, agents, onAgent, messages, streaming, busy, error, text, setText, onSend, onStop, onReloadMessages, onReviseArtifact, connections, connectionId, onConnectionChange, hasConnections, activity, steps, showUsage, sentTick, attachments, onPickFiles, onRemoveAttachment, t } : {
   agent?: Agent; agents: Agent[]; onAgent: (id: string) => void;
   messages: ChatMessage[]; streaming: string; busy: boolean; error: string;
   text: string; setText: (t: string) => void; onSend: () => void; onStop: () => void;
+  /** Reload the persisted messages after an artifact edit. */
+  onReloadMessages?: () => Promise<void>;
+  /** Ask the agent for a revised artifact page. */
+  onReviseArtifact?: (instruction: string) => void;
   connections: Connection[]; connectionId: string; onConnectionChange: (id: string) => void; hasConnections: boolean;
   activity?: { agentId?: string; activity: Activity };
   steps?: AgentStep[];
@@ -397,6 +401,9 @@ export function ChatView({ agent, agents, onAgent, messages, streaming, busy, er
     return m;
   });
   const live = steps ?? [];
+  // Artifact preview: one open at a time, closed when the thread changes.
+  const [artifact, setArtifact] = useState<OpenArtifact | null>(null);
+  useEffect(() => { setArtifact(null); }, [messages[0]?.id]);
   // Reveal tokens at a steady pace: the answer flows instead of popping in chunks.
   const smoothStream = useSmoothStream(stripActionLines(streaming));
   const visible: ChatMessage[] = streaming
@@ -482,9 +489,15 @@ export function ChatView({ agent, agents, onAgent, messages, streaming, busy, er
                       </div>
                       <AttachmentList files={m.attachments} />
                       {m.content ? (
-                        // Model output is markdown; the renderer is injection-safe
-                        // (escape-first, whitelist of tags, no dangerous URLs).
-                        <div className="message-text markdown" dangerouslySetInnerHTML={{ __html: renderMarkdown(m.content) }} />
+                        // Model output is markdown; artifacts (```html) become
+                        // previewable cards instead of raw code dumps.
+                        <MessageContent
+                          content={m.content}
+                          idPrefix={m.id || `msg-${i}`}
+                          messageId={m.id && m.id !== 'local' && m.id !== 'streaming' ? m.id : ''}
+                          onOpenArtifact={setArtifact}
+                          t={t}
+                        />
                       ) : busy && i === visible.length - 1 ? (
                         <div className="typing"><span /><span /><span /></div>
                       ) : null}
@@ -537,6 +550,19 @@ export function ChatView({ agent, agents, onAgent, messages, streaming, busy, er
         </div>
         <div className="composer-hint">{t('chat.enterHint')}</div>
       </div>
+
+      {artifact && (
+        <ArtifactPanel
+          part={artifact.part}
+          onClose={() => setArtifact(null)}
+          onSave={artifact.messageId ? async (code) => {
+            await api()('artifact:save', { messageId: artifact.messageId, index: artifact.part.index, code });
+            await onReloadMessages?.();
+          } : undefined}
+          onRegenerate={onReviseArtifact ? (instruction) => { setArtifact(null); onReviseArtifact(instruction); } : undefined}
+          t={t}
+        />
+      )}
     </section>
   );
 }
