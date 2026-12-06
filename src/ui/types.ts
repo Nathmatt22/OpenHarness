@@ -23,6 +23,9 @@ export interface Vme { id: string; name: string; teamId: string | null; pages: V
 export interface MissionEvent { missionId: string; agentId: string; content: string; created_at?: string; }
 export interface Endpoints { claude: string; openai: string; }
 
+/** Latest desktop release offered by the in-app updater. */
+export interface DesktopUpdate { version: string; notes: string; asset: string; url: string; size: number; }
+
 /** One MCP server exposed to agents (Model Context Protocol over stdio). */
 export interface McpStatus {
   name: string;
@@ -55,6 +58,8 @@ export interface AppData {
   vmes?: Vme[];
   settings: Record<string, string>;
   endpoints?: Endpoints;
+  /** Running desktop version, shown by the update card. */
+  version?: string;
   encryptionAvailable?: boolean;
 }
 
@@ -118,6 +123,9 @@ export interface Invoke {
   (channel: 'logs:reveal'): Promise<boolean>;
   (channel: 'clipboard:read'): Promise<string>;
   (channel: 'clipboard:write', data: { text: string }): Promise<boolean>;
+  (channel: 'update:check'): Promise<DesktopUpdate | null>;
+  (channel: 'update:download', data: { info: DesktopUpdate }): Promise<{ path: string; name: string }>;
+  (channel: 'update:install'): Promise<'installer' | 'appimage' | 'dmg' | 'folder'>;
   (channel: string, data?: any): Promise<any>;
   on(channel: string, callback: (data: any) => void): () => void;
 }

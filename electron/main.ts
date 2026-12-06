@@ -28,6 +28,7 @@ import {
   configureDebugLog, setDebugLogEnabled, logEvent, logError, withLogSuppression,
   debugLogInfo, readDebugLogTail, clearDebugLog, debugLogPath
 } from './debug-log';
+import { fetchLatest, downloadInstaller, installUpdate } from './updater';
 import { TOOL_RESULTS_PREFIX, stripActionLines, type StepKind } from '../shared/tool-results';
 
 let win: BrowserWindow;
@@ -52,11 +53,12 @@ const allowed = new Set([
   'teamchat:create', 'teamchat:list', 'teamchat:messages', 'teamchat:send', 'teamchat:stop',
   'mission:start', 'mission:stop', 'mission:events',
   'logs:info', 'logs:tail', 'logs:clear', 'logs:reveal',
-  'clipboard:read', 'clipboard:write'
+  'clipboard:read', 'clipboard:write',
+  'update:check', 'update:download', 'update:install'
 ]);
 const emittedChannels = new Set([
   'chat:delta', 'chat:error', 'mission:event', 'mission:done', 'mission:started', 'agent:activity', 'agent:step',
-  'teamchat:turn', 'teamchat:message', 'conversation:updated'
+  'teamchat:turn', 'teamchat:message', 'conversation:updated', 'update:progress'
 ]);
 const isString = (v: unknown): v is string => typeof v === 'string';
 function fail(message: string): never { throw new Error(message); }
@@ -980,6 +982,7 @@ app.whenReady().then(() => {
     endpoints: providerEndpoint('claude') && providerEndpoint('openai')
       ? { claude: providerEndpoint('claude'), openai: providerEndpoint('openai') }
       : undefined,
+    version: typeof app.getVersion === 'function' ? app.getVersion() : '0.0.0',
     encryptionAvailable: safeStorage.isEncryptionAvailable()
   }));
 
@@ -1015,6 +1018,42 @@ app.whenReady().then(() => {
     if (!isString(p?.text)) fail('Texte invalide.');
     clipboard.writeText(p.text.slice(0, 1_000_000));
     return true;
+  });
+
+  // Desktop updates, mirroring the Android updater: the latest GitHub release
+  // is compared with the running version, then the installer for this platform
+  // is downloaded and handed to the OS. The check is cached for ten minutes so
+  // reopening Settings does not spend the anonymous GitHub quota.
+  let updateCache: { at: number; info: Awaited<ReturnType<typeof fetchLatest>> } | null = null;
+  let pendingInstaller = '';
+  register('update:check', async () => {
+    if (updateCache && Date.now() - updateCache.at < 10 * 60 * 1000) return updateCache.info;
+    const info = await fetchLatest(typeof app.getVersion === 'function' ? app.getVersion() : '0.0.0');
+    updateCache = { at: Date.now(), info };
+    return info;
+  });
+  register('update:download', async (p: any) => {
+    if (!p?.info || !isString(p.info.url) || !isString(p.info.asset)) fail('Mise à jour inconnue.');
+    const file = await downloadInstaller(
+      {
+        version: String(p.info.version ?? ''),
+        notes: String(p.info.notes ?? ''),
+        asset: p.info.asset,
+        url: p.info.url,
+        size: Number(p.info.size) || 0
+      },
+      path.join(app.getPath('temp'), 'openharness-updates'),
+      (percent) => emit('update:progress', { percent })
+    );
+    pendingInstaller = file;
+    return { path: file, name: p.info.asset };
+  });
+  register('update:install', async () => {
+    if (!pendingInstaller) fail('Téléchargez d’abord la mise à jour.');
+    const result = await installUpdate(pendingInstaller);
+    // The installer needs the app gone before replacing its files.
+    if (result === 'installer' || result === 'appimage') setTimeout(() => app.quit(), 800);
+    return result;
   });
 
   register('connection:save', (p: any) => {

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.5 - Vérification et installation des mises à jour sur ordinateur
+
+- **Paramètres → Mises à jour** (Windows, Linux, macOS) : la version installée est affichée, la dernière release GitHub du dépôt est vérifiée automatiquement à l’ouverture de la page (et manuellement avec « Vérifier les mises à jour »), avec un cache de dix minutes.
+- **Nouveautés et téléchargement** : la version disponible, sa taille et les notes de release sont affichées ; le téléchargement se fait dans l’application avec un pourcentage en direct et ne laisse jamais un fichier incomplet utilisable.
+- **Installation dans l’app** : sur Windows l’installeur NSIS est lancé puis l’application se ferme pour laisser remplacer ses fichiers ; sur Linux l’AppImage en cours est remplacée et relancée ; sur macOS le dmg est ouvert pour glisser OpenHarness dans Applications ; ailleurs le fichier est révélé dans son dossier.
+- La vérification utilise la même source que l’édition Android (dernière release du dépôt, installeur choisi selon la plateforme et l’architecture), sans store ni navigateur.
+- Vérifié par tests (111/111, dont la comparaison de versions et le choix de l’installeur), typecheck et build ; le téléchargement et les installeurs eux-mêmes n’ont pas pu être exécutés dans cet environnement.
+
 ## 0.9.4 - Mêmes thèmes et mêmes réglages sur ordinateur et Android
 
 - **Thème GPT sur ordinateur** : l’édition bureau propose maintenant, comme Android, les trois identités OpenHarness, **Claude** et **GPT**, chacune en sombre et en clair. GPT reprend les gris de ChatGPT et son vert, avec les mêmes rayons de coins arrondis.

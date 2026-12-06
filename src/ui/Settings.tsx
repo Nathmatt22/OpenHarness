@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { PapIcon } from './icons';
-import { Agent, Connection, DebugLogInfo, Endpoints, Team, Vme, McpStatus, SkillInfo, api } from './types';
+import { Agent, Connection, DebugLogInfo, DesktopUpdate, Endpoints, Team, Vme, McpStatus, SkillInfo, api } from './types';
 import { parseFolderFlags, encodeFolderFlags } from '../../shared/workspace-flags';
 import type { Lang, TFunction } from './i18n';
 
@@ -16,6 +16,12 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
   // Editing an existing row prefills its form; saving then updates in place.
   const [editingConnection, setEditingConnection] = useState<Connection | null>(null);
   const [editingMcp, setEditingMcp] = useState<McpStatus | null>(null);
+  // Desktop update card: latest GitHub release, download then install.
+  const [updateInfo, setUpdateInfo] = useState<DesktopUpdate | null>(null);
+  const [updateState, setUpdateState] = useState<'idle' | 'checking' | 'uptodate' | 'available' | 'downloading' | 'ready' | 'error'>('idle');
+  const [updatePercent, setUpdatePercent] = useState(0);
+  const [updateError, setUpdateError] = useState('');
+  const [updateResult, setUpdateResult] = useState('');
   const [testResult, setTestResult] = useState<Record<string, 'ok' | 'err'>>({});
   const [teamFolders, setTeamFolders] = useState<string[]>([]);
   const [teamAllowRun, setTeamAllowRun] = useState(false);
@@ -279,6 +285,56 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
     catch (err) { setNotice(String(err instanceof Error ? err.message : err)); }
   };
 
+  /** Ask GitHub for the newest release; the main process caches the result. */
+  const checkUpdate = async (silent = false) => {
+    setUpdateState('checking');
+    setUpdateError('');
+    setUpdateResult('');
+    try {
+      const info = await api()('update:check');
+      setUpdateInfo(info);
+      setUpdateState(info ? 'available' : 'uptodate');
+    } catch (err) {
+      if (silent) { setUpdateState('idle'); return; }
+      setUpdateState('error');
+      setUpdateError(String(err instanceof Error ? err.message : err));
+    }
+  };
+
+  const downloadUpdate = async () => {
+    if (!updateInfo) return;
+    setUpdateState('downloading');
+    setUpdatePercent(0);
+    setUpdateError('');
+    try {
+      await api()('update:download', { info: updateInfo });
+      setUpdateState('ready');
+    } catch (err) {
+      setUpdateState('error');
+      setUpdateError(String(err instanceof Error ? err.message : err));
+    }
+  };
+
+  const installUpdateNow = async () => {
+    try {
+      const result = await api()('update:install');
+      setUpdateResult(
+        result === 'dmg' ? t('set.updateDmgOpened')
+          : result === 'folder' ? t('set.updateFolderOpened')
+          : t('set.updateRestarting')
+      );
+    } catch (err) {
+      setUpdateState('error');
+      setUpdateError(String(err instanceof Error ? err.message : err));
+    }
+  };
+
+  // A quiet check when the page opens, then live download progress.
+  useEffect(() => { void checkUpdate(true); }, []);
+  useEffect(() => api().on('update:progress', (payload: any) => {
+    setUpdatePercent(Number(payload?.percent) || 0);
+  }), []);
+
   const pickTeamFolder = async () => {
     try {
       const folder = await api()('team:pickFolder');
@@ -411,7 +467,8 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
             ['set-mcp', t('set.mcp')],
             ['set-skills', t('set.skills')],
             ['set-usage', t('set.usage')],
-            ['set-logs', t('set.logs')]
+            ['set-logs', t('set.logs')],
+            ['set-update', t('set.update')]
           ].map(([anchor, label]) => (
             <button
               key={anchor}
@@ -881,6 +938,48 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
               </div>
               <pre className="skill-preview log-preview">{logTail || t('set.logsEmpty')}</pre>
               <p className="card-sub" style={{ marginTop: 8 }}>{t('set.logsHint')}</p>
+            </div>
+            <div className="card" id="set-update">
+              <h2>{t('set.update')}</h2>
+              <p className="card-sub">{t('set.updateSub')}</p>
+              <div className="connection-row" style={{ alignItems: 'flex-start' }}>
+                <div className="meta" style={{ flex: 1, minWidth: 0 }}>
+                  <div className="name">
+                    {t('set.updateCurrent')}
+                    <span className="status-chip">{data.version ? `v${data.version}` : '—'}</span>
+                  </div>
+                  <div className="sub">
+                    {updateState === 'checking' ? t('set.updateChecking')
+                      : updateState === 'uptodate' ? t('set.updateUptodate')
+                      : updateState === 'available' && updateInfo
+                        ? t('set.updateAvailable', { version: updateInfo.version, size: formatBytes(updateInfo.size) })
+                      : updateState === 'downloading' ? t('set.updateDownloading', { percent: updatePercent })
+                      : updateState === 'ready' && updateInfo ? t('set.updateReady')
+                      : updateState === 'error' ? updateError
+                      : t('set.updateIdle')}
+                  </div>
+                </div>
+                <div style={{ display: 'grid', gap: 4, justifyItems: 'end' }}>
+                  <button className="text-btn" disabled={updateState === 'checking'} onClick={() => { void checkUpdate(); }}>
+                    {updateState === 'checking' ? t('set.updateChecking') : t('set.updateCheck')}
+                  </button>
+                  {updateState === 'available' && updateInfo && (
+                    <button className="text-btn" onClick={() => { void downloadUpdate(); }}>
+                      {t('set.updateDownload', { size: formatBytes(updateInfo.size) })}
+                    </button>
+                  )}
+                  {updateState === 'ready' && (
+                    <button className="text-btn" onClick={() => { void installUpdateNow(); }}>{t('set.updateInstall')}</button>
+                  )}
+                </div>
+              </div>
+              {updateInfo?.notes && (updateState === 'available' || updateState === 'ready') && (
+                <>
+                  <p className="card-sub" style={{ marginTop: 10 }}>{t('set.updateNotes')}</p>
+                  <pre className="skill-preview">{updateInfo.notes.slice(0, 2000)}</pre>
+                </>
+              )}
+              {updateResult && <div className="notice" style={{ marginTop: 10 }}>{updateResult}</div>}
             </div>
             {skillPreview && (
               <div className="card">
