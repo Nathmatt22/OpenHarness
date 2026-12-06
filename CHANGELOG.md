@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.3 - Le dmg macOS tourne aussi sur Mac Intel
+
+- **dmg universel** : les versions 0.8.1 et 0.8.2 étaient compilées sur un runner macOS Apple Silicon et ne contenaient que la tranche **arm64**. Sur un Mac Intel (x86_64), macOS refuse alors l’application (« non prise en charge sur ce type de Mac »). La configuration macOS construit maintenant une application **universelle** (arm64 + x86_64), fusionnée avec `@electron/universal` : un seul dmg pour les Mac Intel et Apple Silicon, module natif `better-sqlite3` compris.
+- Le reste est identique à 0.8.2 (interface menthe/ardoise, activité dépliable).
+
 ## 0.8.2 - Interface menthe et ardoise, activité dépliable
 
 - **Nouvelle identité visuelle** sur le bureau et sur Android, reprise des maquettes de référence : ardoise sombre et accent menthe, surfaces plates à filets fins, rayons resserrés, un seul bouton principal par écran. Les thèmes Claude (terracotta, titres serif) et GPT (vert) gardent leur identité et suivent la même structure.
