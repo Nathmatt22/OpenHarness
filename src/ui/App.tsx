@@ -3,6 +3,7 @@ import { Sidebar, PageHead, ChatView, type Nav } from './components';
 import { GlobalContextMenu } from './ContextMenu';
 import { SettingsPage } from './Settings';
 import { AgentsPage } from './AgentsPage';
+import { AutomationsPage } from './Automations';
 import { PapIcon } from './icons';
 import { TeamView } from './TeamView';
 import { TeamChatView } from './TeamChatView';
@@ -303,7 +304,9 @@ export default function App() {
   const connectionLabel = currentConnection
     ? `${currentConnection.name} ${t('side.connected')}`
     : t('side.notConnected');
-  const nav: Nav = page === 'agents'
+  const nav: Nav = page === 'automations'
+    ? 'automations'
+    : page === 'agents'
     ? 'agents'
     : page === 'settings'
       ? 'connections'
@@ -316,6 +319,8 @@ export default function App() {
     ? [t('set.title'), t('set.lede')]
     : page === 'agents'
       ? [t('agents.title'), t('agents.sub')]
+    : page === 'automations'
+      ? [t('auto.pageTitle'), t('auto.pageSub')]
       : page === 'team'
       ? [t('team.pageTitle'), t('team.pageSub')]
       : mode === 'teamchat'
@@ -346,6 +351,7 @@ export default function App() {
         onChat={() => { void leaveIncognito(); setMode('solo'); setPage('chat'); setSidebarOpen(false); }}
         onTeams={() => { void leaveIncognito(); setMode('team'); setPage('team'); setSidebarOpen(false); }}
         onAgents={() => { void leaveIncognito(); setPage('agents'); setSidebarOpen(false); }}
+        onAutomations={() => { void leaveIncognito(); setPage('automations'); setSidebarOpen(false); }}
         onSettings={() => goSettings('set-connections')}
         incognito={incognito}
         onIncognito={() => { void startIncognito(); }}
@@ -387,6 +393,10 @@ export default function App() {
 
         {page === 'agents' && (
           <AgentsPage agents={data.agents} refresh={refresh} t={t} />
+        )}
+
+        {page === 'automations' && (
+          <AutomationsPage agents={data.agents} connections={data.connections} t={t} />
         )}
 
         {page === 'team' && (

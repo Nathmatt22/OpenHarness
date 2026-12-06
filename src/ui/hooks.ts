@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { api, type AgentStep } from './types';
 import { makeT, type Lang, type TFunction } from './i18n';
 
-export type Page = 'chat' | 'team' | 'settings' | 'agents';
+export type Page = 'chat' | 'team' | 'settings' | 'agents' | 'automations';
 export type Mode = 'solo' | 'team';
 
 /** Theme identifiers: OpenHarness, Claude and GPT identities, dark and light. */

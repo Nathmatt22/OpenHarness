@@ -10,6 +10,16 @@ export interface CheckpointInfo { id: string; label: string; created_at: string;
 export interface BrowserStatus { open: boolean; visible: boolean; url: string; title: string; }
 /** Human handoff requested by the agent browser (captcha, login…). */
 export interface BrowserHandoff { reason: string; url: string; }
+/** One file's diff inside a checkpoint. */
+export interface CheckpointDiff { relative: string; skipped: boolean; deleted?: boolean; added: number; removed: number; diff: string; }
+/** A scheduled agent run. */
+export interface Automation {
+  id: string; title: string; agent_id: string | null; connection_id: string | null; prompt: string;
+  project_path: string | null; schedule_kind: 'daily' | 'interval' | 'hourly'; schedule_value: string;
+  enabled: number; notify: number; next_run_at: string | null; last_run_at: string | null; created_at: string;
+}
+export interface AutomationRun { id: string; started_at: string; finished_at: string | null; status: string; message: string | null; conversation_id: string | null; }
+
 /** Local token consumption aggregate (no provider call). */
 export interface UsageSummary {
   totals: { input: number; output: number; messages: number; estimated: number };
@@ -104,6 +114,15 @@ export interface Invoke {
   (channel: 'debug:explain', data?: { connectionId?: string }): Promise<{ text: string; logBytes: number }>;
   (channel: 'debug:export'): Promise<{ canceled: boolean; path?: string }>;
   (channel: 'usage:summary'): Promise<UsageSummary>;
+  (channel: 'chat:interrupted'): Promise<{ id: string; title: string; agent_id: string; started_at: string }[]>;
+  (channel: 'chat:resume', data: { conversationId: string; think?: boolean }): Promise<string>;
+  (channel: 'checkpoints:diff', data: { id: string }): Promise<CheckpointDiff[]>;
+  (channel: 'checkpoints:revertFile', data: { id: string; relative: string }): Promise<string>;
+  (channel: 'automations:list'): Promise<Automation[]>;
+  (channel: 'automations:runs', data: { automationId: string }): Promise<AutomationRun[]>;
+  (channel: 'automations:save', data: Partial<Automation> & { title: string; prompt: string; scheduleKind: string; scheduleValue: string }): Promise<{ id: string; description: string }>;
+  (channel: 'automations:delete', data: { id: string }): Promise<boolean>;
+  (channel: 'automations:run', data: { id: string }): Promise<boolean>;
   (channel: 'conversation:delete', data: { id: string }): Promise<boolean>;
   (channel: 'conversation:rename', data: { id: string; title: string }): Promise<boolean>;
   (channel: 'conversation:move', data: { id: string; folderId: string | null }): Promise<boolean>;
