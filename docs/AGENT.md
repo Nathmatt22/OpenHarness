@@ -65,7 +65,13 @@ au lieu de seulement lire du HTML :
   image réelle : il voit la mise en page, les images et les erreurs visuelles,
   pas seulement le texte. Les fichiers sont écrits dans
   `userData/browser-shots/`.
+- `browser_forward`, `browser_find` (comme Ctrl+F), `browser_reader`
+  (extraction lisible : titres, paragraphes, listes, liens), `browser_select`
+  (listes déroulantes) et `browser_wait_for` (sélecteur `css:` ou texte
+  visible) couvrent les pages dynamiques et les formulaires réels.
 - `browser_wait` laisse le temps à une page dynamique de se charger.
+- Une allowlist de domaines (`browser.domains`) peut restreindre le navigateur
+  à certains hôtes et sous-domaines.
 
 La fenêtre vit dans une session persistante séparée (`persist:agent-browser`) :
 les cookies d'un site restent donc disponibles d'une navigation à l'autre. Elle
@@ -84,6 +90,41 @@ la vérification. Il appelle `browser_request_user`, l'utilisateur résout le
 defi dans la fenêtre réelle, répond « c'est fait », puis l'agent reprend avec
 `browser_snapshot`. Les sessions étant persistantes, un site déjà validé ne
 redemande généralement pas de captcha.
+
+## Sécurité des commandes
+
+- **Bac à sable OS** (`electron/sandbox.ts`, réglage `agent.sandbox`) : en mode
+  `auto`, `run_command` est confiné avec bubblewrap (Linux : écritures limitées
+  au projet, réseau conservé) ou sandbox-exec (macOS). En `strict`, la commande
+  est refusée si aucun bac à sable n'est disponible. Windows n'en a pas : le
+  mode `auto` s'exécute normalement avec un avertissement, `strict` refuse.
+- **Approbations** (`agent.approvals`) : les commandes destructrices (`rm -rf`,
+  `sudo`, `git push/reset --hard`, `curl | sh`…), les suppressions et les
+  commits attendent un accord dans le chat (« Autoriser », « Toujours
+  autoriser », « Refuser »). Les lectures et éditions normales restent
+  automatiques.
+
+## Index et recherche de projet
+
+`search_project` interroge un index en mémoire (chemins, symboles extraits par
+regex pour TS/JS/Python/Go/Rust, texte optionnel), rafraîchi par mtime et borné
+en nombre de fichiers. Il complète `grep` pour retrouver vite un symbole.
+
+## Mode headless (CLI)
+
+`openharness "instruction" --project <dossier>` (ou `node scripts/oh.mjs …`)
+lance une boucle d'outils locale (lecture, écriture, grep, shell) avec un
+fournisseur OpenAI-compatible ou Anthropic, sans Electron ni SQLite. Les clés
+viennent de `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` / `OPENHARNESS_API_KEY`.
+Limites : pas d'historique, de checkpoints, de MCP ni de navigateur.
+
+## Consommation et diagnostic
+
+- Paramètres → Consommation agrège les tokens entrée/sortie stockés par message
+  (totaux, 14 derniers jours, conversations les plus coûteuses).
+- Paramètres → Journal : « Déboguer avec IA » envoie le journal local au modèle
+  et affiche une explication de trois phrases ; « Exporter le diagnostic »
+  produit un JSON (versions, réglages non secrets, journal) à joindre à un bug.
 
 ## Checkpoints et restauration
 
@@ -120,8 +161,10 @@ l'API, la recherche gratuite reprend en repli.
 
 ## Limites connues
 
-- MCP : transport stdio uniquement (pas de HTTP/SSE ni OAuth).
-- Pas de mode headless/CLI, ni d'approbation par outil.
+- MCP : stdio et HTTP/SSE (en-têtes statiques type Bearer) ; pas d'OAuth.
+- Les approbations couvrent les outils sensibles listés plus haut, pas chaque
+  outil individuellement ; un tour interrompu n'est pas encore repris
+  automatiquement.
 - Le navigateur ne télécharge rien, n'accepte pas les popups et ne se connecte
   pas tout seul (pas de gestionnaire de mots de passe) : l'utilisateur reste
   maître des captchas et des connexions.
