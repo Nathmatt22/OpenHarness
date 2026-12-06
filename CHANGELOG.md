@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.6 - Correctif : bouton « joindre un fichier »
+
+- Le bouton d’attachement échouait avec « IPC method not allowed » : le canal `files:pick` existait dans le processus principal mais manquait dans la liste autorisée du pont preload, qui rejetait l’appel avant de l’envoyer.
+- Les listes de canaux IPC (méthodes et événements) sont désormais définies une seule fois dans `shared/ipc-channels.ts` et lues par les deux côtés : une méthode ne peut plus être déclarée d’un côté et refusée de l’autre.
+- Un test lit les appels `api()` des écrans et vérifie que chaque canal utilisé est autorisé (méthodes et abonnements), pour que cette classe de panne ne revienne pas.
+
 ## 0.9.5 - Vérification et installation des mises à jour sur ordinateur
 
 - **Paramètres → Mises à jour** (Windows, Linux, macOS) : la version installée est affichée, la dernière release GitHub du dépôt est vérifiée automatiquement à l’ouverture de la page (et manuellement avec « Vérifier les mises à jour »), avec un cache de dix minutes.

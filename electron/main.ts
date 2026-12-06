@@ -30,6 +30,7 @@ import {
 } from './debug-log';
 import { fetchLatest, downloadInstaller, installUpdate } from './updater';
 import { TOOL_RESULTS_PREFIX, stripActionLines, type StepKind } from '../shared/tool-results';
+import { EVENT_CHANNELS, INVOKE_CHANNELS } from '../shared/ipc-channels';
 
 let win: BrowserWindow;
 const controllers = new Map<string, AbortController>();
@@ -38,28 +39,9 @@ const machineWindows = new Map<string, BrowserWindow>();
 /** Machine web-browser windows: key `${machineId}:${index}` → window. */
 const machineBrowsers = new Map<string, BrowserWindow>();
 
-const allowed = new Set([
-  'app:init', 'settings:get', 'settings:set',
-  'connection:save', 'connection:delete', 'connection:test',
-  'conversation:create', 'conversation:list', 'conversation:messages', 'conversation:delete',
-  'conversation:rename', 'conversation:move', 'folders:create', 'folders:rename', 'folders:delete',
-  'link:open', 'files:pick', 'edits:list', 'edits:undo', 'chat:send', 'chat:stop',
-  'agent:save', 'agent:delete',
-  'team:save', 'team:delete', 'team:pickFolder', 'workspace:list', 'workspace:read',
-  'workspace:write', 'workspace:delete', 'workspace:mkdir', 'workspace:run',
-  'vme:create', 'vme:list', 'vme:delete', 'vme:open', 'vme:files',
-  'mcp:list', 'mcp:save', 'mcp:delete', 'mcp:connect', 'mcp:disconnect', 'mcp:status',
-  'skills:list', 'skills:reload', 'skills:read',
-  'teamchat:create', 'teamchat:list', 'teamchat:messages', 'teamchat:send', 'teamchat:stop',
-  'mission:start', 'mission:stop', 'mission:events',
-  'logs:info', 'logs:tail', 'logs:clear', 'logs:reveal',
-  'clipboard:read', 'clipboard:write',
-  'update:check', 'update:download', 'update:install'
-]);
-const emittedChannels = new Set([
-  'chat:delta', 'chat:error', 'mission:event', 'mission:done', 'mission:started', 'agent:activity', 'agent:step',
-  'teamchat:turn', 'teamchat:message', 'conversation:updated', 'update:progress'
-]);
+// One allowlist for both sides, in shared/ipc-channels.ts.
+const allowed = new Set<string>(INVOKE_CHANNELS);
+const emittedChannels = new Set<string>(EVENT_CHANNELS);
 const isString = (v: unknown): v is string => typeof v === 'string';
 function fail(message: string): never { throw new Error(message); }
 
