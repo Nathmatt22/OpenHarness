@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.2 - Interface menthe et ardoise, activité dépliable
+
+- **Nouvelle identité visuelle** sur le bureau et sur Android, reprise des maquettes de référence : ardoise sombre et accent menthe, surfaces plates à filets fins, rayons resserrés, un seul bouton principal par écran. Les thèmes Claude (terracotta, titres serif) et GPT (vert) gardent leur identité et suivent la même structure.
+- **Bureau** : barre latérale réduite au wordmark « OpenHarness », bouton « Nouvelle conversation », navigation Discuter / Équipes / Agents / Connexions, historique « Récentes » sans icônes, pied avec l’état de connexion et « Changer de thème ». En-tête de page avec titre et sous-titre, sélection d’agent en pastilles colorées au-dessus du fil, état vide centré (nom de l’agent, description, invite), composeur en carte avec bouton « Envoyer ».
+- **Écran Équipes** : pipeline horizontal des agents avec leurs rôles, carte de mission (« Lancer la mission », état prêt, journal des tours) et panneau « Ce que l’équipe peut faire » — dossiers partagés en lecture/écriture, lancement d’applications, PC virtuel — dont les interrupteurs sont réellement enregistrés.
+- **Android** : mêmes couleurs et composants, wordmark, tiroir Discuter / Équipes / Distant / Connexions, pastilles d’agents dans le chat, état vide et bouton d’envoi en encre foncée sur le menthe.
+- **Activité dépliable** (PR #2) : chaque tour montre ses étapes — réflexion, page web, outil MCP, skill, lecture ou écriture de fichiers, commande, action dans l’environnement virtuel — dans une carte compacte ; un clic affiche exactement ce que l’agent a reçu. Les marqueurs d’action (`WEB_READ:`, `READ:`…) et les résultats d’outils ne polluent plus la réponse, et les réponses courtes restent courtes.
+- **APK** : `versionCode` 13 et `versionName` 0.8.2, pour que la mise à jour intégrée de l’application propose bien cette release.
+
 ## 0.8.1 - Interface refondue (bureau et Android), release macOS
 
 - **Interface refondue** (bureau Windows/Linux et Android) : un même langage visuel inspiré des clients Claude Code et Codex — surfaces neutres, accent unique, barre latérale avec les trois espaces expliqués, en-tête affichant la connexion et le modèle, composeur en carte et sommaire des paramètres. L’accueil propose trois suggestions cliquables pour démarrer une conversation.
