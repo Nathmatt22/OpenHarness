@@ -1279,3 +1279,26 @@ textarea.field { resize: vertical; min-height: 84px; line-height: 1.55; }
 .artifact-note { min-width: 0; }
 .artifact-foot-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
 .artifact-foot-actions .btn { padding: 5px 10px; font-size: 11.5px; }
+
+/* Artifact preview embedded in the conversation */
+.artifact-inline {
+  margin: 10px 0 12px;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-m);
+  overflow: hidden;
+}
+.artifact-inline-head {
+  display: flex; align-items: center; gap: 8px;
+  padding: 7px 8px 7px 10px; border-bottom: 1px solid var(--line);
+}
+.artifact-inline-head strong {
+  font: 600 12.5px var(--font-sans); color: var(--text);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 44%;
+}
+.artifact-inline-head .artifact-card-icon { width: 26px; height: 26px; border-radius: 7px; }
+.artifact-inline-head .artifact-card-meta { flex-shrink: 0; }
+.artifact-inline-head .btn { padding: 4px 9px; font-size: 11px; }
+.artifact-inline-spacer { flex: 1; }
+.artifact-inline-frame { display: block; width: 100%; height: 320px; border: 0; background: #fff; }
+.artifact-inline-wait { padding: 16px 12px; font: 500 12px var(--font-sans); color: var(--text-3); }
