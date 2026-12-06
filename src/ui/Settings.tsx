@@ -39,6 +39,8 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
   const [logInfo, setLogInfo] = useState<DebugLogInfo | null>(null);
   const [logTail, setLogTail] = useState('');
   const [logBusy, setLogBusy] = useState(false);
+  const [debugExplain, setDebugExplain] = useState('');
+  const [debugExplainBusy, setDebugExplainBusy] = useState(false);
   // Optional web-search API (provider + encrypted key kept in the main process).
   const [searchCfg, setSearchCfg] = useState<SearchConfig | null>(null);
   const [searchProvider, setSearchProvider] = useState('');
@@ -351,6 +353,28 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
       await refreshLogs(next);
     } catch (err) {
       setLogsOn(!next);
+      setNotice(String(err instanceof Error ? err.message : err));
+    }
+  };
+
+  const explainLogs = async () => {
+    setDebugExplainBusy(true);
+    setDebugExplain('');
+    try {
+      const result = await api()('debug:explain', {});
+      setDebugExplain(result.text || t('set.debugExplainEmpty'));
+    } catch (err) {
+      setDebugExplain(String(err instanceof Error ? err.message : err));
+    } finally {
+      setDebugExplainBusy(false);
+    }
+  };
+
+  const exportDiagnostic = async () => {
+    try {
+      const result = await api()('debug:export');
+      if (!result.canceled && result.path) setNotice(`${t('set.debugExported')} ${result.path}`);
+    } catch (err) {
       setNotice(String(err instanceof Error ? err.message : err));
     }
   };
@@ -1134,6 +1158,13 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
                 </div>
                 <button className="text-btn danger" onClick={() => { void clearLogs(); }}>{t('set.logsClear')}</button>
               </div>
+              <div className="form-actions" style={{ marginTop: 4 }}>
+                <button type="button" className="btn btn-primary" disabled={debugExplainBusy} onClick={() => { void explainLogs(); }}>
+                  {debugExplainBusy ? t('set.debugExplainBusy') : t('set.debugExplain')}
+                </button>
+                <button type="button" className="btn" onClick={() => { void exportDiagnostic(); }}>{t('set.debugExport')}</button>
+              </div>
+              {debugExplain && <pre className="skill-preview log-preview">{debugExplain}</pre>}
               <pre className="skill-preview log-preview">{logTail || t('set.logsEmpty')}</pre>
               <p className="card-sub" style={{ marginTop: 8 }}>{t('set.logsHint')}</p>
             </div>

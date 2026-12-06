@@ -1899,6 +1899,52 @@ app.whenReady().then(() => {
     return true;
   });
 
+  /** Send the local journal to the model and return a very short diagnosis. */
+  register('debug:explain', async (data: any) => {
+    const tail = readDebugLogTail(60_000);
+    if (!tail.trim()) fail('Le journal est vide : activez-le, reproduisez le bug, puis réessayez.');
+    const requested = isString(data?.connectionId) ? data.connectionId : '';
+    const connectionId = (requested && connectionRow(requested) ? requested : '') || firstConnectionId();
+    if (!connectionId) fail('Aucune connexion API configurée pour analyser le journal.');
+    const provider = providerFor(connectionId);
+    const startedAt = Date.now();
+    let text = '';
+    for await (const chunk of streamChat(provider, [
+      {
+        role: 'system',
+        content: 'Tu diagnostiques un bug à partir du journal local d’une application de bureau. Réponds en français, en 3 phrases maximum : ce qui échoue, la cause probable, la prochaine action concrète. Pas de préambule, pas de liste, pas de recopie du journal.'
+      },
+      { role: 'user', content: `Extrait du journal :\n\n${tail.slice(-60_000)}` }
+    ], new AbortController().signal, () => undefined, { maxTokens: 700 })) {
+      text += chunk;
+    }
+    logEvent('debug', 'explain', { durationMs: Date.now() - startedAt, bytes: tail.length, provider: provider.type });
+    return { text: text.trim(), logBytes: tail.length };
+  });
+
+  /** Export one diagnostic bundle (metadata + journal + non-secret settings). */
+  register('debug:export', async () => {
+    const result = await dialog.showSaveDialog(win, {
+      title: 'Exporter le diagnostic',
+      defaultPath: path.join(app.getPath('downloads'), `openharness-diagnostic-${Date.now()}.json`),
+      filters: [{ name: 'JSON', extensions: ['json'] }]
+    });
+    if (result.canceled || !result.filePath) return { canceled: true };
+    const rows = database().prepare('SELECT key,value FROM settings').all() as any[];
+    const settings = Object.fromEntries(rows
+      .filter((row) => !/key|secret|token|password/i.test(String(row.key)))
+      .map((row) => [row.key, row.value]));
+    fs.writeFileSync(result.filePath, JSON.stringify({
+      createdAt: new Date().toISOString(),
+      version: app.getVersion(), platform: process.platform, arch: process.arch,
+      versions: { electron: process.versions.electron, node: process.versions.node },
+      settings,
+      debugLog: readDebugLogTail(2_000_000)
+    }, null, 2), 'utf8');
+    logEvent('debug', 'export', { path: result.filePath });
+    return { canceled: false, path: result.filePath };
+  });
+
   /** Pick up to four files and read them here: the renderer never sees paths. */
   register('files:pick', async () => {
     if (!win) fail('Fenêtre indisponible.');

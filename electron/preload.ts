@@ -16,6 +16,7 @@ const invokeChannels = new Set<string>([
   'search:config', 'search:save', 'search:test',
   'browser:status', 'browser:show', 'browser:hide', 'browser:close',
   'approval:respond',
+  'debug:explain', 'debug:export',
   'folders:create', 'folders:rename', 'folders:delete',
   'link:open', 'files:pick', 'edits:list', 'edits:undo',
   'chat:send', 'chat:stop',

@@ -94,6 +94,8 @@ export interface Invoke {
   (channel: 'browser:hide'): Promise<BrowserStatus>;
   (channel: 'browser:close'): Promise<BrowserStatus>;
   (channel: 'approval:respond', data: { id: string; approved: boolean; tool?: string; remember?: boolean }): Promise<{ ok: boolean }>;
+  (channel: 'debug:explain', data?: { connectionId?: string }): Promise<{ text: string; logBytes: number }>;
+  (channel: 'debug:export'): Promise<{ canceled: boolean; path?: string }>;
   (channel: 'conversation:delete', data: { id: string }): Promise<boolean>;
   (channel: 'conversation:rename', data: { id: string; title: string }): Promise<boolean>;
   (channel: 'conversation:move', data: { id: string; folderId: string | null }): Promise<boolean>;
