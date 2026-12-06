@@ -1,6 +1,6 @@
 {
   "name": "openharness",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "private": true,
   "description": "One Platform. Multiple AI Agents.",
   "main": "dist-electron/electron/main.js",
@@ -9,6 +9,7 @@
     "build": "tsc -p tsconfig.electron.json && tsc -b && vite build",
     "build:win": "npm run build && electron-builder --win nsis --publish never",
     "build:linux": "npm run build && electron-builder --linux AppImage --publish never",
+    "build:mac": "npm run build && electron-builder --mac dmg --publish never",
     "build:android": "cd mobile && ./gradlew assembleDebug assembleRelease",
     "test": "vitest run --exclude dist-electron/**",
     "typecheck": "tsc -p tsconfig.electron.json && tsc -b --pretty false"
@@ -75,7 +76,8 @@
       "icon": "build/icon/512.png"
     },
     "mac": {
-      "target": "dmg"
+      "target": "dmg",
+      "artifactName": "OpenHarness-${version}.${ext}"
     }
   }
 }

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.1 - Interface refondue (bureau et Android), release macOS
+
+- **Interface refondue** (bureau Windows/Linux et Android) : un même langage visuel inspiré des clients Claude Code et Codex — surfaces neutres, accent unique, barre latérale avec les trois espaces expliqués, en-tête affichant la connexion et le modèle, composeur en carte et sommaire des paramètres. L’accueil propose trois suggestions cliquables pour démarrer une conversation.
+- **Release complète** : chaque release joint les exécutables Windows (NSIS), Linux (AppImage), Android (APK) et désormais **macOS (dmg)**.
+- **CI de validation** : un nouveau workflow compile l’application de bureau (tests, typecheck, build) et l’édition Android (APK debug et release) à chaque branche et pull request. Il a déjà rattrapé un import Compose manquant dans le monogramme « H ».
+
 ## 0.8.0 - Mise à jour depuis l’app, avec une signature stable (Android)
 
 - **Mise à jour intégrée** (Paramètres → Mise à jour de l’application) : l’app interroge la dernière release de ce dépôt, compare avec la version installée, affiche la version disponible, sa taille et les nouveautés, télécharge `OpenHarness-release.apk` avec une barre de progression, puis confie l’APK à l’installateur Android. Aucun store, aucun navigateur. Une vérification silencieuse a lieu à chaque démarrage ; le bouton « Vérifier » la relance à la demande.

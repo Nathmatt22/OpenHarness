@@ -26,6 +26,11 @@ jobs:
             paths: |
               release/*.AppImage
               release/*.yml
+          - os: macos-latest
+            command: build:mac
+            artifact: OpenHarness-macOS
+            paths: |
+              release/*.dmg
           - os: ubuntu-latest
             command: build:android
             artifact: OpenHarness-Android
@@ -75,5 +80,6 @@ jobs:
           files: |
             artifacts/*.exe
             artifacts/*.AppImage
+            artifacts/*.dmg
             artifacts/*.apk
             artifacts/*.yml
