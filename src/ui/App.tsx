@@ -24,6 +24,7 @@ export default function App() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [connectionId, setConnectionId] = useState('');
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   // Latest active ids in refs so event handlers never read stale closures.
   const activeConversation = useRef('');
@@ -165,17 +166,31 @@ export default function App() {
         mode={mode}
         connectionLabel={connectionLabel}
         light={light}
+        open={sidebarOpen}
+        onClose={() => setSidebarOpen(false)}
         t={t}
-        onAgent={(id) => { setAgentId(id); setMode('solo'); setPage('chat'); setConversationId(''); setMessages([]); resetStream(); setError(''); }}
-        onNewChat={newChat}
-        onOpenConversation={openConversation}
+        onAgent={(id) => { setAgentId(id); setMode('solo'); setPage('chat'); setConversationId(''); setMessages([]); resetStream(); setError(''); setSidebarOpen(false); }}
+        onNewChat={() => { void newChat(); setSidebarOpen(false); }}
+        onOpenConversation={async (id) => { await openConversation(id); setSidebarOpen(false); }}
         onDeleteConversation={deleteConversation}
-        onMode={(m) => { setMode(m); setPage(m === 'team' ? 'team' : 'chat'); if (m === 'teamchat') { activeConversation.current = teamConvId; resetStream(); } }}
-        onPage={(p) => setPage(p)}
+        onMode={(m) => { setMode(m); setPage(m === 'team' ? 'team' : 'chat'); if (m === 'teamchat') { activeConversation.current = teamConvId; resetStream(); } setSidebarOpen(false); }}
+        onPage={(p) => { setPage(p); setSidebarOpen(false); }}
         onThemeToggle={() => setTheme(light ? 'dark' : 'light')}
       />
+      <div className={`sidebar-scrim ${sidebarOpen ? 'show' : ''}`} onClick={() => setSidebarOpen(false)} />
       <main className="main">
-        <Topbar agent={currentAgent} connection={currentConnection} page={page} mode={mode} t={t} />
+        <Topbar
+          agent={currentAgent}
+          connection={currentConnection}
+          page={page}
+          mode={mode}
+          light={light}
+          t={t}
+          onMenu={() => setSidebarOpen(true)}
+          onNewChat={newChat}
+          onSettings={() => setPage('settings')}
+          onThemeToggle={() => setTheme(light ? 'dark' : 'light')}
+        />
 
         {loadError && (
           <div style={{ padding: 20 }}>

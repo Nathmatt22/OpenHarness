@@ -18,7 +18,12 @@ import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
 
 /** Single mapping table, mirroring src/ui/icons.tsx on the desktop build. */
 object HarnessIcons {
@@ -42,5 +47,25 @@ object HarnessIcons {
         else -> Icons.Filled.AutoAwesome
     }
 
-    val logo: ImageVector get() = Icons.Filled.ArrowUpward
+    /** Brand monogram: the same “H” mark as the desktop application icon. */
+    val logo: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "OpenHarnessLogo",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f
+        ).apply {
+            path(
+                stroke = SolidColor(Color.White),
+                strokeLineWidth = 2.3f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(7f, 5f); verticalLineTo(19f)
+                moveTo(17f, 5f); verticalLineTo(19f)
+                moveTo(7f, 12f); horizontalLineTo(17f)
+            }
+        }.build()
+    }
 }

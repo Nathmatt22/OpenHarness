@@ -22,8 +22,8 @@ export function PapIcon({ name, size = 17, className }: { name: string; size?: n
 
 export function Logo({ size = 18 }: { size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-      <path d="M5 4h6a5 5 0 0 1 5 5v0a5 5 0 0 1-5 5H9v6" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M7 5v14M17 5v14M7 12h10" stroke="#fff" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }

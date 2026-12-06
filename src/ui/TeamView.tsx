@@ -166,15 +166,17 @@ export function TeamView({ teams, agents, vmes, missionRunning, events, setEvent
           {events.length === 0 ? (
             <div className="timeline-empty">{t('team.timelineEmpty')}</div>
           ) : (
-            events.map((ev, i) => (
-              <article className="timeline-item" key={i}>
-                <div className="who">
-                  <span>{agentName(ev.agentId)}</span>
-                  <span className="at">{ev.created_at ? new Date(ev.created_at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : ''}</span>
-                </div>
-                <p className="text">{ev.content}</p>
-              </article>
-            ))
+            <div className="timeline-inner">
+              {events.map((ev, i) => (
+                <article className={`timeline-item ${i === events.length - 1 ? 'latest' : ''}`} key={i}>
+                  <div className="who">
+                    <span>{agentName(ev.agentId)}</span>
+                    <span className="at">{ev.created_at ? new Date(ev.created_at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : ''}</span>
+                  </div>
+                  <p className="text">{ev.content}</p>
+                </article>
+              ))}
+            </div>
           )}
         </div>
       </div>

@@ -246,18 +246,23 @@ export function TeamChatView({ teams, agents, vmes, teamConversations, activeId,
                     onChange={(e) => setText(e.target.value)}
                     onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send(); } }}
                   />
-                  {busy
-                    ? <button className="composer-send" title={t('chat.stop')} onClick={stop}><PapIcon name="stop" size={15} /></button>
-                    : <button className="composer-send" disabled={!text.trim()} title={t('chat.send')} onClick={() => void send()}><PapIcon name="send" size={15} /></button>}
+                  <div className="composer-tools">
+                    <label className="composer-context" title={t('tchat.mention')}>
+                      <PapIcon name="users" size={12} />
+                      <select className="select mini" value={mention} onChange={(e) => setMention(e.target.value)}>
+                        <option value="">{t('tchat.everyone')}</option>
+                        {rosterAgents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+                      </select>
+                    </label>
+                    <div className="composer-actions">
+                      <span className="composer-key">{t('chat.enterHintShort')}</span>
+                      {busy
+                        ? <button className="composer-send stop" title={t('chat.stop')} onClick={stop}><PapIcon name="stop" size={15} /></button>
+                        : <button className="composer-send" disabled={!text.trim()} title={t('chat.send')} onClick={() => void send()}><PapIcon name="send" size={15} /></button>}
+                    </div>
+                  </div>
                 </div>
-                <div className="composer-hint" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <span>{t('tchat.mention')} :</span>
-                  <select className="select mini" value={mention} onChange={(e) => setMention(e.target.value)}>
-                    <option value="">{t('tchat.everyone')}</option>
-                    {rosterAgents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-                  </select>
-                  <span style={{ marginLeft: 'auto' }}>{t('chat.enterHint')}</span>
-                </div>
+                <div className="composer-hint">{t('chat.enterHint')}</div>
               </>
             )}
           </div>

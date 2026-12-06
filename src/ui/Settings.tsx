@@ -308,8 +308,25 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
           <div className={`notice ${noticeType}`} style={{ marginBottom: 18 }}>{notice}</div>
         )}
 
+        <nav className="settings-nav" aria-label={t('set.title')}>
+          {[
+            ['set-connections', t('set.connections')],
+            ['set-teams', t('set.teams')],
+            ['set-agents', t('set.agents')],
+            ['set-vme', t('set.vme')],
+            ['set-mcp', t('set.mcp')],
+            ['set-skills', t('set.skills')]
+          ].map(([anchor, label]) => (
+            <button
+              key={anchor}
+              className="settings-nav-item"
+              onClick={() => document.getElementById(anchor)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+            >{label}</button>
+          ))}
+        </nav>
+
         <div className="settings-grid">
-          <section className="card">
+          <section className="card" id="set-connections">
             <h2>{t('set.connections')}</h2>
             <p className="card-sub">{t('set.connectionsSub')}</p>
             <form className="form" ref={connectionFormRef} onSubmit={save}>
@@ -368,7 +385,7 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
           </section>
 
           <section style={{ display: 'grid', gap: 18 }}>
-            <div className="card">
+            <div className="card" id="set-teams">
               <h2>{t('set.teams')}</h2>
               <p className="card-sub">{t('set.teamsSub')}</p>
               <form className="form" ref={teamFormRef} onSubmit={createTeam}>
@@ -525,7 +542,7 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
               })}
             </div>
 
-            <div className="card">
+            <div className="card" id="set-vme">
               <h2>{t('set.vme')}</h2>
               <p className="card-sub">{t('set.vmeSub')}</p>
               <form className="form" ref={vmeFormRef} onSubmit={createVme}>
@@ -590,7 +607,7 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
               </div>
             </div>
 
-            <div className="card">
+            <div className="card" id="set-agents">
               <h2>{t('set.agents')}</h2>
               <p className="card-sub">{t('set.agentsSub')}</p>
               {!showAgentForm && <button className="btn btn-ghost" onClick={() => setShowAgentForm(true)}><PapIcon name="plus" size={14} /> {t('set.createAgent')}</button>}
@@ -630,7 +647,7 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
               </div>
             </div>
 
-            <div className="card" onMouseEnter={() => { if (!mcpServers.length) void refreshMcp(); }}>
+            <div className="card" id="set-mcp" onMouseEnter={() => { if (!mcpServers.length) void refreshMcp(); }}>
               <h2>{t('set.mcp')}</h2>
               <p className="card-sub">{t('set.mcpSub')}</p>
               <form className="form" ref={mcpFormRef} onSubmit={saveMcp}>
@@ -674,7 +691,7 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
               <p className="card-sub" style={{ marginTop: 14 }}>{t('set.mcpHint')}</p>
             </div>
 
-            <div className="card" onMouseEnter={() => { if (!skills.length) void refreshSkills(); }}>
+            <div className="card" id="set-skills" onMouseEnter={() => { if (!skills.length) void refreshSkills(); }}>
               <h2>{t('set.skills')}</h2>
               <p className="card-sub">{t('set.skillsSub')}</p>
               <label className="check-item" style={{ marginBottom: 14 }}>

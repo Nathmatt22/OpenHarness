@@ -31,34 +31,34 @@ data class Tokens(
 )
 
 val DarkTokens = Tokens(
-    bg = Color(0xFF0C0D11),
-    surface = Color(0xFF14161B),
-    surface2 = Color(0xFF1A1C23),
-    surface3 = Color(0xFF22242E),
-    line = Color(0xFF272932),
-    lineStrong = Color(0xFF343745),
-    text = Color(0xFFE8E9EE),
-    text2 = Color(0xFFA2A5B2),
-    text3 = Color(0xFF6D7080),
-    accent = Color(0xFF8B7BF7),
-    accentSoft = Color(0x1F8B7BF7),
-    danger = Color(0xFFF2727F),
-    ok = Color(0xFF52D1A0)
+    bg = Color(0xFF0F1012),
+    surface = Color(0xFF141518),
+    surface2 = Color(0xFF1A1C20),
+    surface3 = Color(0xFF23262B),
+    line = Color(0xFF24262B),
+    lineStrong = Color(0xFF34373E),
+    text = Color(0xFFECEEF2),
+    text2 = Color(0xFFA3A7B1),
+    text3 = Color(0xFF6F7480),
+    accent = Color(0xFF7D7FF2),
+    accentSoft = Color(0x1F7D7FF2),
+    danger = Color(0xFFF07A86),
+    ok = Color(0xFF4ED3A4)
 )
 
 val LightTokens = Tokens(
-    bg = Color(0xFFF4F4F8),
+    bg = Color(0xFFF7F7F5),
     surface = Color(0xFFFFFFFF),
-    surface2 = Color(0xFFF6F5FA),
-    surface3 = Color(0xFFECECF3),
-    line = Color(0xFFE3E3EC),
-    lineStrong = Color(0xFFCFCEDD),
-    text = Color(0xFF23242A),
-    text2 = Color(0xFF5D6070),
-    text3 = Color(0xFF9A9DAF),
-    accent = Color(0xFF6F5BD8),
-    accentSoft = Color(0x146F5BD8),
-    danger = Color(0xFFD6455A),
+    surface2 = Color(0xFFF3F3F0),
+    surface3 = Color(0xFFEAEAE6),
+    line = Color(0xFFE7E7E2),
+    lineStrong = Color(0xFFD5D5CF),
+    text = Color(0xFF1B1C1F),
+    text2 = Color(0xFF55585F),
+    text3 = Color(0xFF8A8D95),
+    accent = Color(0xFF5B57D1),
+    accentSoft = Color(0x145B57D1),
+    danger = Color(0xFFC8434F),
     ok = Color(0xFF1F9D6B)
 )
 
