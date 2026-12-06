@@ -5,6 +5,10 @@ type Dict = Record<string, string>;
 const fr: Dict = {
   // Sidebar
   'side.newChat': 'Nouvelle conversation',
+  'side.incognito': 'Incognito',
+  'incognito.title': 'Conversation incognito',
+  'incognito.sub': 'Rien n’est conservé après avoir quitté cette conversation.',
+  'incognito.banner': 'Mode incognito — la conversation sera supprimée dès que vous la quitterez.',
   'side.solo': 'Individuel',
   'side.team': 'Équipe',
   'side.teamChat': 'Tchat d’équipe',
@@ -316,6 +320,10 @@ const fr: Dict = {
 
 const en: Dict = {
   'side.newChat': 'New conversation',
+  'side.incognito': 'Incognito',
+  'incognito.title': 'Incognito conversation',
+  'incognito.sub': 'Nothing is kept after you leave this conversation.',
+  'incognito.banner': 'Incognito mode — the conversation is deleted as soon as you leave it.',
   'side.solo': 'Individual',
   'side.team': 'Team',
   'side.teamChat': 'Team chat',

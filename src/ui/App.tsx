@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Sidebar, PageHead, ChatView, type Nav } from './components';
 import { SettingsPage } from './Settings';
 import { AgentsPage } from './AgentsPage';
+import { PapIcon } from './icons';
 import { TeamView } from './TeamView';
 import { TeamChatView } from './TeamChatView';
 import { useAmoled, useAppData, useLang, useRealtime, useTheme, type Page } from './hooks';
@@ -19,6 +20,8 @@ export default function App() {
   }, [data?.settings?.['ui.showUsage']]);
   // Markdown links and consulted pages open in the real browser, never inside
   // the sandboxed renderer (window.open is denied by the main process).
+  // Auto-titles arrive asynchronously from the main process: refresh the list.
+  useEffect(() => api().on('conversation:updated', () => { void refresh(); }), []);
   useEffect(() => {
     const onClick = (event: MouseEvent) => {
       const anchor = (event.target as HTMLElement | null)?.closest?.('a[href]') as HTMLAnchorElement | null;
@@ -43,6 +46,8 @@ export default function App() {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [text, setText] = useState('');
   const [attachments, setAttachments] = useState<Attachment[]>([]);
+  // Incognito: a normal chat that is wiped as soon as it is left.
+  const [incognito, setIncognito] = useState(false);
   const [streaming, setStreaming] = useState('');
   const [streamAgent, setStreamAgent] = useState('');
   const [teamBusy, setTeamBusy] = useState(false);
@@ -115,6 +120,7 @@ export default function App() {
   };
 
   const openConversation = async (id: string) => {
+    await leaveIncognito();
     const conv = data.conversations.find((c: any) => c.id === id);
     if (conv?.team_id) { setMode('teamchat'); setPage('chat'); activateTeamConv(id); return; }
     setPage('chat'); setMode('solo');
@@ -125,6 +131,7 @@ export default function App() {
 
   const newChat = async () => {
     if (!currentAgent) return;
+    await leaveIncognito();
     setMode('solo'); setPage('chat');
     setConversationId(''); setMessages([]); resetStream(); setError('');
     setAgentId(currentAgent.id);
@@ -138,7 +145,7 @@ export default function App() {
     let convId = conversationId;
     if (!convId) {
       try {
-        const r = await api()('conversation:create', { agentId: currentAgent.id, connectionId: currentConnection?.id ?? null });
+        const r = await api()('conversation:create', { agentId: currentAgent.id, connectionId: currentConnection?.id ?? null, incognito });
         convId = r.id;
         setConversationId(convId);
         activeConversation.current = convId;
@@ -156,7 +163,11 @@ export default function App() {
     } catch (e) {
       setError(String(e instanceof Error ? e.message : e));
       resetStream();
-    } finally { setBusy(false); realtime.clearSteps(convId); }
+    } finally {
+      setBusy(false); realtime.clearSteps(convId);
+      // A new conversation only reaches the sidebar once the list is reloaded.
+      void refresh();
+    }
   };
 
   const stop = async () => {
@@ -183,6 +194,28 @@ export default function App() {
   const stopTeam = async () => {
     if (!teamConvId) return;
     try { await api()('teamchat:stop', { id: teamConvId }); } catch { /* aborted */ }
+  };
+
+  /** Delete the ephemeral thread (if any) and leave incognito for good. */
+  const leaveIncognito = async () => {
+    if (!incognito) return;
+    const id = conversationId;
+    setIncognito(false);
+    if (id && busy) { try { await api()('chat:stop', { id }); } catch { /* not running */ } }
+    if (id) { try { await api()('conversation:delete', { id }); } catch { /* already gone */ } }
+    setConversationId(''); setMessages([]); resetStream(); setError(''); setAttachments([]);
+    await refresh();
+  };
+
+  const startIncognito = async () => {
+    // Starting again from an incognito thread discards the previous one.
+    if (incognito && conversationId) {
+      try { await api()('conversation:delete', { id: conversationId }); } catch { /* already gone */ }
+    }
+    setIncognito(true); setMode('solo'); setPage('chat');
+    setConversationId(''); setMessages([]); setText(''); setAttachments([]);
+    resetStream(); setError(''); setSidebarOpen(false);
+    if (currentAgent) setAgentId(currentAgent.id);
   };
 
   const deleteConversation = async (id: string) => {
@@ -229,7 +262,9 @@ export default function App() {
       : page === 'team' || (page === 'chat' && mode === 'teamchat')
         ? 'team'
         : 'chat';
-  const head: [string, string] = page === 'settings'
+  const head: [string, string] = incognito
+    ? [t('incognito.title'), t('incognito.sub')]
+    : page === 'settings'
     ? [t('set.title'), t('set.lede')]
     : page === 'agents'
       ? [t('agents.title'), t('agents.sub')]
@@ -239,10 +274,12 @@ export default function App() {
         ? [t('tchat.pageTitle'), t('tchat.pageSub')]
         : [t('chat.pageTitle'), t('chat.pageSub')];
   const selectAgent = (id: string) => {
+    void leaveIncognito();
     setAgentId(id); setMode('solo'); setPage('chat'); setConversationId('');
     setMessages([]); resetStream(); setError(''); setSidebarOpen(false);
   };
   const goSettings = (anchor: string) => {
+    void leaveIncognito();
     setPage('settings'); setSettingsAnchor(anchor); setSidebarOpen(false);
   };
 
@@ -257,10 +294,12 @@ export default function App() {
         open={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
         t={t}
-        onChat={() => { setMode('solo'); setPage('chat'); setSidebarOpen(false); }}
-        onTeams={() => { setMode('team'); setPage('team'); setSidebarOpen(false); }}
-        onAgents={() => { setPage('agents'); setSidebarOpen(false); }}
+        onChat={() => { void leaveIncognito(); setMode('solo'); setPage('chat'); setSidebarOpen(false); }}
+        onTeams={() => { void leaveIncognito(); setMode('team'); setPage('team'); setSidebarOpen(false); }}
+        onAgents={() => { void leaveIncognito(); setPage('agents'); setSidebarOpen(false); }}
         onSettings={() => goSettings('set-connections')}
+        incognito={incognito}
+        onIncognito={() => { void startIncognito(); }}
         onNewChat={() => { void newChat(); setSidebarOpen(false); }}
         onOpenConversation={async (id) => { await openConversation(id); setSidebarOpen(false); }}
         onDeleteConversation={deleteConversation}
@@ -279,6 +318,13 @@ export default function App() {
           menuLabel={t('side.menu')}
           onMenu={() => setSidebarOpen(true)}
         />
+
+        {incognito && (
+          <div className="incognito-banner">
+            <PapIcon name="ghost" size={16} />
+            <span>{t('incognito.banner')}</span>
+          </div>
+        )}
 
         {loadError && (
           <div style={{ padding: 20 }}>

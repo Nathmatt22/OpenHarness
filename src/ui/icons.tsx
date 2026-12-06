@@ -1,4 +1,4 @@
-import { Sparkles, Code, Search, Check, Globe, Pen, Lock, Tasks, Gears, Add, ArrowUp, User, TextBubble, Pause } from '@getpapillon/papicons';
+import { Sparkles, Code, Search, Check, Globe, Pen, Lock, Tasks, Gears, Add, ArrowUp, User, TextBubble, Pause, Ghost } from '@getpapillon/papicons';
 
 /** Verified against @getpapillon/papicons 0.2.3 exports. */
 const map = {
@@ -6,7 +6,7 @@ const map = {
   globe: Globe, edit: Pen, shield: Lock, layers: Tasks,
   chart: Tasks, workflow: Tasks, settings: Gears, plus: Add,
   send: ArrowUp, users: User, chat: TextBubble, stop: Pause,
-  monitor: Globe
+  monitor: Globe, ghost: Ghost
 } as const;
 
 export type IconName = keyof typeof map;
