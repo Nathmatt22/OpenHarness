@@ -1,7 +1,12 @@
 export interface Agent { id: string; name: string; description: string; instructions: string; icon: string; tools: string; custom: number; }
 export interface Connection { id: string; name: string; type: string; base_url: string; model: string; created_at: string; }
 export interface Conversation { id: string; title: string; agent_id: string; connection_id: string | null; team_id?: string | null; created_at: string; }
-export interface ChatMessage { id: string; role: string; content: string; agent_id?: string | null; created_at?: string; }
+export interface ChatMessage {
+  id: string; role: string; content: string; agent_id?: string | null; created_at?: string;
+  /** Token usage and generation time of one assistant answer (optional). */
+  input_tokens?: number | null; output_tokens?: number | null;
+  duration_ms?: number | null; tokens_estimated?: number | null;
+}
 /** One live step of an agent turn (thinking, web page, tool call…). */
 export interface AgentStep { id: string; kind: import('../../shared/tool-results').StepKind; detail?: string; text?: string; status: 'running' | 'done' | 'failed'; }
 export interface Team { id: string; name: string; agent_ids: string; folders: string | null; allow_run?: number; virtual_machine?: string | null; vm_allow_run?: number; created_at: string; }

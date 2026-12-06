@@ -10,6 +10,7 @@ export type ThemeId = 'dark' | 'light' | 'claude-dark' | 'claude-light';
 
 const LANG_KEY = 'ui.language';
 const THEME_KEY = 'ui.theme';
+const AMOLED_KEY = 'ui.amoled';
 
 export function useLang(data: any) {
   const [lang, setLangState] = useState<Lang>(() => {
@@ -82,9 +83,35 @@ export function useTheme(data: any) {
   return { theme, setTheme, light: theme === 'light' || theme === 'claude-light' };
 }
 
+/**
+ * AMOLED switch: pure-black surfaces on dark themes, pure-white on light
+ * themes, for every theme (OpenHarness and Claude alike). Persisted like the
+ * theme and applied as a root class so the page background follows.
+ */
+export function useAmoled(data: any) {
+  const [amoled, setAmoledState] = useState(() => data?.settings?.[AMOLED_KEY] === '1');
+  useEffect(() => {
+    const stored = data?.settings?.[AMOLED_KEY];
+    if (stored === '1' || stored === '0') setAmoledState(stored === '1');
+  }, [data?.settings?.[AMOLED_KEY]]);
+  useEffect(() => {
+    document.documentElement.classList.toggle('amoled-root', amoled);
+  }, [amoled]);
+  const setAmoled = async (next: boolean) => {
+    setAmoledState(next);
+    try { await api()('settings:set', { key: AMOLED_KEY, value: next ? '1' : '0' }); } catch { /* keep in-memory value */ }
+  };
+  return { amoled, setAmoled };
+}
+
 export type Activity = 'thinking' | 'reading' | 'writing' | 'creating' | 'deleting' | 'running' | 'vm' | 'web' | 'mcp' | 'skill' | 'queued' | 'idle';
 
-export function useRealtime(onDelta: (d: any) => void, onChatError: (e: any) => void) {
+export function useRealtime(
+  onDelta: (d: any) => void,
+  onChatError: (e: any) => void,
+  onTeamTurn?: (d: any) => void,
+  onTeamMessage?: (d: any) => void
+) {
   const [missionId, setMissionId] = useState('');
   const [events, setEvents] = useState<any[]>([]);
   const [missionRunning, setMissionRunning] = useState(false);
@@ -97,6 +124,10 @@ export function useRealtime(onDelta: (d: any) => void, onChatError: (e: any) => 
     const offs = [
       api().on('chat:delta', onDelta),
       api().on('chat:error', onChatError),
+      // Team chat: one turn per participant, one event per finished answer, so
+      // each bubble appears as soon as it is written instead of at the end.
+      api().on('teamchat:turn', (x: any) => onTeamTurn?.(x)),
+      api().on('teamchat:message', (x: any) => onTeamMessage?.(x)),
       api().on('mission:started', (x: any) => { setMissionId(x.missionId); setMissionRunning(true); }),
       api().on('mission:event', (x: any) => setEvents(prev => [...prev, x])),
       api().on('mission:done', (x: any) => { setMissionRunning(false); setMissionId(''); setMissionDone(x.status ?? 'completed'); }),

@@ -4,7 +4,9 @@ import { renderMarkdown } from './markdown';
 import { Agent, ChatMessage, Conversation, Team, Vme, api, type AgentStep } from './types';
 import { parseFolderFlags } from '../../shared/workspace-flags';
 import { isToolResultsMessage, stripActionLines } from '../../shared/tool-results';
+import { stripHarnessIntro } from '../../shared/harness-intro';
 import { ActivityBadge, ActivitySteps, stepsFromToolMessage } from './ActivitySteps';
+import { ConversationUsage, UsageNote } from './Usage';
 import type { Activity } from './hooks';
 import type { TFunction } from './i18n';
 
@@ -14,7 +16,7 @@ import type { TFunction } from './i18n';
  * in-flight answers stream in like solo chat (the App-level chat:delta
  * subscription feeds the streaming text for the active conversation).
  */
-export function TeamChatView({ teams, agents, vmes, teamConversations, activeId, onActive, onStarted, onSend, onStop, streaming, streamingAgent, busy, activity, steps, error, onClearError, t } : {
+export function TeamChatView({ teams, agents, vmes, teamConversations, activeId, onActive, onStarted, onSend, onStop, streaming, streamingAgent, busy, activity, steps, showUsage, sentTick, error, onClearError, t } : {
   teams: Team[]; agents: Agent[]; vmes?: Vme[]; teamConversations: Conversation[];
   activeId: string; onActive: (id: string) => void; onStarted: () => void;
   onSend: (convId: string, content: string, mention: string | null) => Promise<void>;
@@ -22,6 +24,9 @@ export function TeamChatView({ teams, agents, vmes, teamConversations, activeId,
   streaming: string; streamingAgent?: string; busy: boolean;
   activity?: { agentId?: string; activity: Activity };
   steps?: AgentStep[];
+  showUsage?: boolean;
+  /** Incremented when the user sends: pin their message at the top. */
+  sentTick?: number;
   error: string; onClearError: () => void; t: TFunction;
 }) {
   const [teamId, setTeamId] = useState('');
@@ -30,6 +35,7 @@ export function TeamChatView({ teams, agents, vmes, teamConversations, activeId,
   const [mention, setMention] = useState('');
   const [localError, setLocalError] = useState('');
   const scrollRef = useRef<HTMLDivElement>(null);
+  const lastUserRef = useRef<HTMLElement>(null);
 
   const selectedTeam = teams.find((t_) => t_.id === teamId) || teams[0];
   const roster: string[] = selectedTeam ? JSON.parse(selectedTeam.agent_ids) : [];
@@ -42,6 +48,17 @@ export function TeamChatView({ teams, agents, vmes, teamConversations, activeId,
   const agentBy = (id?: string | null) => agents.find((a: Agent) => a.id === id);
   const speaker = (m: ChatMessage) =>
     m.role === 'user' ? t('chat.you') : agentBy(m.agent_id)?.name || t('team.orchestrator');
+
+  // Each finished answer arrives as soon as its participant is done, so the
+  // thread fills bubble by bubble instead of waiting for the whole roster.
+  useEffect(() => {
+    if (!activeId) return;
+    return api().on('teamchat:message', (payload: any) => {
+      const message = payload?.message as ChatMessage | undefined;
+      if (!message || payload.conversationId !== activeId) return;
+      setMessages((prev) => prev.some((m) => m.id === message.id) ? prev : [...prev, message]);
+    });
+  }, [activeId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -56,6 +73,18 @@ export function TeamChatView({ teams, agents, vmes, teamConversations, activeId,
     const el = scrollRef.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, [messages, streaming]);
+
+  let lastUserId = '';
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    if (messages[i].role === 'user') { lastUserId = messages[i].id; break; }
+  }
+  // A send pins the user's own message at the top; answers grow below it.
+  useEffect(() => {
+    const box = scrollRef.current;
+    const el = lastUserRef.current;
+    if (!box || !el || !sentTick) return;
+    box.scrollTo({ top: box.scrollTop + el.getBoundingClientRect().top - box.getBoundingClientRect().top - 8, behavior: 'smooth' });
+  }, [sentTick]);
 
   const send = async () => {
     const content = text.trim();
@@ -85,8 +114,11 @@ export function TeamChatView({ teams, agents, vmes, teamConversations, activeId,
   // Internal tool-result rounds are persisted as user messages (shown as compact
   // activity steps, never as a raw user bubble) and action markers are plumbing
   // (kept in the steps, not in the answer).
-  const cleaned = messages.map((m) =>
-    m.role === 'assistant' ? { ...m, content: stripActionLines(m.content) } : m);
+  const cleaned = messages.map((m) => {
+    if (m.role === 'assistant') return { ...m, content: stripActionLines(m.content) };
+    if (m.role === 'user') return { ...m, content: stripHarnessIntro(m.content) };
+    return m;
+  });
   const visible = cleaned.filter((m) => isToolResultsMessage(m.content) || m.content.trim() !== '');
   const showStream = busy && activeId && streaming;
   const live = steps ?? [];
@@ -176,6 +208,7 @@ export function TeamChatView({ teams, agents, vmes, teamConversations, activeId,
 
         <div className="team-chat-main">
           <div className="messages" ref={scrollRef}>
+            {showUsage && <ConversationUsage messages={messages} t={t} />}
             {visible.length === 0 && !showStream ? (
               <div className="thread-empty">
                 <h2>{selectedTeam?.name || t('tchat.title')}</h2>
@@ -192,7 +225,11 @@ export function TeamChatView({ teams, agents, vmes, teamConversations, activeId,
                     t={t}
                   />
                 ) : (
-                  <article key={m.id || `tm-${i}`} className={`message ${m.role === 'user' ? 'user' : 'assistant'}`}>
+                  <article
+                    key={m.id || `tm-${i}`}
+                    className={`message ${m.role === 'user' ? 'user' : 'assistant'}`}
+                    ref={m.role === 'user' && m.id === lastUserId ? lastUserRef : undefined}
+                  >
                     <div className="avatar">
                       {m.role === 'user'
                         ? <PapIcon name="users" size={14} />
@@ -201,6 +238,7 @@ export function TeamChatView({ teams, agents, vmes, teamConversations, activeId,
                     <div className="message-body">
                       <div className="message-author">{speaker(m)}</div>
                       <div className="message-text markdown" dangerouslySetInnerHTML={{ __html: renderMarkdown(m.content) }} />
+                      {showUsage && m.role === 'assistant' && <UsageNote message={m} t={t} />}
                     </div>
                   </article>
                 ))}

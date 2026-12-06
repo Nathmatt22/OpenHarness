@@ -36,7 +36,10 @@
   --sidebar-w: 290px;
 }
 
-.app.light {
+/* Theme tokens live on the root element: `body` and the scroll containers must
+   follow the theme too, not only the `.app` subtree (light themes used to keep
+   a dark page behind light cards). */
+:root.light-root {
   --bg: #f4f7f6;
   --surface: #ffffff;
   --surface-2: #eef3f1;
@@ -46,7 +49,7 @@
 
   --text: #16211e;
   --text-2: #4d5c57;
-  --text-3: #7d8b86;
+  --text-3: #677773;
   --accent: #0f9e86;
   --accent-ink: #ffffff;
   --accent-soft: #0f9e8614;
@@ -64,7 +67,7 @@
   --radius-m: 14px;
   --radius-l: 18px;
 }
-.app.claude:not(.light) {
+:root.claude-root:not(.light-root) {
   --bg: #262624;
   --surface: #1f1e1d;
   --surface-2: #30302e;
@@ -82,7 +85,7 @@
   --ok: #7fb069;
   --warn: #d9a45b;
 }
-.app.claude.light {
+:root.claude-root.light-root {
   --bg: #f5f4ee;
   --surface: #faf9f5;
   --surface-2: #f0eee6;
@@ -91,7 +94,7 @@
   --line-strong: #d3d0c4;
   --text: #3d3929;
   --text-2: #6e6d64;
-  --text-3: #a8a698;
+  --text-3: #6f6d5f;
   --accent: #c96442;
   --accent-ink: #ffffff;
   --accent-soft: #d9775717;
@@ -100,6 +103,31 @@
   --ok: #3f7d4e;
   --warn: #a97a12;
 }
+
+/* AMOLED switch: absolute black on every dark theme, absolute white on every
+   light theme. Defined last so it wins over the theme blocks above. */
+:root.amoled-root {
+  --bg: #000000;
+  --surface: #07090a;
+  --surface-2: #101315;
+  --surface-3: #181c1f;
+  --line: #1f2429;
+  --line-strong: #333a40;
+  --shadow-1: none;
+}
+:root.amoled-root.light-root {
+  --bg: #ffffff;
+  --surface: #ffffff;
+  --surface-2: #f3f5f4;
+  --surface-3: #e6e9e8;
+  --line: #d8dedb;
+  --line-strong: #b7c1bc;
+  --shadow-1: none;
+}
+
+/* Native controls (selects, scrollbars) follow the active theme. */
+:root { color-scheme: dark; }
+:root.light-root { color-scheme: light; }
 
 /* ── Base ──────────────────────────────────────────────────────────────── */
 * { box-sizing: border-box; }
@@ -169,7 +197,7 @@ button { font-family: inherit; }
   display: flex; align-items: center; gap: 12px;
   width: 100%; padding: 10px 10px;
   border: 0; border-radius: 8px; background: transparent;
-  color: #c6cdd4; cursor: pointer; text-align: left;
+  color: var(--text-2); cursor: pointer; text-align: left;
   font: 500 15px var(--font-sans);
   transition: background .12s, color .12s;
 }
@@ -301,6 +329,18 @@ button { font-family: inherit; }
   font: 600 11px var(--font-sans); letter-spacing: .4px;
   color: var(--text-3);
 }
+
+/* Optional usage readout: tokens and generation time per answer and thread. */
+.usage-summary {
+  max-width: 820px; margin: 0 auto 6px; padding: 0 32px;
+  font: 500 11px var(--font-sans); color: var(--text-3);
+}
+.usage-note {
+  display: flex; align-items: center; gap: 5px; margin-top: 6px;
+  font: 400 10.5px var(--font-sans); color: var(--text-3);
+}
+.usage-note .pi { color: var(--text-3); }
+.usage-estimated { color: var(--warn); }
 .message-text {
   margin: 5px 0 0; font-size: 15px; line-height: 1.72;
   white-space: pre-wrap; word-break: break-word; color: var(--text);
@@ -551,7 +591,7 @@ button { font-family: inherit; }
 .switch::after {
   content: ''; position: absolute; top: 2px; left: 2px;
   width: 18px; height: 18px; border-radius: 50%;
-  background: #fff; transition: transform .15s;
+  background: #fff; box-shadow: 0 0 0 1px #00000026; transition: transform .15s;
 }
 .switch:checked { background: var(--accent); border-color: var(--accent); }
 .switch:checked::after { transform: translateX(18px); }
