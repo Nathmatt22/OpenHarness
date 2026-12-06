@@ -96,7 +96,8 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
       ['agent.maxTokens', String(f.get('maxTokens') || '8192')],
       ['agent.maxRounds', String(f.get('maxRounds') || '12')],
       ['agent.verifyCommand', String(f.get('verifyCommand') || '')],
-      ['agent.nativeTools', f.get('nativeTools') ? '1' : '0']
+      ['agent.nativeTools', f.get('nativeTools') ? '1' : '0'],
+      ['agent.sandbox', String(f.get('sandbox') || 'auto')]
     ];
     try {
       for (const [key, value] of values) await api()('settings:set', { key, value });
@@ -1005,6 +1006,15 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
                   <input type="checkbox" name="nativeTools" defaultChecked={data?.settings?.['agent.nativeTools'] !== '0'} />
                   {t('set.nativeTools')}
                 </label>
+                <label style={{ display: 'grid', gap: 6, fontSize: 12 }}>
+                  {t('set.sandbox')}
+                  <select className="field" name="sandbox" defaultValue={data?.settings?.['agent.sandbox'] ?? 'auto'}>
+                    <option value="auto">{t('set.sandboxAuto')}</option>
+                    <option value="strict">{t('set.sandboxStrict')}</option>
+                    <option value="off">{t('set.sandboxOff')}</option>
+                  </select>
+                </label>
+                <p className="card-sub" style={{ marginTop: 0 }}>{t('set.sandboxHint')}</p>
                 <div className="form-actions"><button className="btn btn-primary">{t('set.searchSave')}</button></div>
               </form>
             </div>

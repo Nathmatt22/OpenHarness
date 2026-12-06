@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { planRun, type SandboxMode } from './sandbox';
 
 /**
  * Native coding tools for the desktop agent.
@@ -30,6 +31,8 @@ export interface ProjectToolContext {
   onBeforeWrite?: (absolutePath: string) => void;
   /** Cap on one command's captured output (bytes). */
   maxOutputBytes?: number;
+  /** OS confinement for run_command (off/auto/strict). */
+  sandbox?: SandboxMode;
 }
 
 const MAX_READ_BYTES = 2 * 1024 * 1024;
@@ -408,9 +411,10 @@ export async function executeProjectTool(name: string, rawInput: unknown, ctx: P
         const cwd = resolveInsideRoot(root, str(input.cwd, '.'));
         if (!fs.statSync(cwd).isDirectory()) throw new Error('cwd doit être un dossier.');
         const timeout = Math.max(1000, Math.min(600_000, Number(input.timeout_ms) || DEFAULT_RUN_TIMEOUT));
+        const plan = planRun(command, root, cwd, ctx.sandbox ?? 'off');
         return await new Promise<ToolOutcome>((resolve) => {
-          const child = spawn(command, {
-            cwd, shell: true, windowsHide: true,
+          const child = spawn(plan.file, plan.args, {
+            cwd, shell: plan.shell, windowsHide: true,
             env: { ...process.env, PWD: cwd }
           });
           const cap = ctx.maxOutputBytes ?? MAX_OUTPUT_BYTES;
@@ -430,7 +434,10 @@ export async function executeProjectTool(name: string, rawInput: unknown, ctx: P
           child.on('close', (code, signal) => {
             clearTimeout(timer);
             ctx.signal?.removeEventListener('abort', onAbort);
-            const parts = [`${timedOut ? `Délai de ${timeout} ms dépassé` : `Code de sortie : ${code ?? signal ?? 'inconnu'}`}`];
+            const parts = [
+              `${timedOut ? `Délai de ${timeout} ms dépassé` : `Code de sortie : ${code ?? signal ?? 'inconnu'}`}`,
+              plan.sandboxed ? 'Bac à sable : écritures limitées au projet.' : (plan.note ?? '')
+            ].filter(Boolean);
             if (stdout.trim()) parts.push(`stdout:\n${bounded(stdout, cap)}`);
             if (stderr.trim()) parts.push(`stderr:\n${bounded(stderr, cap)}`);
             resolve({ output: parts.join('\n\n'), isError: timedOut || code !== 0 });

@@ -746,6 +746,12 @@ function nativeToolsSetting(): boolean {
   return settingValue('agent.nativeTools', '1') !== '0';
 }
 
+/** OS confinement for run_command: off, auto (fallback) or strict. */
+function sandboxModeSetting(): 'off' | 'auto' | 'strict' {
+  const value = settingValue('agent.sandbox', 'auto');
+  return value === 'off' || value === 'strict' ? value : 'auto';
+}
+
 const MCP_TOOL_PREFIX = 'mcp__';
 const toolNameSafe = (value: string): string => String(value).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48);
 
@@ -894,7 +900,8 @@ async function executeNativeTool(
       const outcome = await executeProjectTool(call.name, input, {
         root: ctx.root,
         signal: ctx.signal,
-        onBeforeWrite: (absolute) => snapshotFile(database(), ctx.checkpointId, ctx.root, absolute)
+        onBeforeWrite: (absolute) => snapshotFile(database(), ctx.checkpointId, ctx.root, absolute),
+        sandbox: sandboxModeSetting()
       });
       return { id: call.id, name: call.name, output: outcome.output, isError: outcome.isError };
     }
