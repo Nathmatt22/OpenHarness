@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { PapIcon } from './icons';
-import { Agent, Connection, DebugLogInfo, DesktopUpdate, Endpoints, Team, Vme, McpStatus, SkillInfo, SearchConfig, BrowserStatus, api } from './types';
+import { Agent, Connection, DebugLogInfo, DesktopUpdate, Endpoints, Team, Vme, McpStatus, SkillInfo, SearchConfig, BrowserStatus, UsageSummary, api } from './types';
 import { parseFolderFlags, encodeFolderFlags } from '../../shared/workspace-flags';
 import type { Lang, TFunction } from './i18n';
 
@@ -49,6 +49,7 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
   const [searchResult, setSearchResult] = useState('');
   // Agent browser: window state and “show while navigating” preference.
   const [browserInfo, setBrowserInfo] = useState<BrowserStatus | null>(null);
+  const [usage, setUsage] = useState<UsageSummary | null>(null);
   const [browserHeaded, setBrowserHeaded] = useState(data?.settings?.['browser.headed'] !== '0');
   const [browserDomains, setBrowserDomains] = useState(data?.settings?.['browser.domains'] ?? '');
   const endpoints: Endpoints | undefined = data.endpoints;
@@ -82,6 +83,12 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
   }, []);
 
   useEffect(() => { setBrowserHeaded(data?.settings?.['browser.headed'] !== '0'); }, [data?.settings?.['browser.headed']]);
+
+  const refreshUsage = async () => {
+    try { setUsage(await api()('usage:summary')); } catch { /* no IPC */ }
+  };
+
+  useEffect(() => { void refreshUsage(); }, []);
 
   const refreshBrowser = async () => {
     try { setBrowserInfo(await api()('browser:status')); } catch { /* no IPC */ }
@@ -1053,6 +1060,41 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
                 <p className="card-sub" style={{ marginTop: 0 }}>{t('set.approvalsHint')}</p>
                 <div className="form-actions"><button className="btn btn-primary">{t('set.searchSave')}</button></div>
               </form>
+            </div>
+
+            <div className="card" id="set-usage" onMouseEnter={() => { void refreshUsage(); }}>
+              <h2>{t('usage.title')}</h2>
+              <p className="card-sub">{t('usage.hint')}</p>
+              <div className="usage-totals">
+                <div><strong>{usage ? (usage.totals.input + usage.totals.output).toLocaleString() : '—'}</strong><span>{t('usage.total')}</span></div>
+                <div><strong>{usage ? usage.totals.input.toLocaleString() : '—'}</strong><span>{t('usage.input')}</span></div>
+                <div><strong>{usage ? usage.totals.output.toLocaleString() : '—'}</strong><span>{t('usage.output')}</span></div>
+                <div><strong>{usage ? usage.totals.messages.toLocaleString() : '—'}</strong><span>{t('usage.messages')}</span></div>
+              </div>
+              {usage?.days.length ? (
+                <div className="usage-bars">
+                  {usage.days.slice().reverse().map((day) => {
+                    const max = Math.max(...usage.days.map((entry) => entry.tokens), 1);
+                    return (
+                      <div key={day.day} className="usage-bar" title={`${day.day} · ${day.tokens.toLocaleString()} tokens · ${day.messages} messages`}>
+                        <div className="usage-bar-fill" style={{ height: `${Math.max(4, Math.round((day.tokens / max) * 100))}%` }} />
+                        <span>{day.day.slice(5)}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : <p className="card-sub">{t('usage.none')}</p>}
+              {usage?.conversations.length ? (
+                <div className="usage-top">
+                  <div className="card-sub">{t('usage.top')}</div>
+                  {usage.conversations.map((conversation) => (
+                    <div key={conversation.id} className="usage-row">
+                      <span>{conversation.title || conversation.id.slice(0, 8)}</span>
+                      <strong>{conversation.tokens.toLocaleString()}</strong>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
             </div>
 
             <div className="card" id="set-websearch">

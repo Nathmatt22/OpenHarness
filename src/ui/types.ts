@@ -10,6 +10,13 @@ export interface CheckpointInfo { id: string; label: string; created_at: string;
 export interface BrowserStatus { open: boolean; visible: boolean; url: string; title: string; }
 /** Human handoff requested by the agent browser (captcha, login…). */
 export interface BrowserHandoff { reason: string; url: string; }
+/** Local token consumption aggregate (no provider call). */
+export interface UsageSummary {
+  totals: { input: number; output: number; messages: number; estimated: number };
+  days: { day: string; tokens: number; messages: number }[];
+  conversations: { id: string; title: string; tokens: number }[];
+}
+
 /** Sensitive tool waiting for the user's approval. */
 export interface ApprovalRequest { id: string; conversationId: string; tool: string; reason: string; detail: string; }
 /** A discussion folder shown in the sidebar. */
@@ -96,6 +103,7 @@ export interface Invoke {
   (channel: 'approval:respond', data: { id: string; approved: boolean; tool?: string; remember?: boolean }): Promise<{ ok: boolean }>;
   (channel: 'debug:explain', data?: { connectionId?: string }): Promise<{ text: string; logBytes: number }>;
   (channel: 'debug:export'): Promise<{ canceled: boolean; path?: string }>;
+  (channel: 'usage:summary'): Promise<UsageSummary>;
   (channel: 'conversation:delete', data: { id: string }): Promise<boolean>;
   (channel: 'conversation:rename', data: { id: string; title: string }): Promise<boolean>;
   (channel: 'conversation:move', data: { id: string; folderId: string | null }): Promise<boolean>;

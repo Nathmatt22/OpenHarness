@@ -1928,6 +1928,20 @@ app.whenReady().then(() => {
     return true;
   });
 
+  /** Local token usage: totals, last days and top conversations. */
+  register('usage:summary', () => {
+    const totals = database().prepare(
+      'SELECT COALESCE(SUM(input_tokens),0) input, COALESCE(SUM(output_tokens),0) output, COUNT(*) messages, COALESCE(SUM(tokens_estimated),0) estimated FROM messages WHERE output_tokens IS NOT NULL'
+    ).get() as any;
+    const days = database().prepare(
+      'SELECT substr(created_at,1,10) day, SUM(input_tokens+output_tokens) tokens, COUNT(*) messages FROM messages WHERE output_tokens IS NOT NULL GROUP BY day ORDER BY day DESC LIMIT 14'
+    ).all() as any[];
+    const conversations = database().prepare(
+      'SELECT c.id, c.title, SUM(m.input_tokens+m.output_tokens) tokens FROM messages m JOIN conversations c ON c.id=m.conversation_id WHERE m.output_tokens IS NOT NULL GROUP BY c.id ORDER BY tokens DESC LIMIT 8'
+    ).all() as any[];
+    return { totals, days, conversations };
+  });
+
   /** Send the local journal to the model and return a very short diagnosis. */
   register('debug:explain', async (data: any) => {
     const tail = readDebugLogTail(60_000);

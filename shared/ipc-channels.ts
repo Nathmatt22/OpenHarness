@@ -19,7 +19,7 @@ export const INVOKE_CHANNELS = [
   'search:config', 'search:save', 'search:test',
   'browser:status', 'browser:show', 'browser:hide', 'browser:close',
   'approval:respond',
-  'debug:explain', 'debug:export',
+  'debug:explain', 'debug:export', 'usage:summary',
   'folders:create', 'folders:rename', 'folders:delete',
   // chat turns and attachments
   'link:open', 'files:pick', 'edits:list', 'edits:undo',
