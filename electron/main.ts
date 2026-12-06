@@ -924,7 +924,7 @@ async function executeNativeTool(
         case 'browser_scroll': return done(await browserScroll(Number(input.pixels) || 700));
         case 'browser_back': return done(await browserBack());
         case 'browser_screenshot': {
-          const shot = await browserScreenshot();
+          const shot = await browserScreenshot({ show: headed });
           return {
             id: call.id, name: call.name,
             output: `Capture d’écran de la page (${shot.width} px) enregistrée : ${shot.path}. L’image réelle est fournie avec ce résultat.`,

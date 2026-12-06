@@ -52,6 +52,8 @@ function ensureBrowser(): BrowserWindow {
     title: 'OpenHarness — Navigateur',
     backgroundColor: '#101318',
     autoHideMenuBar: true,
+    // Hidden windows still paint, so screenshots work with the headed option off.
+    paintWhenInitiallyHidden: true,
     webPreferences: {
       session: partition,
       contextIsolation: true,
@@ -102,6 +104,35 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 async function settle(win: BrowserWindow, extra = 350): Promise<void> {
   try { await win.webContents.executeJavaScript('document.readyState'); } catch { /* navigating */ }
   await sleep(extra);
+}
+
+/** Resolve on the next main-frame load, or after a bounded timeout. */
+function waitForLoad(win: BrowserWindow, timeout = 3500): Promise<void> {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      win.webContents.removeListener('did-finish-load', finish);
+      resolve();
+    };
+    const timer = setTimeout(finish, timeout);
+    win.webContents.once('did-finish-load', finish);
+  });
+}
+
+/** Run a page script, treating a navigation that destroys the context as success. */
+async function runPageScript(win: BrowserWindow, script: string): Promise<{ ok: boolean; value?: unknown; navigated: boolean }> {
+  try {
+    return { ok: true, value: await win.webContents.executeJavaScript(script, true), navigated: false };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (/destroyed|navigat|execution context|script failed/i.test(message)) {
+      return { ok: false, navigated: true };
+    }
+    throw error;
+  }
 }
 
 async function pageData(win: BrowserWindow): Promise<SnapshotData & { html: string }> {
@@ -205,14 +236,21 @@ export async function browserClick(ref: string): Promise<string> {
     el.click();
     return 'ok';
   })()`;
-  const result = await win.webContents.executeJavaScript(script, true);
-  if (result !== 'ok') {
+  // Register before clicking: a link can navigate before executeJavaScript resolves.
+  const loaded = waitForLoad(win);
+  const outcome = await runPageScript(win, script);
+  if (!outcome.navigated && outcome.value !== 'ok') {
     return `Élément [${target}] introuvable. Prends un nouveau browser_snapshot : les références changent à chaque snapshot.`;
   }
-  await settle(win, 600);
+  await loaded;
+  await settle(win, outcome.navigated ? 300 : 450);
   const data = await pageData(win);
   const challenge = await handoffIfNeeded(win, data);
-  return [`Clic sur [${target}] effectué.`, challenge, `Page : ${data.title || data.url}\nURL : ${data.url}`].filter(Boolean).join('\n');
+  return [
+    outcome.navigated ? `Clic sur [${target}] : navigation déclenchée.` : `Clic sur [${target}] effectué.`,
+    challenge,
+    `Page : ${data.title || data.url}\nURL : ${data.url}`
+  ].filter(Boolean).join('\n');
 }
 
 /** Type into an input/textarea/contenteditable from the latest snapshot. */
@@ -245,9 +283,11 @@ export async function browserType(ref: string, text: string, submit = false): Pr
     submit();` : ''}
     return 'ok';
   })()`;
-  const result = await win.webContents.executeJavaScript(script, true);
-  if (result !== 'ok') return `Élément [${target}] introuvable. Prends un nouveau browser_snapshot.`;
-  await settle(win, submit ? 900 : 250);
+  const loaded = submit ? waitForLoad(win) : Promise.resolve();
+  const outcome = await runPageScript(win, script);
+  if (!outcome.navigated && outcome.value !== 'ok') return `Élément [${target}] introuvable. Prends un nouveau browser_snapshot.`;
+  await loaded;
+  await settle(win, outcome.navigated ? 350 : (submit ? 800 : 250));
   const data = await pageData(win);
   const challenge = await handoffIfNeeded(win, data);
   return [
@@ -288,11 +328,12 @@ export async function browserBack(): Promise<string> {
 }
 
 /** Capture the visible page as JPEG (for the model's vision, bounded). */
-export async function browserScreenshot(): Promise<{ path: string; base64: string; mime: string; width: number }> {
+export async function browserScreenshot(options: { show?: boolean } = {}): Promise<{ path: string; base64: string; mime: string; width: number }> {
   const win = ensureBrowser();
-  showBrowser();
+  if (options.show !== false) showBrowser();
   await settle(win, 200);
   const image = await win.webContents.capturePage();
+  if (image.isEmpty()) throw new BrowserPolicyError('Capture impossible : la page n’est pas encore rendue. Réessaie avec browser_wait.');
   const size = image.getSize();
   const resized = size.width > 1280 ? image.resize({ width: 1280 }) : image;
   const jpeg = resized.toJPEG(72);

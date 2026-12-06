@@ -36,7 +36,7 @@ export function detectChallenge(text: string, html = ''): string {
     [/cloudflare|checking your browser|just a moment\.\.\./, 'vérification Cloudflare'],
     [/verify (that )?you are (a )?human|are you a robot|not a robot/, 'vérification anti-robot'],
     [/unusual traffic|automated (queries|requests)|access denied/, 'blocage anti-bot'],
-    [/two-factor|2fa|verification code|code de vérification/, 'vérification en deux étapes']
+    [/two-factor authentication|enter (your )?2fa code|2fa code|verification code (sent|required)/, 'vérification en deux étapes']
   ];
   for (const [pattern, label] of rules) {
     if (pattern.test(haystack)) return label;

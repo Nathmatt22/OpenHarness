@@ -28,6 +28,12 @@ describe('human challenge detection', () => {
     expect(detectChallenge('Article', '<script>var recaptchaSiteKey = "x";</script>')).toBe('');
     expect(detectChallenge('', '<iframe src="https://www.google.com/recaptcha/api2/anchor"></iframe>')).toBe('captcha');
   });
+
+  it('does not treat a plain mention of 2FA as a challenge', () => {
+    expect(detectChallenge('Activez la 2FA dans vos paramètres de sécurité')).toBe('');
+    expect(detectChallenge('Nous recommandons la 2FA')).toBe('');
+    expect(detectChallenge('Enter your 2FA code')).toMatch(/deux étapes/i);
+  });
 });
 
 describe('snapshot rendering', () => {
