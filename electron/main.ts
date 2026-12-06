@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, ipcMain, safeStorage, dialog, session, shell } from 'electron';
+import { app, BrowserWindow, Menu, ipcMain, safeStorage, dialog, session, shell, clipboard } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -28,7 +28,10 @@ import {
   configureDebugLog, setDebugLogEnabled, logEvent, logError, withLogSuppression,
   debugLogInfo, readDebugLogTail, clearDebugLog, debugLogPath
 } from './debug-log';
+import { fetchLatest, downloadInstaller, installUpdate } from './updater';
 import { TOOL_RESULTS_PREFIX, stripActionLines, type StepKind } from '../shared/tool-results';
+import { replaceArtifactCode } from '../shared/artifacts';
+import { EVENT_CHANNELS, INVOKE_CHANNELS } from '../shared/ipc-channels';
 
 let win: BrowserWindow;
 const controllers = new Map<string, AbortController>();
@@ -37,26 +40,9 @@ const machineWindows = new Map<string, BrowserWindow>();
 /** Machine web-browser windows: key `${machineId}:${index}` → window. */
 const machineBrowsers = new Map<string, BrowserWindow>();
 
-const allowed = new Set([
-  'app:init', 'settings:get', 'settings:set',
-  'connection:save', 'connection:delete', 'connection:test',
-  'conversation:create', 'conversation:list', 'conversation:messages', 'conversation:delete',
-  'conversation:rename', 'conversation:move', 'folders:create', 'folders:rename', 'folders:delete',
-  'link:open', 'files:pick', 'edits:list', 'edits:undo', 'chat:send', 'chat:stop',
-  'agent:save', 'agent:delete',
-  'team:save', 'team:delete', 'team:pickFolder', 'workspace:list', 'workspace:read',
-  'workspace:write', 'workspace:delete', 'workspace:mkdir', 'workspace:run',
-  'vme:create', 'vme:list', 'vme:delete', 'vme:open', 'vme:files',
-  'mcp:list', 'mcp:save', 'mcp:delete', 'mcp:connect', 'mcp:disconnect', 'mcp:status',
-  'skills:list', 'skills:reload', 'skills:read',
-  'teamchat:create', 'teamchat:list', 'teamchat:messages', 'teamchat:send', 'teamchat:stop',
-  'mission:start', 'mission:stop', 'mission:events',
-  'logs:info', 'logs:tail', 'logs:clear', 'logs:reveal'
-]);
-const emittedChannels = new Set([
-  'chat:delta', 'chat:error', 'mission:event', 'mission:done', 'mission:started', 'agent:activity', 'agent:step',
-  'teamchat:turn', 'teamchat:message', 'conversation:updated'
-]);
+// One allowlist for both sides, in shared/ipc-channels.ts.
+const allowed = new Set<string>(INVOKE_CHANNELS);
+const emittedChannels = new Set<string>(EVENT_CHANNELS);
 const isString = (v: unknown): v is string => typeof v === 'string';
 function fail(message: string): never { throw new Error(message); }
 
@@ -101,9 +87,15 @@ function agent(id: string) {
 }
 
 /** Incognito conversations are never written to the debug journal. */
+let incognitoColumnAvailable: boolean | null = null;
 function conversationIsIncognito(id: unknown): boolean {
   if (!isString(id)) return false;
   try {
+    if (incognitoColumnAvailable === null) {
+      incognitoColumnAvailable = (database().prepare('PRAGMA table_info(conversations)').all() as any[])
+        .some((column) => column.name === 'incognito');
+    }
+    if (!incognitoColumnAvailable) return false;
     const row = database().prepare('SELECT incognito FROM conversations WHERE id=?').get(id) as any;
     return row?.incognito === 1;
   } catch { return false; }
@@ -658,7 +650,9 @@ const RESPONSE_STYLE = [
   '- Pour une question d’actualité, de personnes, de classement, de prix ou de chiffres, cherche d’abord (WEB_SEARCH) puis lis une page (WEB_READ) : ne refuse jamais sans avoir tenté une recherche.',
   '- N’invente jamais un chiffre, un prix ou le contenu d’une page : si une recherche échoue, dis ce qui a échoué en une phrase et propose ce que tu sais vraiment.',
   '- Ne recopie jamais le contenu brut d’une page ou d’un outil dans ta réponse : résume l’essentiel et cite la source naturellement.',
-  '- N’écris une ligne d’action que si elle est nécessaire.'
+  '- N’écris une ligne d’action que si elle est nécessaire.',
+  '- Quand l’utilisateur demande une interface, une page, un visuel ou un petit outil (chronomètre, calculatrice, tableau de bord, jeu simple…), réponds avec UN seul bloc ```html autonome : HTML, CSS et JavaScript dans le même fichier. N’utilise ni React, ni JSX/TSX, ni Tailwind CDN, ni aucune dépendance externe — l’application l’affiche comme un artefact avec aperçu interactif. Un court texte autour du bloc suffit.',
+  '- Si l’utilisateur demande explicitement du React, fournis le composant en ```jsx, puis propose la même chose en ```html autonome prévisualisable.'
 ].join('\n');
 
 /**
@@ -973,6 +967,7 @@ app.whenReady().then(() => {
     endpoints: providerEndpoint('claude') && providerEndpoint('openai')
       ? { claude: providerEndpoint('claude'), openai: providerEndpoint('openai') }
       : undefined,
+    version: typeof app.getVersion === 'function' ? app.getVersion() : '0.0.0',
     encryptionAvailable: safeStorage.isEncryptionAvailable()
   }));
 
@@ -999,6 +994,51 @@ app.whenReady().then(() => {
     if (p.key.trim() === 'debug.logging') setDebugLogEnabled(value === '1');
     logEvent('settings', 'set', { key: p.key.trim(), value });
     return true;
+  });
+
+  // Text clipboard for the renderer's right-click menu: the sandboxed renderer
+  // cannot read or write the system clipboard itself.
+  register('clipboard:read', () => clipboard.readText().slice(0, 1_000_000));
+  register('clipboard:write', (p: any) => {
+    if (!isString(p?.text)) fail('Texte invalide.');
+    clipboard.writeText(p.text.slice(0, 1_000_000));
+    return true;
+  });
+
+  // Desktop updates, mirroring the Android updater: the latest GitHub release
+  // is compared with the running version, then the installer for this platform
+  // is downloaded and handed to the OS. The check is cached for ten minutes so
+  // reopening Settings does not spend the anonymous GitHub quota.
+  let updateCache: { at: number; info: Awaited<ReturnType<typeof fetchLatest>> } | null = null;
+  let pendingInstaller = '';
+  register('update:check', async () => {
+    if (updateCache && Date.now() - updateCache.at < 10 * 60 * 1000) return updateCache.info;
+    const info = await fetchLatest(typeof app.getVersion === 'function' ? app.getVersion() : '0.0.0');
+    updateCache = { at: Date.now(), info };
+    return info;
+  });
+  register('update:download', async (p: any) => {
+    if (!p?.info || !isString(p.info.url) || !isString(p.info.asset)) fail('Mise à jour inconnue.');
+    const file = await downloadInstaller(
+      {
+        version: String(p.info.version ?? ''),
+        notes: String(p.info.notes ?? ''),
+        asset: p.info.asset,
+        url: p.info.url,
+        size: Number(p.info.size) || 0
+      },
+      path.join(app.getPath('temp'), 'openharness-updates'),
+      (percent) => emit('update:progress', { percent })
+    );
+    pendingInstaller = file;
+    return { path: file, name: p.info.asset };
+  });
+  register('update:install', async () => {
+    if (!pendingInstaller) fail('Téléchargez d’abord la mise à jour.');
+    const result = await installUpdate(pendingInstaller);
+    // The installer needs the app gone before replacing its files.
+    if (result === 'installer' || result === 'appimage') setTimeout(() => app.quit(), 800);
+    return result;
   });
 
   register('connection:save', (p: any) => {
@@ -1134,6 +1174,53 @@ app.whenReady().then(() => {
     return true;
   });
 
+  /**
+   * Artifacts: open a generated page in the user's real browser. The renderer
+   * sends the final document (SVG already wrapped); it is written to a temp
+   * file because `shell.openExternal` refuses data: URLs.
+   */
+  register('artifact:open', async (p: any) => {
+    const html = isString(p?.html) ? p.html : '';
+    const name = isString(p?.name) ? p.name : 'artifact';
+    if (!html.trim()) fail('Artefact vide.');
+    if (html.length > 2_000_000) fail('Artefact trop volumineux (2 Mo maximum).');
+    const base = name.toLowerCase()
+      .replace(/[^a-z0-9._-]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .replace(/\.(html?|svg)$/i, '')
+      .slice(0, 60) || 'artifact';
+    const file = path.join(app.getPath('temp'), 'openharness-artifacts', `${Date.now()}-${base}.html`);
+    try {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, html, 'utf8');
+      const error = await shell.openPath(file);
+      if (error) fail(error);
+      logEvent('artifact', 'open', { bytes: html.length });
+    } catch (error) {
+      logError('artifact', 'open.failed', error, { bytes: html.length });
+      throw error;
+    }
+    return true;
+  });
+
+  /** Artifacts: persist an edited HTML block inside the message that holds it. */
+  register('artifact:save', (p: any) => {
+    const id = isString(p?.messageId) ? p.messageId : '';
+    const index = Number(p?.index);
+    const code = isString(p?.code) ? p.code : '';
+    if (!id) fail('Message inconnu.');
+    if (!Number.isInteger(index) || index < 1) fail('Artefact inconnu.');
+    if (!code.trim()) fail('Artefact vide.');
+    if (code.length > 2_000_000) fail('Artefact trop volumineux (2 Mo maximum).');
+    const row = database().prepare('SELECT content FROM messages WHERE id=?').get(id) as any;
+    if (!row) fail('Message introuvable.');
+    const content = replaceArtifactCode(String(row.content ?? ''), index, code);
+    if (content === null) fail('Artefact introuvable dans ce message.');
+    database().prepare('UPDATE messages SET content=? WHERE id=?').run(content, id);
+    logEvent('artifact', 'save', { messageId: id, index, bytes: code.length });
+    return { content };
+  });
+
   /* ── optional debug journal (settings → Journal) ───────────────────── */
   register('logs:info', () => debugLogInfo());
   register('logs:tail', (p: any) => {
@@ -1212,7 +1299,7 @@ app.whenReady().then(() => {
     try {
       const result = await withLogSuppression(incognito, () => runAgentTurn(p.conversationId, a.instructions,
         { folders: [], writable: new Set(), allowRun: false }, signal.signal, { agentId: p.agentId, extraSystem: intro }));
-      if (!incognito) void autoTitle(p.conversationId);
+      void autoTitle(p.conversationId);
       return result;
     } catch (e) {
       emit('chat:error', { id: p.conversationId, error: String(e instanceof Error ? e.message : e) });

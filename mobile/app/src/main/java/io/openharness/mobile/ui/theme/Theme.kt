@@ -138,10 +138,26 @@ val GptLightTokens = Tokens(
     accentInk = Color(0xFFFFFFFF)
 )
 
-fun tokensFor(style: ThemeStyle, light: Boolean): Tokens = when (style) {
-    ThemeStyle.HARNESS -> if (light) LightTokens else DarkTokens
-    ThemeStyle.CLAUDE -> if (light) ClaudeLightTokens else ClaudeDarkTokens
-    ThemeStyle.GPT -> if (light) GptLightTokens else GptDarkTokens
+/**
+ * AMOLED switch, same rule as the desktop CSS: absolute black on every dark
+ * palette, absolute white on every light one, whatever the interface identity.
+ */
+fun tokensFor(style: ThemeStyle, light: Boolean, amoled: Boolean = false): Tokens {
+    val base = when (style) {
+        ThemeStyle.HARNESS -> if (light) LightTokens else DarkTokens
+        ThemeStyle.CLAUDE -> if (light) ClaudeLightTokens else ClaudeDarkTokens
+        ThemeStyle.GPT -> if (light) GptLightTokens else GptDarkTokens
+    }
+    if (!amoled) return base
+    return if (light) base.copy(
+        bg = Color(0xFFFFFFFF), surface = Color(0xFFFFFFFF),
+        surface2 = Color(0xFFF3F5F4), surface3 = Color(0xFFE6E9E8),
+        line = Color(0xFFD8DEDB), lineStrong = Color(0xFFB7C1BC)
+    ) else base.copy(
+        bg = Color(0xFF000000), surface = Color(0xFF07090A),
+        surface2 = Color(0xFF101315), surface3 = Color(0xFF181C1F),
+        line = Color(0xFF1F2429), lineStrong = Color(0xFF333A40)
+    )
 }
 
 val LocalTokens = androidx.compose.runtime.staticCompositionLocalOf { DarkTokens }
@@ -150,9 +166,10 @@ val LocalTokens = androidx.compose.runtime.staticCompositionLocalOf { DarkTokens
 fun HarnessTheme(
     light: Boolean = isSystemInDarkTheme().not(),
     style: ThemeStyle = ThemeStyle.HARNESS,
+    amoled: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    val tokens = tokensFor(style, light)
+    val tokens = tokensFor(style, light, amoled)
     val scheme = if (light) {
         lightColorScheme(
             primary = tokens.accent, background = tokens.bg, surface = tokens.surface,

@@ -1,0 +1,49 @@
+/**
+ * IPC allowlists shared by the Electron main process and the preload bridge.
+ *
+ * Both sides used to carry their own copy, and a channel added to one list but
+ * not the other is rejected in the renderer with "IPC method not allowed"
+ * (this is how `files:pick` broke). There is now a single source of truth.
+ */
+export const INVOKE_CHANNELS = [
+  // application
+  'app:init',
+  'settings:get', 'settings:set',
+  // connections
+  'connection:save', 'connection:delete', 'connection:test',
+  // conversations and folders
+  'conversation:create', 'conversation:list', 'conversation:messages',
+  'conversation:delete', 'conversation:rename', 'conversation:move',
+  'folders:create', 'folders:rename', 'folders:delete',
+  // chat turns and attachments
+  'link:open', 'files:pick', 'edits:list', 'edits:undo',
+  'chat:send', 'chat:stop',
+  // artifacts (interactive HTML previews)
+  'artifact:open', 'artifact:save',
+  // agents and teams
+  'agent:save', 'agent:delete',
+  'team:save', 'team:delete', 'team:pickFolder',
+  'workspace:list', 'workspace:read', 'workspace:write',
+  'workspace:delete', 'workspace:mkdir', 'workspace:run',
+  // virtual machines
+  'vme:create', 'vme:list', 'vme:delete', 'vme:open', 'vme:files',
+  // MCP servers and skills
+  'mcp:list', 'mcp:save', 'mcp:delete', 'mcp:connect', 'mcp:disconnect', 'mcp:status',
+  'skills:list', 'skills:reload', 'skills:read',
+  // team chat and missions
+  'teamchat:create', 'teamchat:list', 'teamchat:messages', 'teamchat:send', 'teamchat:stop',
+  'mission:start', 'mission:stop', 'mission:events',
+  // diagnostics, clipboard, updates
+  'logs:info', 'logs:tail', 'logs:clear', 'logs:reveal',
+  'clipboard:read', 'clipboard:write',
+  'update:check', 'update:download', 'update:install'
+] as const;
+
+export const EVENT_CHANNELS = [
+  'chat:delta', 'chat:error',
+  'mission:event', 'mission:done', 'mission:started',
+  'agent:activity', 'agent:step',
+  'teamchat:turn', 'teamchat:message',
+  'conversation:updated',
+  'update:progress'
+] as const;

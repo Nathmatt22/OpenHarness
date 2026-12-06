@@ -1,5 +1,63 @@
 # Changelog
 
+## 0.9.7 - Correctif : pont IPC rétabli (preload sandboxé)
+
+- La 0.9.6 rendait le pont IPC muet : le preload important désormais un module local (`../shared/ipc-channels`), or un preload **sandboxé** ne peut require que `electron` et quelques modules internes. Le script échouait entièrement, `window.openharness` disparaissait et chaque action répondait « aucun pont IPC ici ».
+- Le preload redevient autonome : ses listes de canaux sont écrites sur place, avec `files:pick` et `team:pickFolder`. Le processus principal continue de lire la liste partagée.
+- Deux tests empêchent le retour du problème : aucun import local dans le preload, et listes du preload strictement identiques à `shared/ipc-channels.ts`.
+- Important : dans la 0.9.6, la page Paramètres ne peut pas vérifier les mises à jour (le pont manque). Il faut installer la 0.9.7 manuellement depuis la release pour retrouver un pont fonctionnel.
+
+## 0.9.6 - Correctif : bouton « joindre un fichier »
+
+- Le bouton d’attachement échouait avec « IPC method not allowed » : le canal `files:pick` existait dans le processus principal mais manquait dans la liste autorisée du pont preload, qui rejetait l’appel avant de l’envoyer.
+- Les listes de canaux IPC (méthodes et événements) sont désormais définies une seule fois dans `shared/ipc-channels.ts` et lues par les deux côtés : une méthode ne peut plus être déclarée d’un côté et refusée de l’autre.
+- Un test lit les appels `api()` des écrans et vérifie que chaque canal utilisé est autorisé (méthodes et abonnements), pour que cette classe de panne ne revienne pas.
+
+## 0.9.5 - Vérification et installation des mises à jour sur ordinateur
+
+- **Paramètres → Mises à jour** (Windows, Linux, macOS) : la version installée est affichée, la dernière release GitHub du dépôt est vérifiée automatiquement à l’ouverture de la page (et manuellement avec « Vérifier les mises à jour »), avec un cache de dix minutes.
+- **Nouveautés et téléchargement** : la version disponible, sa taille et les notes de release sont affichées ; le téléchargement se fait dans l’application avec un pourcentage en direct et ne laisse jamais un fichier incomplet utilisable.
+- **Installation dans l’app** : sur Windows l’installeur NSIS est lancé puis l’application se ferme pour laisser remplacer ses fichiers ; sur Linux l’AppImage en cours est remplacée et relancée ; sur macOS le dmg est ouvert pour glisser OpenHarness dans Applications ; ailleurs le fichier est révélé dans son dossier.
+- La vérification utilise la même source que l’édition Android (dernière release du dépôt, installeur choisi selon la plateforme et l’architecture), sans store ni navigateur.
+- Vérifié par tests (111/111, dont la comparaison de versions et le choix de l’installeur), typecheck et build ; le téléchargement et les installeurs eux-mêmes n’ont pas pu être exécutés dans cet environnement.
+
+## 0.9.4 - Mêmes thèmes et mêmes réglages sur ordinateur et Android
+
+- **Thème GPT sur ordinateur** : l’édition bureau propose maintenant, comme Android, les trois identités OpenHarness, **Claude** et **GPT**, chacune en sombre et en clair. GPT reprend les gris de ChatGPT et son vert, avec les mêmes rayons de coins arrondis.
+- **AMOLED sur Android** : en plus des trois thèmes, un interrupteur AMOLED rend les fonds noirs absolus sur les thèmes sombres et blancs purs sur les thèmes clairs, exactement comme sur ordinateur.
+- **Connexions API modifiables sur Android** : bouton « Modifier » sur chaque connexion, formulaire rechargé (nom, type, Base URL, modèle) et mise à jour sur place ; une clé API laissée vide conserve la clé chiffrée existante.
+- **Équipes modifiables sur Android** : « Modifier » recharge le nom, les agents cochés et les dossiers assignés de l’équipe, puis « Mettre à jour l’équipe » enregistre les changements.
+- Les deux éditions partagent donc les mêmes thèmes (OpenHarness, Claude, GPT × sombre/clair, plus AMOLED) et les mêmes formulaires de modification des connexions et des équipes.
+- Restent propres à l’édition bureau, faute d’équivalent mobile : mode incognito, titres automatiques, journal de débogage, environnements virtuels d’équipe, serveurs MCP stdio, écriture/dossier et lancement d’applications.
+
+## 0.9.3 - Connexions et équipes modifiables, clic droit copier/coller
+
+- **Connexions API modifiables** : chaque connexion de Paramètres → Connexions API a un bouton « Modifier » qui recharge son nom, son type, sa Base URL et son modèle dans le formulaire. La clé API laissée vide conserve la clé chiffrée existante ; le bouton devient « Mettre à jour la connexion » et un bouton Annuler revient à la création.
+- **Équipes modifiables** : le même bouton « Modifier » sur une équipe recharge son nom, ses agents participants, ses dossiers assignés, le lancement d’applications et son environnement virtuel, puis met à jour l’équipe existante au lieu d’en créer une seconde.
+- **Serveurs MCP modifiables** : « Modifier » préremplit le nom (verrouillé) et la configuration JSON pour corriger un serveur existant, puis « Mettre à jour le serveur ».
+- **Menu contextuel Copier / Coller** : un clic droit dans un champ de texte, une zone de saisie ou sur du texte sélectionné ouvre un menu avec Couper, Copier, Coller et Tout sélectionner, dans la langue de l’interface. Il n’apparaît pas sur les conversations et dossiers de la barre latérale, qui gardent leur propre menu.
+- Presse-papiers lu et écrit par le processus principal (canaux IPC `clipboard:read` / `clipboard:write`), le rendu restant isolé.
+- Vérifié par tests (105/105), typecheck et build ; l’interface n’a pas été lancée ici (pas d’écran dans cet environnement).
+
+## 0.9.2 - Titres automatiques, mode incognito et journal de débogage
+
+- **Titres automatiques** : après le premier échange, l’IA nomme la conversation en 2 à 5 mots. Un titre choisi à la main n’est jamais écrasé, et les conversations incognito et les tchats d’équipe sont exclus. La barre latérale se met à jour dès que le titre arrive.
+- **Mode incognito** : un bouton « Nouvelle conversation » avec l’icône fantôme ouvre une conversation masquée de l’historique, supprimée dès qu’on la quitte (autre conversation, équipe, agents, paramètres, nouvelle conversation) et purgée au démarrage comme à la fermeture de l’application. Une bannière le signale dans le chat.
+- **Journal de débogage** : dans Paramètres → Journal de débogage, un journal local facultatif et désactivé par défaut. Il enregistre requêtes et réponses complètes des modèles, usage et durée, actions des agents (recherche web, MCP, skills, fichiers, VM), navigations web (DNS, redirections, contenu brut et extrait), ouvertures de liens et erreurs IPC ou de rendu avec pile d’appels. Fichier `<userData>/logs/openharness-debug.log`, rotation à 25 Mo, boutons Ouvrir le dossier / Rafraîchir / Effacer et aperçu des dernières entrées.
+- **Journal et sécurité** : clés API, jetons, cookies, mots de passe et identifiants d’URL masqués, pièces jointes binaires remplacées par leur taille, et les conversations incognito ne sont jamais journalisées.
+- **Android** : `versionCode` 18 et `versionName` 0.9.2.
+
+## 0.9.1 - Réponses naturelles, pièces jointes et annulation des écritures
+
+- **Réponses naturelles** : les agents intégrés ne récitent plus le gabarit « Faits / Incertitudes / Hypothèses ». Leurs instructions sont rafraîchies au démarrage, les étiquettes sont interdites dans le contrat commun, le prompt demande d’enchaîner les recherches avant de rédiger, et les réponses intermédiaires entre deux actions ne s’affichent plus comme des bulles séparées.
+- **Pièces jointes** : images, PDF et fichiers texte dans le chat simple et le tchat d’équipe (4 fichiers, 8 Mo), stockés avec le message et réaffichés dans les bulles. Claude reçoit images et PDF nativement, OpenAI reçoit images et texte.
+- **Annulation des écritures** : un journal `file_edits` restaure le contenu précédent, recrée un fichier supprimé ou retire un dossier créé. Boutons « ↺ Annuler » dans le tchat d’équipe et sur la page Équipes.
+- **Liens** : les URL des étapes `WEB_READ` et les liens http(s) des réponses s’ouvrent dans le navigateur système.
+- **Correctifs** : AMOLED fonctionne avec Claude sombre ; le bouton « pause » du menu devient une croix et le menu un hamburger.
+- **Releases automatiques** : chaque push sur `main` publie désormais une release (bump de version automatique si le push n’en contient pas), avec les installeurs Windows, Linux, macOS Intel/Apple Silicon et les APK.
+- **Android** : `versionCode` 17 et `versionName` 0.9.1.
+- Limites connues : les commandes `RUN` ne sont pas annulables, et le journal d’annulation n’est pas encore exposé sur toutes les pages.
+
 ## 0.9.0 - Agents dédiés, dossiers de discussions et texte fluide
 
 - **Page Agents** : « Agents » quitte les paramètres pour une page dédiée. On y crée un agent (nom, rôle, icône, instructions système), on le modifie et on le supprime depuis sa carte, avec un état vide clair. Les agents personnalisés restent disponibles dans le sélecteur de conversation.
@@ -8,7 +66,23 @@
 - **Clic droit sur une conversation** : menu contextuel avec « Créer un dossier », « Mettre dans un dossier existant » (ou « Sans dossier »), « Renommer » et « Supprimer » en rouge, avec boîtes de dialogue intégrées.
 - **Génération plus fluide** : le texte diffusé est révélé image par image à un rythme régulier au lieu d’apparaître par paquets réseau, avec un curseur qui respire, une transition douce sur le dernier bloc et des animations d’apparition retravaillées — désactivées si le système demande moins de mouvement.
 - **Base de données** : nouvelle table `folders` et colonne `conversations.folder_id`, migrées automatiquement au démarrage.
-- **Android** : `versionCode` 14 et `versionName` 0.9.0 pour que la mise à jour intégrée propose cette release.
+- **Android** : `versionCode` 16 et `versionName` 0.9.0 pour que la mise à jour intégrée propose cette release.
+
+## 0.8.4 - Deux dmg macOS, un pour Intel et un pour Apple Silicon
+
+- **La vraie cause sur Mac Intel** : les dmg 0.8.1 et 0.8.2 ne contenaient qu’une tranche **arm64**. Le dmg « universel » de 0.8.3 corrigeait le binaire principal, mais le module natif `better_sqlite3.node` embarqué restait arm64 : sur un Mac Intel, l’application se serait arrêtée dès l’ouverture de la base de données.
+- **Correction** : deux images disque sont maintenant compilées chacune nativement sur son architecture, donc avec le bon module SQLite — `OpenHarness-0.8.4-x64.dmg` pour les Mac Intel et `OpenHarness-0.8.4-arm64.dmg` pour les Mac Apple Silicon. Les deux workflows de release (tag et publication automatique) produisent et attachent les deux fichiers.
+- Contrôlé en extrayant les images publiées : binaire principal et `better_sqlite3.node` dans l’architecture annoncée pour chacune.
+- Le reste est identique à 0.8.3.
+
+## 0.8.3 - Le dmg macOS tourne aussi sur Mac Intel, recherche web et suivi d’usage
+
+- **dmg universel** : les versions 0.8.1 et 0.8.2 étaient compilées sur un runner macOS Apple Silicon et ne contenaient que la tranche **arm64**. Sur un Mac Intel (x86_64), macOS refuse alors l’application (« non prise en charge sur ce type de Mac »). La configuration macOS construit maintenant une application **universelle** (arm64 + x86_64), fusionnée avec `@electron/universal` : un seul dmg pour les Mac Intel et Apple Silicon, module natif `better-sqlite3` compris.
+- **Recherche web réelle** : le marqueur `WEB_SEARCH:` interroge DuckDuckGo (HTML puis version légère) et bascule sur Wikipédia si besoin ; les résultats reviennent en titres, extraits et liens que l’agent peut ouvrir avec `WEB_READ`.
+- **Suivi d’usage** : chaque réponse indique les tokens entrée/sortie et sa durée, le fil affiche le total de la conversation, et une mention signale les comptages estimés. Réglable dans Paramètres → Usage.
+- **Thème AMOLED** : une case dans Paramètres → Thème force les noirs purs sur les thèmes sombres et les blancs purs sur les thèmes clairs, pour toutes les identités ; le choix est mémorisé.
+- **Équipe en direct** : chaque tour d’agent s’affiche dès qu’il est écrit au lieu d’attendre la fin de la mission.
+- **Intro du harness déplacée** : le rappel des capacités (web, MCP, skills) part dans le prompt système au lieu du premier message de l’utilisateur, et les conversations existantes sont nettoyées à l’affichage.
 
 ## 0.8.2 - Interface menthe et ardoise, activité dépliable
 

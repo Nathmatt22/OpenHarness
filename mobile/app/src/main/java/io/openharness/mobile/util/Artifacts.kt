@@ -1,0 +1,107 @@
+package io.openharness.mobile.util
+
+/** One piece of an answer: plain text, or a previewable HTML/SVG artifact. */
+sealed class MessagePart {
+    data class Text(val value: String) : MessagePart()
+
+    data class Artifact(
+        val index: Int,
+        val lang: String,
+        val title: String,
+        val code: String,
+        /** Still streaming (unterminated fence): the card is shown, preview disabled. */
+        val open: Boolean
+    ) : MessagePart()
+}
+
+/**
+ * Artifacts — the same rules as `shared/artifacts.ts` on the desktop build:
+ * a fenced ```html / ```svg block of an assistant answer becomes a card whose
+ * preview runs in an isolated WebView (see ui/ArtifactView.kt).
+ */
+object Artifacts {
+    private val artifactLangs = setOf("html", "htm", "svg")
+    private val fenceLine = Regex("^\\s*```([^\\s`]*)\\s*$")
+    private val closingFence = Regex("^\\s*```\\s*$")
+
+    /**
+     * Split an answer into text and artifact parts. Everything outside an
+     * artifact fence is returned verbatim; regular ```js / ```python blocks
+     * keep their usual code-block rendering.
+     */
+    fun extract(source: String): List<MessagePart> {
+        val lines = source.replace("\r\n", "\n").replace('\r', '\n').split('\n')
+        val parts = mutableListOf<MessagePart>()
+        val buffer = mutableListOf<String>()
+        var count = 0
+
+        fun flush() {
+            if (buffer.isEmpty()) return
+            val value = buffer.joinToString("\n").trim('\n')
+            buffer.clear()
+            if (value.isNotBlank()) parts.add(MessagePart.Text(value))
+        }
+
+        var cursor = 0
+        while (cursor < lines.size) {
+            val lang = fenceLine.find(lines[cursor])?.groupValues?.get(1)?.lowercase()
+            if (lang == null) {
+                buffer.add(lines[cursor])
+                cursor += 1
+                continue
+            }
+            var end = cursor + 1
+            while (end < lines.size && !closingFence.matches(lines[end])) end += 1
+            val closed = end < lines.size
+            val body = lines.subList(cursor + 1, end).joinToString("\n")
+            if (lang in artifactLangs) {
+                flush()
+                count += 1
+                parts.add(
+                    MessagePart.Artifact(
+                        index = count,
+                        lang = if (lang == "svg") "svg" else "html",
+                        title = title(body),
+                        code = body,
+                        open = !closed
+                    )
+                )
+                cursor = if (closed) end + 1 else end
+            } else {
+                val last = if (closed) end else lines.size - 1
+                for (i in cursor..last) buffer.add(lines[i])
+                cursor = if (closed) end + 1 else end
+            }
+        }
+        flush()
+        return parts
+    }
+
+    /** Title from `<!-- title: … -->`, <title> or the first <h1>. */
+    fun title(code: String): String {
+        fun strip(raw: String): String = raw
+            .replace(Regex("<[^>]*>"), " ")
+            .replace(Regex("&[a-zA-Z#0-9]+;"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+            .take(80)
+
+        Regex("<!--\\s*(?:title|titre)\\s*:\\s*([\\s\\S]*?)\\s*-->", RegexOption.IGNORE_CASE)
+            .find(code)?.let { return strip(it.groupValues[1]) }
+        Regex("<title[^>]*>([\\s\\S]*?)</title>", RegexOption.IGNORE_CASE)
+            .find(code)?.let { return strip(it.groupValues[1]) }
+        Regex("<h1[^>]*>([\\s\\S]*?)</h1>", RegexOption.IGNORE_CASE)
+            .find(code)?.let { return strip(it.groupValues[1]) }
+        return ""
+    }
+
+    /** Document loaded by the preview WebView (SVG gets a minimal host page). */
+    fun document(part: MessagePart.Artifact): String {
+        if (part.lang == "html") return part.code
+        return "<!doctype html><html><head><meta charset=\"utf-8\">"
+            .plus("<style>html,body{margin:0;height:100%;display:grid;place-items:center;background:#fff}")
+            .plus("svg{max-width:100%;max-height:100%}</style></head><body>")
+            .plus(part.code)
+            .plus("</body></html>")
+    }
+}

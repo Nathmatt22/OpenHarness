@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.openharness.mobile.data.ChatMessage
+import io.openharness.mobile.util.MessagePart
 import io.openharness.mobile.ui.theme.LocalTokens
 import io.openharness.mobile.ui.theme.Tokens
 
@@ -73,6 +74,7 @@ fun ClaudeChat(state: UiState, vm: AppViewModel) {
     val listState = rememberLazyListState()
     val messages = chatMessages(state)
     val agent = state.data.agents.firstOrNull { it.id == state.agentId } ?: state.data.agents.firstOrNull()
+    var openArtifact by remember { mutableStateOf<MessagePart.Artifact?>(null) }
 
     LaunchedEffect(messages.size, state.streaming.length) {
         if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
@@ -92,7 +94,10 @@ fun ClaudeChat(state: UiState, vm: AppViewModel) {
                     verticalArrangement = Arrangement.spacedBy(22.dp)
                 ) {
                     itemsIndexed(messages) { _, message ->
-                        ClaudeMessage(message, agent?.name ?: "Claude", tokens, vm)
+                        ClaudeMessage(
+                            message, agent?.name ?: "Claude", tokens,
+                            onOpenArtifact = { openArtifact = it }, vm = vm
+                        )
                     }
                 }
             }
@@ -100,6 +105,10 @@ fun ClaudeChat(state: UiState, vm: AppViewModel) {
 
         ChatError(state, tokens)
         ClaudeComposer(state, vm)
+
+        openArtifact?.let { part ->
+            ArtifactDialog(part, tokens, { key -> vm.t(key) }) { openArtifact = null }
+        }
     }
 }
 
@@ -140,7 +149,13 @@ private fun ClaudeGreeting(tokens: Tokens, vm: AppViewModel) {
 }
 
 @Composable
-private fun ClaudeMessage(message: ChatMessage, agentName: String, tokens: Tokens, vm: AppViewModel) {
+private fun ClaudeMessage(
+    message: ChatMessage,
+    agentName: String,
+    tokens: Tokens,
+    onOpenArtifact: (MessagePart.Artifact) -> Unit,
+    vm: AppViewModel
+) {
     if (message.role == "user") {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             Box(
@@ -150,7 +165,14 @@ private fun ClaudeMessage(message: ChatMessage, agentName: String, tokens: Token
                     .background(tokens.surface2)
                     .padding(horizontal = 15.dp, vertical = 12.dp)
             ) {
-                Text(message.content, color = tokens.text, fontSize = 14.5.sp, lineHeight = 21.sp)
+                MessageContent(
+                    content = message.content,
+                    tokens = tokens,
+                    fontSize = 14.5.sp,
+                    lineHeight = 21.sp,
+                    t = { key -> vm.t(key) },
+                    onOpenArtifact = onOpenArtifact
+                )
             }
         }
         return
@@ -173,7 +195,14 @@ private fun ClaudeMessage(message: ChatMessage, agentName: String, tokens: Token
                 message.id == "thinking" -> ThinkingStatus(tokens, vm.phrases())
                 message.content.isEmpty() -> Text("…", color = tokens.text3, fontSize = 14.5.sp)
                 else -> {
-                    Text(message.content, color = tokens.text, fontSize = 14.5.sp, lineHeight = 22.sp)
+                    MessageContent(
+                        content = message.content,
+                        tokens = tokens,
+                        fontSize = 14.5.sp,
+                        lineHeight = 22.sp,
+                        t = { key -> vm.t(key) },
+                        onOpenArtifact = onOpenArtifact
+                    )
                     if (message.id == "streaming") {
                         Spacer(Modifier.height(8.dp))
                         StreamingDots(tokens)
@@ -256,6 +285,7 @@ fun GptChat(state: UiState, vm: AppViewModel) {
     val tokens = LocalTokens.current
     val listState = rememberLazyListState()
     val messages = chatMessages(state)
+    var openArtifact by remember { mutableStateOf<MessagePart.Artifact?>(null) }
 
     LaunchedEffect(messages.size, state.streaming.length) {
         if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
@@ -301,7 +331,7 @@ fun GptChat(state: UiState, vm: AppViewModel) {
                     verticalArrangement = Arrangement.spacedBy(18.dp)
                 ) {
                     itemsIndexed(messages) { _, message ->
-                        GptMessage(message, tokens, vm)
+                        GptMessage(message, tokens, onOpenArtifact = { openArtifact = it }, vm = vm)
                     }
                 }
             }
@@ -309,11 +339,20 @@ fun GptChat(state: UiState, vm: AppViewModel) {
 
         ChatError(state, tokens)
         GptComposer(state, vm)
+
+        openArtifact?.let { part ->
+            ArtifactDialog(part, tokens, { key -> vm.t(key) }) { openArtifact = null }
+        }
     }
 }
 
 @Composable
-private fun GptMessage(message: ChatMessage, tokens: Tokens, vm: AppViewModel) {
+private fun GptMessage(
+    message: ChatMessage,
+    tokens: Tokens,
+    onOpenArtifact: (MessagePart.Artifact) -> Unit,
+    vm: AppViewModel
+) {
     if (message.role == "user") {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             Box(
@@ -323,7 +362,14 @@ private fun GptMessage(message: ChatMessage, tokens: Tokens, vm: AppViewModel) {
                     .background(tokens.surface2)
                     .padding(horizontal = 16.dp, vertical = 11.dp)
             ) {
-                Text(message.content, color = tokens.text, fontSize = 15.sp, lineHeight = 22.sp)
+                MessageContent(
+                    content = message.content,
+                    tokens = tokens,
+                    fontSize = 15.sp,
+                    lineHeight = 22.sp,
+                    t = { key -> vm.t(key) },
+                    onOpenArtifact = onOpenArtifact
+                )
             }
         }
         return
@@ -333,7 +379,14 @@ private fun GptMessage(message: ChatMessage, tokens: Tokens, vm: AppViewModel) {
             message.id == "thinking" -> ThinkingStatus(tokens, vm.phrases(), fontSize = 13)
             message.content.isEmpty() -> Text("…", color = tokens.text3, fontSize = 15.sp)
             else -> {
-                Text(message.content, color = tokens.text, fontSize = 15.sp, lineHeight = 23.sp)
+                MessageContent(
+                    content = message.content,
+                    tokens = tokens,
+                    fontSize = 15.sp,
+                    lineHeight = 23.sp,
+                    t = { key -> vm.t(key) },
+                    onOpenArtifact = onOpenArtifact
+                )
                 if (message.id == "streaming") {
                     Spacer(Modifier.height(8.dp))
                     StreamingDots(tokens)

@@ -29,6 +29,10 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,6 +44,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.openharness.mobile.data.ChatMessage
+import io.openharness.mobile.util.MessagePart
 import io.openharness.mobile.ui.theme.LocalTokens
 import io.openharness.mobile.ui.theme.ThemeStyle
 
@@ -58,6 +63,8 @@ private fun HarnessChat(state: UiState, vm: AppViewModel) {
     val tokens = LocalTokens.current
     val listState = rememberLazyListState()
     val agent = state.data.agents.firstOrNull { it.id == state.agentId } ?: state.data.agents.firstOrNull()
+    // The artifact previewed full-screen from this thread, if any.
+    var openArtifact by remember { mutableStateOf<MessagePart.Artifact?>(null) }
 
     val visible = when {
         state.streaming.isNotEmpty() -> state.messages.filterIndexed { i, m ->
@@ -84,7 +91,10 @@ private fun HarnessChat(state: UiState, vm: AppViewModel) {
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     itemsIndexed(visible) { _, message ->
-                        MessageBubble(message, agent?.icon ?: "sparkles", agent?.name ?: "OpenHarness", vm)
+                        MessageBubble(
+                            message, agent?.icon ?: "sparkles", agent?.name ?: "OpenHarness",
+                            onOpenArtifact = { openArtifact = it }, vm = vm
+                        )
                     }
                 }
             }
@@ -115,6 +125,10 @@ private fun HarnessChat(state: UiState, vm: AppViewModel) {
 
         Composer(state, vm, agent?.name)
         Spacer(Modifier.height(10.dp))
+
+        openArtifact?.let { part ->
+            ArtifactDialog(part, tokens, { key -> vm.t(key) }) { openArtifact = null }
+        }
     }
 }
 
@@ -205,6 +219,7 @@ private fun MessageBubble(
     message: ChatMessage,
     agentIcon: String,
     agentName: String,
+    onOpenArtifact: (MessagePart.Artifact) -> Unit,
     vm: AppViewModel
 ) {
     val tokens = LocalTokens.current
@@ -252,11 +267,13 @@ private fun MessageBubble(
             ) {
                 Column {
                     if (message.content.isNotEmpty()) {
-                        Text(
-                            message.content,
-                            color = tokens.text,
+                        MessageContent(
+                            content = message.content,
+                            tokens = tokens,
                             fontSize = 13.5.sp,
-                            lineHeight = 20.sp
+                            lineHeight = 20.sp,
+                            t = { key -> vm.t(key) },
+                            onOpenArtifact = onOpenArtifact
                         )
                     }
                     when {
