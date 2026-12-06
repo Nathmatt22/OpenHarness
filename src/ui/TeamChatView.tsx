@@ -4,6 +4,7 @@ import { renderMarkdown } from './markdown';
 import { Agent, ChatMessage, Conversation, Team, Vme, api, type AgentStep } from './types';
 import { parseFolderFlags } from '../../shared/workspace-flags';
 import { isToolResultsMessage, stripActionLines } from '../../shared/tool-results';
+import { useSmoothStream } from './useSmoothStream';
 import { stripHarnessIntro } from '../../shared/harness-intro';
 import { ActivityBadge, ActivitySteps, stepsFromToolMessage } from './ActivitySteps';
 import { ConversationUsage, UsageNote } from './Usage';
@@ -68,6 +69,8 @@ export function TeamChatView({ teams, agents, vmes, teamConversations, activeId,
       .catch(() => { if (!cancelled) setMessages([]); });
     return () => { cancelled = true; };
   }, [activeId]);
+
+  const smoothStream = useSmoothStream(stripActionLines(streaming));
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -245,14 +248,14 @@ export function TeamChatView({ teams, agents, vmes, teamConversations, activeId,
                 {showStream && (
                   <>
                     {live.length > 0 && <ActivitySteps steps={live} live t={t} />}
-                    <article className="message assistant">
+                    <article className="message assistant streaming">
                       <div className="avatar"><PapIcon name={agentBy(streamingAgent)?.icon || 'sparkles'} size={14} /></div>
                       <div className="message-body">
                         <div className="message-author">
                           {agentBy(streamingAgent)?.name || t('team.orchestrator')}
                           {activity && <ActivityBadge activity={activity.activity} agent={agentBy(activity.agentId)} t={t} />}
                         </div>
-                        <div className="message-text markdown" dangerouslySetInnerHTML={{ __html: renderMarkdown(stripActionLines(streaming)) }} />
+                        <div className="message-text markdown" dangerouslySetInnerHTML={{ __html: renderMarkdown(smoothStream) }} />
                       </div>
                     </article>
                   </>

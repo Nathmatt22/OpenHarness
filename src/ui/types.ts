@@ -1,6 +1,8 @@
 export interface Agent { id: string; name: string; description: string; instructions: string; icon: string; tools: string; custom: number; }
 export interface Connection { id: string; name: string; type: string; base_url: string; model: string; created_at: string; }
-export interface Conversation { id: string; title: string; agent_id: string; connection_id: string | null; team_id?: string | null; created_at: string; }
+export interface Conversation { id: string; title: string; agent_id: string; connection_id: string | null; team_id?: string | null; folder_id?: string | null; created_at: string; }
+/** A discussion folder shown in the sidebar. */
+export interface Folder { id: string; name: string; created_at: string; }
 export interface ChatMessage {
   id: string; role: string; content: string; agent_id?: string | null; created_at?: string;
   /** Token usage and generation time of one assistant answer (optional). */
@@ -43,6 +45,7 @@ export interface AppData {
   agents: Agent[];
   connections: Connection[];
   conversations: Conversation[];
+  folders?: Folder[];
   teams: Team[];
   vmes?: Vme[];
   settings: Record<string, string>;
@@ -59,6 +62,11 @@ export interface Invoke {
   (channel: 'connection:test', data: { id?: string; type?: string; baseUrl?: string; apiKey?: string; model?: string }): Promise<boolean>;
   (channel: 'conversation:create', data: { agentId: string; connectionId?: string | null; title?: string }): Promise<{ id: string }>;
   (channel: 'conversation:delete', data: { id: string }): Promise<boolean>;
+  (channel: 'conversation:rename', data: { id: string; title: string }): Promise<boolean>;
+  (channel: 'conversation:move', data: { id: string; folderId: string | null }): Promise<boolean>;
+  (channel: 'folders:create', data: { name: string }): Promise<{ id: string }>;
+  (channel: 'folders:rename', data: { id: string; name: string }): Promise<boolean>;
+  (channel: 'folders:delete', data: { id: string }): Promise<boolean>;
   (channel: 'conversation:messages', data: { id: string }): Promise<ChatMessage[]>;
   (channel: 'chat:send', data: { conversationId: string; agentId: string; content: string }): Promise<{ content: string }>;
   (channel: 'chat:stop', data: { id: string }): Promise<boolean>;

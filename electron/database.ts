@@ -8,6 +8,7 @@ export function initDatabase() {
   db.exec(`CREATE TABLE IF NOT EXISTS connections(id TEXT PRIMARY KEY,name TEXT,type TEXT,base_url TEXT,model TEXT,secret TEXT,created_at TEXT);
     CREATE TABLE IF NOT EXISTS agents(id TEXT PRIMARY KEY,name TEXT,description TEXT,instructions TEXT,icon TEXT,tools TEXT,custom INTEGER DEFAULT 0);
     CREATE TABLE IF NOT EXISTS conversations(id TEXT PRIMARY KEY,title TEXT,agent_id TEXT,connection_id TEXT,created_at TEXT);
+    CREATE TABLE IF NOT EXISTS folders(id TEXT PRIMARY KEY,name TEXT,created_at TEXT);
     CREATE TABLE IF NOT EXISTS messages(id TEXT PRIMARY KEY,conversation_id TEXT,role TEXT,content TEXT,created_at TEXT);
     CREATE TABLE IF NOT EXISTS teams(id TEXT PRIMARY KEY,name TEXT,agent_ids TEXT,created_at TEXT);
     CREATE TABLE IF NOT EXISTS virtual_machines(id TEXT PRIMARY KEY,name TEXT,team_id TEXT,pages TEXT,created_at TEXT);
@@ -55,6 +56,10 @@ function migrate(database: Database.Database) {
   }
   if (!messageColumns.some((c) => c.name === 'tokens_estimated')) {
     database.exec('ALTER TABLE messages ADD COLUMN tokens_estimated INTEGER DEFAULT 0');
+  }
+  // Discussion folders: a conversation lives in at most one folder.
+  if (!columns('conversations').some((c) => c.name === 'folder_id')) {
+    database.exec('ALTER TABLE conversations ADD COLUMN folder_id TEXT');
   }
 }
 export function database() { if (!db) throw new Error('Database not initialized'); return db; }

@@ -37,6 +37,7 @@ const allowed = new Set([
   'app:init', 'settings:get', 'settings:set',
   'connection:save', 'connection:delete', 'connection:test',
   'conversation:create', 'conversation:list', 'conversation:messages', 'conversation:delete',
+  'conversation:rename', 'conversation:move', 'folders:create', 'folders:rename', 'folders:delete',
   'chat:send', 'chat:stop',
   'agent:save', 'agent:delete',
   'team:save', 'team:delete', 'team:pickFolder', 'workspace:list', 'workspace:read',
@@ -761,7 +762,8 @@ app.whenReady().then(() => {
   register('app:init', () => ({
     agents: d.prepare('SELECT * FROM agents ORDER BY custom,name').all(),
     connections: d.prepare('SELECT id,name,type,base_url,model,created_at FROM connections ORDER BY created_at').all(),
-    conversations: d.prepare('SELECT id,title,agent_id,connection_id,team_id,created_at FROM conversations ORDER BY created_at DESC').all(),
+    conversations: d.prepare('SELECT id,title,agent_id,connection_id,team_id,folder_id,created_at FROM conversations ORDER BY created_at DESC').all(),
+    folders: d.prepare('SELECT id,name,created_at FROM folders ORDER BY name').all(),
     teams: d.prepare('SELECT id,name,agent_ids,folders,allow_run,virtual_machine,vm_allow_run,created_at FROM teams ORDER BY created_at DESC').all(),
     vmes: listVmeRows(),
     settings: Object.fromEntries(d.prepare('SELECT key,value FROM settings').all().map((r: any) => [r.key, r.value])) as Record<string, string>,
@@ -835,6 +837,45 @@ app.whenReady().then(() => {
   register('conversation:delete', (p: any) => {
     d.prepare('DELETE FROM messages WHERE conversation_id=?').run(p.id);
     d.prepare('DELETE FROM conversations WHERE id=?').run(p.id);
+    return true;
+  });
+
+  register('conversation:rename', (p: any) => {
+    if (!isString(p?.id) || !isString(p?.title) || !p.title.trim()) fail('Titre de conversation requis.');
+    d.prepare('UPDATE conversations SET title=? WHERE id=?').run(p.title.trim().slice(0, 120), p.id);
+    return true;
+  });
+
+  /** File a conversation into a folder (or back out with a null folder). */
+  register('conversation:move', (p: any) => {
+    if (!isString(p?.id)) fail('Conversation requise.');
+    const folderId = isString(p?.folderId) && p.folderId ? p.folderId : null;
+    if (folderId && !d.prepare('SELECT id FROM folders WHERE id=?').get(folderId)) fail('Dossier inconnu.');
+    d.prepare('UPDATE conversations SET folder_id=? WHERE id=?').run(folderId, p.id);
+    return true;
+  });
+
+  register('folders:create', (p: any) => {
+    if (!isString(p?.name) || !p.name.trim()) fail('Nom du dossier requis.');
+    const name = p.name.trim().slice(0, 80);
+    const existing = d.prepare('SELECT id FROM folders WHERE name=?').get(name) as any;
+    if (existing) return { id: existing.id };
+    const id = randomUUID();
+    d.prepare('INSERT INTO folders(id,name,created_at) VALUES(?,?,?)').run(id, name, new Date().toISOString());
+    return { id };
+  });
+
+  register('folders:rename', (p: any) => {
+    if (!isString(p?.id) || !isString(p?.name) || !p.name.trim()) fail('Nom du dossier requis.');
+    d.prepare('UPDATE folders SET name=? WHERE id=?').run(p.name.trim().slice(0, 80), p.id);
+    return true;
+  });
+
+  /** Deleting a folder keeps its conversations: they return to the main list. */
+  register('folders:delete', (p: any) => {
+    if (!isString(p?.id)) fail('Dossier requis.');
+    d.prepare('UPDATE conversations SET folder_id=NULL WHERE folder_id=?').run(p.id);
+    d.prepare('DELETE FROM folders WHERE id=?').run(p.id);
     return true;
   });
 

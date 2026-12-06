@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Sidebar, PageHead, ChatView, type Nav } from './components';
 import { SettingsPage } from './Settings';
+import { AgentsPage } from './AgentsPage';
 import { TeamView } from './TeamView';
 import { TeamChatView } from './TeamChatView';
 import { useAmoled, useAppData, useLang, useRealtime, useTheme, type Page } from './hooks';
@@ -176,17 +177,48 @@ export default function App() {
     await refresh();
   };
 
+  const renameConversation = async (id: string, title: string) => {
+    await api()('conversation:rename', { id, title });
+    await refresh();
+  };
+
+  const moveConversation = async (id: string, folderId: string | null) => {
+    await api()('conversation:move', { id, folderId });
+    await refresh();
+  };
+
+  /** Create a folder, optionally filing the conversation that asked for it. */
+  const createFolder = async (name: string, conversationId?: string) => {
+    const folder = await api()('folders:create', { name });
+    if (conversationId) await api()('conversation:move', { id: conversationId, folderId: folder.id });
+    await refresh();
+  };
+
+  const renameFolder = async (id: string, name: string) => {
+    await api()('folders:rename', { id, name });
+    await refresh();
+  };
+
+  const deleteFolder = async (id: string) => {
+    await api()('folders:delete', { id });
+    await refresh();
+  };
+
   const connectionLabel = currentConnection
     ? `${currentConnection.name} ${t('side.connected')}`
     : t('side.notConnected');
-  const nav: Nav = page === 'settings'
-    ? (settingsAnchor === 'set-agents' ? 'agents' : 'connections')
-    : page === 'team' || (page === 'chat' && mode === 'teamchat')
-      ? 'team'
-      : 'chat';
+  const nav: Nav = page === 'agents'
+    ? 'agents'
+    : page === 'settings'
+      ? 'connections'
+      : page === 'team' || (page === 'chat' && mode === 'teamchat')
+        ? 'team'
+        : 'chat';
   const head: [string, string] = page === 'settings'
     ? [t('set.title'), t('set.lede')]
-    : page === 'team'
+    : page === 'agents'
+      ? [t('agents.title'), t('agents.sub')]
+      : page === 'team'
       ? [t('team.pageTitle'), t('team.pageSub')]
       : mode === 'teamchat'
         ? [t('tchat.pageTitle'), t('tchat.pageSub')]
@@ -212,11 +244,16 @@ export default function App() {
         t={t}
         onChat={() => { setMode('solo'); setPage('chat'); setSidebarOpen(false); }}
         onTeams={() => { setMode('team'); setPage('team'); setSidebarOpen(false); }}
-        onAgents={() => goSettings('set-agents')}
-        onConnections={() => goSettings('set-connections')}
+        onAgents={() => { setPage('agents'); setSidebarOpen(false); }}
+        onSettings={() => goSettings('set-connections')}
         onNewChat={() => { void newChat(); setSidebarOpen(false); }}
         onOpenConversation={async (id) => { await openConversation(id); setSidebarOpen(false); }}
         onDeleteConversation={deleteConversation}
+        onRenameConversation={renameConversation}
+        onMoveConversation={moveConversation}
+        onCreateFolder={createFolder}
+        onRenameFolder={renameFolder}
+        onDeleteFolder={deleteFolder}
         onThemeToggle={() => setTheme(light ? 'dark' : 'light')}
       />
       <div className={`sidebar-scrim ${sidebarOpen ? 'show' : ''}`} onClick={() => setSidebarOpen(false)} />
@@ -236,6 +273,10 @@ export default function App() {
 
         {page === 'settings' && (
           <SettingsPage data={data} refresh={refresh} notice={notice} setNotice={setNotice} lang={lang} onLangChange={setLang} t={t} theme={theme} onThemeChange={setTheme} showUsage={showUsage} onShowUsageChange={(next) => { void toggleUsage(next); }} amoled={amoled} onAmoledChange={(next) => { void setAmoled(next); }} anchor={settingsAnchor} />
+        )}
+
+        {page === 'agents' && (
+          <AgentsPage agents={data.agents} refresh={refresh} t={t} />
         )}
 
         {page === 'team' && (
