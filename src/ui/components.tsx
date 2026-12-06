@@ -3,180 +3,122 @@ import { renderMarkdown } from './markdown';
 import { Agent, ChatMessage, Connection, Conversation } from './types';
 import type { TFunction } from './i18n';
 
-type Space = 'solo' | 'team' | 'teamchat';
+export type Space = 'solo' | 'team' | 'teamchat';
+export type Nav = 'chat' | 'team' | 'agents' | 'connections' | '';
 
-export function Sidebar({ data, agentId, conversationId, mode, onAgent, onNewChat, onOpenConversation, onDeleteConversation, onMode, onPage, onThemeToggle, light, connectionLabel, open, onClose, t } : {
-  data: any; agentId: string; conversationId: string; mode: string;
-  onAgent: (id: string) => void; onNewChat: () => void; onOpenConversation: (id: string) => void;
-  onDeleteConversation: (id: string) => void; onMode: (m: Space) => void; onPage: (p: 'chat' | 'settings') => void;
-  onThemeToggle: () => void; light: boolean; connectionLabel: string;
-  open?: boolean; onClose?: () => void; t: TFunction;
+/** Per-agent identity colours (letter avatars), as in the reference design. */
+const AGENT_COLORS = ['#4fd8bf', '#5b8cf0', '#9d7bf0', '#e05fb0', '#ef6b6b', '#e8934a', '#b8c94a', '#5ec46a', '#4fbf9f'];
+
+function colorFor(name: string, index?: number) {
+  if (typeof index === 'number') return AGENT_COLORS[index % AGENT_COLORS.length];
+  let hash = 0;
+  for (let i = 0; i < name.length; i++) hash = (hash * 31 + name.charCodeAt(i)) >>> 0;
+  return AGENT_COLORS[hash % AGENT_COLORS.length];
+}
+
+export function AgentAvatar({ name, index, size = 28 }: { name: string; index?: number; size?: number }) {
+  return (
+    <span
+      className="agent-avatar"
+      style={{ background: colorFor(name, index), width: size, height: size, fontSize: Math.round(size * 0.44) }}
+      aria-hidden="true"
+    >
+      {name.trim().charAt(0).toUpperCase()}
+    </span>
+  );
+}
+
+export function Sidebar({ data, nav, connectionLabel, connected, light, open, onClose, onNewChat, onOpenConversation, onDeleteConversation, onChat, onTeams, onAgents, onConnections, onThemeToggle, t } : {
+  data: any; nav: Nav; connectionLabel: string; connected: boolean; light: boolean;
+  open?: boolean; onClose?: () => void; onNewChat: () => void;
+  onOpenConversation: (id: string) => void; onDeleteConversation: (id: string) => void;
+  onChat: () => void; onTeams: () => void; onAgents: () => void; onConnections: () => void;
+  onThemeToggle: () => void; t: TFunction;
 }) {
-  const spaces: { id: Space; icon: string; label: string; hint: string }[] = [
-    { id: 'solo', icon: 'chat', label: t('side.solo'), hint: t('side.soloHint') },
-    { id: 'teamchat', icon: 'users', label: t('side.teamChat'), hint: t('side.teamChatHint') },
-    { id: 'team', icon: 'workflow', label: t('side.team'), hint: t('side.teamHint') }
-  ];
-  const hasConnection = connectionLabel !== t('side.noConnection');
-
   return (
     <aside className={`sidebar ${open ? 'open' : ''}`}>
       <div className="brand">
-        <div className="brand-mark"><Logo size={16} /></div>
-        <div className="brand-text">
-          <div className="brand-name">OpenHarness</div>
-          <div className="brand-tagline">One platform · multiple agents</div>
-        </div>
+        <span className="brand-word">OpenHarness</span>
         <button className="icon-btn side-close" title={t('side.closeMenu')} onClick={onClose}>
           <PapIcon name="stop" size={12} />
         </button>
       </div>
 
       <button className="btn btn-primary btn-block new-chat" onClick={onNewChat}>
-        <PapIcon name="plus" size={15} /> {t('side.newChat')}
+        {t('side.newChat')}
       </button>
 
-      <div className="side-group">
-        <div className="side-section">{t('side.spaces')}</div>
-        <nav className="side-nav">
-          {spaces.map((s) => (
-            <button
-              key={s.id}
-              className={`side-nav-item ${mode === s.id ? 'active' : ''}`}
-              onClick={() => onMode(s.id)}
-              aria-current={mode === s.id ? 'page' : undefined}
-            >
-              <span className="side-nav-icon"><PapIcon name={s.icon} size={15} /></span>
-              <span className="side-nav-text">
-                <span className="side-nav-label">{s.label}</span>
-                <span className="side-nav-hint">{s.hint}</span>
-              </span>
-              {mode === s.id && <span className="side-nav-dot" />}
-            </button>
-          ))}
-        </nav>
-      </div>
+      <nav className="side-nav">
+        <NavItem icon="chat" label={t('side.chat')} active={nav === 'chat'} onClick={onChat} />
+        <NavItem icon="users" label={t('side.team')} active={nav === 'team'} onClick={onTeams} />
+        <NavItem icon="sparkles" label={t('side.agents')} active={nav === 'agents'} onClick={onAgents} />
+        <NavItem icon="settings" label={t('side.connectionsNav')} active={nav === 'connections'} onClick={onConnections} />
+      </nav>
 
-      <div className="side-group">
-        <div className="side-section">{t('side.agents')}</div>
-        <div className="agent-list">
-          {data.agents.map((a: Agent) => (
-            <button
-              key={a.id}
-              className={`agent-row ${agentId === a.id && mode === 'solo' ? 'active' : ''}`}
-              onClick={() => onAgent(a.id)}
-              title={a.description || a.name}
+      <div className="side-section">{t('side.recent')}</div>
+      <div className="history">
+        {data.conversations.length === 0 && <div className="history-empty">{t('side.noConversations')}</div>}
+        {data.conversations.slice(0, 30).map((c: Conversation) => (
+          <button
+            key={c.id}
+            className="history-item"
+            onClick={() => onOpenConversation(c.id)}
+            title={c.team_id ? t('side.teamChat') : t('side.historyTitle')}
+            onContextMenu={(e) => { e.preventDefault(); onDeleteConversation(c.id); }}
+          >
+            <span className="label">{c.title || t('side.newChat')}</span>
+            <span
+              className="history-delete"
+              role="button"
+              title={t('set.delete')}
+              onClick={(e) => { e.stopPropagation(); onDeleteConversation(c.id); }}
             >
-              <PapIcon name={a.icon} size={15} />
-              <span className="name">{a.name}</span>
-              {a.custom === 1 && <span className="badge-custom">{t('common.bespoke')}</span>}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div className="side-group side-group-grow">
-        <div className="side-section">
-          {t('side.recent')}
-          {data.conversations.length > 0 && <span className="side-count">{data.conversations.length}</span>}
-        </div>
-        <div className="history">
-          {data.conversations.length === 0 && <div className="history-empty">{t('side.noConversations')}</div>}
-          {data.conversations.slice(0, 30).map((c: Conversation) => (
-            <button
-              key={c.id}
-              className={`history-item ${conversationId === c.id && mode !== 'teamchat' ? 'active' : ''}`}
-              onClick={() => onOpenConversation(c.id)}
-              title={c.team_id ? t('side.teamChat') : t('side.historyTitle')}
-              onContextMenu={(e) => { e.preventDefault(); onDeleteConversation(c.id); }}
-            >
-              <PapIcon name={c.team_id ? 'users' : 'chat'} size={12} />
-              <span className="label">{c.title || t('side.newChat')}</span>
-              <span
-                className="history-delete"
-                role="button"
-                title={t('set.delete')}
-                onClick={(e) => { e.stopPropagation(); onDeleteConversation(c.id); }}
-              >
-                <PapIcon name="stop" size={9} />
-              </span>
-            </button>
-          ))}
-          {data.conversations.length > 30 && <div className="history-empty">+ {data.conversations.length - 30} {t('side.olderConversations')}</div>}
-        </div>
+              <PapIcon name="stop" size={9} />
+            </span>
+          </button>
+        ))}
+        {data.conversations.length > 30 && <div className="history-empty">+ {data.conversations.length - 30} {t('side.olderConversations')}</div>}
       </div>
 
       <div className="side-footer">
-        <button className="side-link" onClick={() => onPage('settings')}>
-          <PapIcon name="settings" size={15} />
-          <span>{t('side.settings')}</span>
-        </button>
-        <button className="side-link" onClick={onThemeToggle}>
-          <PapIcon name="sparkles" size={15} />
-          <span>{light ? t('side.darkTheme') : t('side.lightTheme')}</span>
-        </button>
         <div className="side-status" title={connectionLabel}>
-          <span className={`dot ${hasConnection ? 'ok' : 'err'}`} />
+          <span className={`dot ${connected ? 'ok' : 'err'}`} />
           <span>{connectionLabel}</span>
         </div>
+        <button className="side-theme" onClick={onThemeToggle}>
+          {light ? t('side.darkTheme') : t('side.changeTheme')}
+        </button>
       </div>
     </aside>
   );
 }
 
-export function Topbar({ agent, connection, page, mode, onMenu, onNewChat, onSettings, onThemeToggle, light, t } : {
-  agent?: Agent; connection?: Connection; page: string; mode?: string;
-  onMenu: () => void; onNewChat: () => void; onSettings: () => void; onThemeToggle: () => void; light: boolean;
-  t: TFunction;
-}) {
-  const title = page === 'settings'
-    ? t('top.settings')
-    : page === 'team'
-      ? t('top.team')
-      : mode === 'teamchat'
-        ? t('tchat.title')
-        : agent?.name || 'OpenHarness';
-  const subtitle = page === 'settings'
-    ? t('set.lede')
-    : page === 'team'
-      ? t('team.lede')
-      : mode === 'teamchat'
-        ? t('tchat.lede')
-        : connection
-          ? `${connection.name} · ${connection.model}`
-          : t('top.noConnectionApi');
+function NavItem({ icon, label, active, onClick }: { icon: string; label: string; active: boolean; onClick: () => void }) {
   return (
-    <header className="topbar">
-      <button className="icon-btn topbar-menu" title={t('side.spaces')} onClick={onMenu}>
-        <PapIcon name="layers" size={16} />
+    <button className={`nav-item ${active ? 'active' : ''}`} onClick={onClick} aria-current={active ? 'page' : undefined}>
+      <PapIcon name={icon} size={18} />
+      <span>{label}</span>
+    </button>
+  );
+}
+
+export function PageHead({ title, subtitle, menuLabel, onMenu }: { title: string; subtitle?: string; menuLabel: string; onMenu: () => void }) {
+  return (
+    <header className="page-head">
+      <button className="icon-btn page-menu" title={menuLabel} onClick={onMenu}>
+        <PapIcon name="layers" size={18} />
       </button>
-      <div className="topbar-title">
-        <span className="title">{title}</span>
-        <span className="topbar-sub">{subtitle}</span>
-      </div>
-      <div className="topbar-meta">
-        <span className={`topbar-status ${connection ? 'ok' : 'off'}`}>
-          <span className={`dot ${connection ? 'ok' : 'err'}`} />
-          {connection ? t('side.statusOk') : t('top.noConnectionApi')}
-        </span>
-        {page === 'chat' && (
-          <button className="icon-btn" title={t('side.newChat')} onClick={onNewChat}>
-            <PapIcon name="plus" size={16} />
-          </button>
-        )}
-        <button className="icon-btn" title={light ? t('side.darkTheme') : t('side.lightTheme')} onClick={onThemeToggle}>
-          <PapIcon name="sparkles" size={16} />
-        </button>
-        <button className="icon-btn" title={t('side.settings')} onClick={onSettings}>
-          <PapIcon name="settings" size={16} />
-        </button>
+      <div className="page-head-text">
+        <h1>{title}</h1>
+        {subtitle && <p>{subtitle}</p>}
       </div>
     </header>
   );
 }
 
-export function ChatView({ agent, messages, streaming, busy, error, text, setText, onSend, onStop, connections, connectionId, onConnectionChange, hasConnections, scrollRef, t } : {
-  agent?: Agent; messages: ChatMessage[]; streaming: string; busy: boolean; error: string;
+export function ChatView({ agent, agents, onAgent, messages, streaming, busy, error, text, setText, onSend, onStop, connections, connectionId, onConnectionChange, hasConnections, scrollRef, t } : {
+  agent?: Agent; agents: Agent[]; onAgent: (id: string) => void;
+  messages: ChatMessage[]; streaming: string; busy: boolean; error: string;
   text: string; setText: (t: string) => void; onSend: () => void; onStop: () => void;
   connections: Connection[]; connectionId: string; onConnectionChange: (id: string) => void; hasConnections: boolean;
   scrollRef?: React.RefObject<HTMLElement>;
@@ -190,18 +132,39 @@ export function ChatView({ agent, messages, streaming, busy, error, text, setTex
        { id: 'streaming', role: 'assistant', content: streaming }]
     : messages.filter((m) => !(m.role === 'assistant' && m.content === ''));
   const empty = !visible.length;
-  const selectedConnection = connections.find((c) => c.id === connectionId) ?? connections[0];
 
   return (
     <section className="chat-view" ref={scrollRef}>
+      <div className="agent-bar">
+        {agents.map((a, i) => (
+          <button
+            key={a.id}
+            className={`agent-pill ${a.id === agent?.id ? 'selected' : ''}`}
+            onClick={() => onAgent(a.id)}
+            title={a.description || a.name}
+          >
+            <AgentAvatar name={a.name} index={i} size={22} />
+            <span>{a.name}</span>
+          </button>
+        ))}
+      </div>
+
       <div className="messages">
         {empty ? (
-          <Welcome t={t} onSuggestion={(prompt) => setText(prompt)} />
+          <div className="thread-empty">
+            <h2>{agent?.name || 'OpenHarness'}</h2>
+            <p>{agent?.description || t('chat.welcomeSub')}</p>
+            <span>{t('chat.emptyHint')}</span>
+          </div>
         ) : (
           <div className="message-row">
             {visible.map((m, i) => (
               <article key={m.id || `msg-${i}`} className={`message ${m.role === 'user' ? 'user' : 'assistant'}`}>
-                <div className="avatar">{m.role === 'user' ? <PapIcon name="users" size={13} /> : <PapIcon name={agent?.icon || 'sparkles'} size={13} />}</div>
+                <div className="avatar">
+                  {m.role === 'user'
+                    ? <PapIcon name="users" size={13} />
+                    : <AgentAvatar name={agent?.name || 'OpenHarness'} size={26} />}
+                </div>
                 <div className="message-body">
                   <div className="message-author">{m.role === 'user' ? t('chat.you') : agent?.name}</div>
                   {m.content ? (
@@ -236,7 +199,6 @@ export function ChatView({ agent, messages, streaming, busy, error, text, setTex
           <div className="composer-tools">
             {connections.length > 0 ? (
               <label className="composer-context" title={t('chat.connection')}>
-                <PapIcon name="layers" size={12} />
                 <select className="select mini" value={connectionId} onChange={(e) => onConnectionChange(e.target.value)}>
                   {connections.map((c) => <option key={c.id} value={c.id}>{c.name} · {c.model}</option>)}
                 </select>
@@ -244,47 +206,14 @@ export function ChatView({ agent, messages, streaming, busy, error, text, setTex
             ) : (
               <span className="composer-context muted">{t('top.noConnectionApi')}</span>
             )}
-            {selectedConnection && connections.length > 0 && (
-              <span className="composer-tag">{t('chat.model')} · {selectedConnection.model}</span>
-            )}
-            <div className="composer-actions">
-              <span className="composer-key">{t('chat.enterHintShort')}</span>
-              {busy
-                ? <button className="composer-send stop" title={t('chat.stop')} onClick={onStop}><PapIcon name="stop" size={15} /></button>
-                : <button className="composer-send" disabled={!text.trim()} title={t('chat.send')} onClick={onSend}><PapIcon name="send" size={15} /></button>}
-            </div>
+            {busy
+              ? <button className="composer-send stop" onClick={onStop}>{t('chat.stopShort')}</button>
+              : <button className="composer-send" disabled={!text.trim()} onClick={onSend}>{t('chat.send')}</button>}
           </div>
         </div>
         <div className="composer-hint">{t('chat.enterHint')}</div>
       </div>
     </section>
-  );
-}
-
-function Welcome({ t, onSuggestion }: { t: TFunction; onSuggestion: (prompt: string) => void }) {
-  const suggestions = [
-    { icon: 'edit', title: t('chat.suggestion1'), desc: t('chat.suggestion1Desc'), prompt: t('chat.suggestion1Prompt') },
-    { icon: 'workflow', title: t('chat.suggestion2'), desc: t('chat.suggestion2Desc'), prompt: t('chat.suggestion2Prompt') },
-    { icon: 'code', title: t('chat.suggestion3'), desc: t('chat.suggestion3Desc'), prompt: t('chat.suggestion3Prompt') }
-  ];
-  return (
-    <div className="welcome">
-      <div className="welcome-mark"><Logo size={22} /></div>
-      <h1>{t('chat.welcomeTitle')}</h1>
-      <p>{t('chat.welcomeSub')}</p>
-      <div className="suggestions">
-        <div className="suggestions-title">{t('chat.suggestionsTitle')}</div>
-        <div className="suggestion-grid">
-          {suggestions.map((s) => (
-            <button key={s.title} className="suggestion-card" onClick={() => onSuggestion(s.prompt)}>
-              <span className="suggestion-icon"><PapIcon name={s.icon} size={15} /></span>
-              <span className="suggestion-title">{s.title}</span>
-              <span className="suggestion-desc">{s.desc}</span>
-            </button>
-          ))}
-        </div>
-      </div>
-    </div>
   );
 }
 

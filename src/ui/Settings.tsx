@@ -1,13 +1,14 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { PapIcon } from './icons';
 import { Agent, Connection, Endpoints, Vme, McpStatus, SkillInfo, api } from './types';
 import { parseFolderFlags, encodeFolderFlags } from '../../shared/workspace-flags';
 import type { Lang, TFunction } from './i18n';
 
-export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangChange, t, theme, onThemeChange }: {
+export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangChange, t, theme, onThemeChange, anchor }: {
   data: any; refresh: () => Promise<void>; notice: string; setNotice: (n: string) => void;
   lang: Lang; onLangChange: (l: Lang) => void; t: TFunction;
   theme?: string; onThemeChange?: (theme: 'dark' | 'light' | 'claude-dark' | 'claude-light') => void;
+  anchor?: string;
 }) {
   const [testing, setTesting] = useState('');
   const [testResult, setTestResult] = useState<Record<string, 'ok' | 'err'>>({});
@@ -29,6 +30,12 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
   const vmeFormRef = useRef<HTMLFormElement>(null);
   const mcpFormRef = useRef<HTMLFormElement>(null);
   const noticeType = notice.startsWith('✓') ? '' : 'error';
+
+  // The sidebar's “Agents” / “Connexions” entries open this page on a section.
+  useEffect(() => {
+    if (!anchor) return;
+    document.getElementById(anchor)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [anchor]);
 
   const save = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -273,11 +280,7 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
   return (
     <section className="settings-page">
       <div className="settings-inner">
-        <div className="settings-header" style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap' }}>
-          <div>
-            <h1>{t('set.title')}</h1>
-            <p className="settings-lede">{t('set.lede')}</p>
-          </div>
+        <div className="settings-toolbar">
           <div className="lang-picker" title={t('set.themeSub')}>
             <span className="field-label">{t('set.theme')}</span>
             <select

@@ -27,39 +27,43 @@ data class Tokens(
     val accentSoft: Color,
     val danger: Color,
     val ok: Color,
+    /** Text drawn on the accent colour (dark on the mint, white on Claude/GPT). */
+    val accentInk: Color = Color(0xFF0D211D),
     val serifTitles: Boolean = false
 )
 
 val DarkTokens = Tokens(
-    bg = Color(0xFF0F1012),
-    surface = Color(0xFF141518),
-    surface2 = Color(0xFF1A1C20),
-    surface3 = Color(0xFF23262B),
-    line = Color(0xFF24262B),
-    lineStrong = Color(0xFF34373E),
-    text = Color(0xFFECEEF2),
-    text2 = Color(0xFFA3A7B1),
-    text3 = Color(0xFF6F7480),
-    accent = Color(0xFF7D7FF2),
-    accentSoft = Color(0x1F7D7FF2),
-    danger = Color(0xFFF07A86),
-    ok = Color(0xFF4ED3A4)
+    bg = Color(0xFF1B1E23),
+    surface = Color(0xFF191C20),
+    surface2 = Color(0xFF23272D),
+    surface3 = Color(0xFF2C3138),
+    line = Color(0xFF2A2F35),
+    lineStrong = Color(0xFF3A414A),
+    text = Color(0xFFF1F4F6),
+    text2 = Color(0xFFA8B0B8),
+    text3 = Color(0xFF7F8892),
+    accent = Color(0xFF4FD8BF),
+    accentSoft = Color(0x1F4FD8BF),
+    danger = Color(0xFFF2727F),
+    ok = Color(0xFF57D98A),
+    accentInk = Color(0xFF0D211D)
 )
 
 val LightTokens = Tokens(
-    bg = Color(0xFFF7F7F5),
+    bg = Color(0xFFF4F7F6),
     surface = Color(0xFFFFFFFF),
-    surface2 = Color(0xFFF3F3F0),
-    surface3 = Color(0xFFEAEAE6),
-    line = Color(0xFFE7E7E2),
-    lineStrong = Color(0xFFD5D5CF),
-    text = Color(0xFF1B1C1F),
-    text2 = Color(0xFF55585F),
-    text3 = Color(0xFF8A8D95),
-    accent = Color(0xFF5B57D1),
-    accentSoft = Color(0x145B57D1),
+    surface2 = Color(0xFFEEF3F1),
+    surface3 = Color(0xFFE2EAE7),
+    line = Color(0xFFDFE7E4),
+    lineStrong = Color(0xFFC8D3CF),
+    text = Color(0xFF16211E),
+    text2 = Color(0xFF4D5C57),
+    text3 = Color(0xFF7D8B86),
+    accent = Color(0xFF0F9E86),
+    accentSoft = Color(0x140F9E86),
     danger = Color(0xFFC8434F),
-    ok = Color(0xFF1F9D6B)
+    ok = Color(0xFF1F9D6B),
+    accentInk = Color(0xFFFFFFFF)
 )
 
 /** claude.ai: charcoal and oat, terracotta accent, serif display titles. */
@@ -77,6 +81,7 @@ val ClaudeDarkTokens = Tokens(
     accentSoft = Color(0x26D97757),
     danger = Color(0xFFE57366),
     ok = Color(0xFF7FB069),
+    accentInk = Color(0xFFFFFFFF),
     serifTitles = true
 )
 
@@ -94,6 +99,7 @@ val ClaudeLightTokens = Tokens(
     accentSoft = Color(0x1FC96442),
     danger = Color(0xFFBF4B43),
     ok = Color(0xFF3F7D4E),
+    accentInk = Color(0xFFFFFFFF),
     serifTitles = true
 )
 
@@ -111,7 +117,8 @@ val GptDarkTokens = Tokens(
     accent = Color(0xFF10A37F),
     accentSoft = Color(0x2610A37F),
     danger = Color(0xFFEF4146),
-    ok = Color(0xFF19C37D)
+    ok = Color(0xFF19C37D),
+    accentInk = Color(0xFFFFFFFF)
 )
 
 val GptLightTokens = Tokens(
@@ -127,7 +134,8 @@ val GptLightTokens = Tokens(
     accent = Color(0xFF0E8A6C),
     accentSoft = Color(0x1F0E8A6C),
     danger = Color(0xFFD93A3F),
-    ok = Color(0xFF0F8A5F)
+    ok = Color(0xFF0F8A5F),
+    accentInk = Color(0xFFFFFFFF)
 )
 
 fun tokensFor(style: ThemeStyle, light: Boolean): Tokens = when (style) {

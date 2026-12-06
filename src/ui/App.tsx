@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Sidebar, Topbar, ChatView } from './components';
+import { Sidebar, PageHead, ChatView, type Nav } from './components';
 import { SettingsPage } from './Settings';
 import { TeamView } from './TeamView';
 import { TeamChatView } from './TeamChatView';
@@ -11,6 +11,7 @@ export default function App() {
   const { theme, setTheme, light } = useTheme(data);
   const { lang, setLang, t } = useLang(data);
   const [page, setPage] = useState<Page>('chat');
+  const [settingsAnchor, setSettingsAnchor] = useState('');
   const [mode, setMode] = useState<'solo' | 'team' | 'teamchat'>('solo');
   const [agentId, setAgentId] = useState('');
   const [conversationId, setConversationId] = useState('');
@@ -153,43 +154,56 @@ export default function App() {
     await refresh();
   };
 
-  const connectionLabel = data.connections.length
-    ? `${data.connections.length} ${data.connections.length > 1 ? t('side.connections') : t('side.connection')}`
-    : t('side.noConnection');
+  const connectionLabel = currentConnection
+    ? `${currentConnection.name} ${t('side.connected')}`
+    : t('side.notConnected');
+  const nav: Nav = page === 'settings'
+    ? (settingsAnchor === 'set-agents' ? 'agents' : 'connections')
+    : page === 'team' || (page === 'chat' && mode === 'teamchat')
+      ? 'team'
+      : 'chat';
+  const head: [string, string] = page === 'settings'
+    ? [t('set.title'), t('set.lede')]
+    : page === 'team'
+      ? [t('team.pageTitle'), t('team.pageSub')]
+      : mode === 'teamchat'
+        ? [t('tchat.pageTitle'), t('tchat.pageSub')]
+        : [t('chat.pageTitle'), t('chat.pageSub')];
+  const selectAgent = (id: string) => {
+    setAgentId(id); setMode('solo'); setPage('chat'); setConversationId('');
+    setMessages([]); resetStream(); setError(''); setSidebarOpen(false);
+  };
+  const goSettings = (anchor: string) => {
+    setPage('settings'); setSettingsAnchor(anchor); setSidebarOpen(false);
+  };
 
   return (
     <div className={`app ${light ? 'light' : ''} ${theme.startsWith('claude') ? 'claude' : ''}`}>
       <Sidebar
         data={data}
-        agentId={agentId}
-        conversationId={conversationId}
-        mode={mode}
+        nav={nav}
         connectionLabel={connectionLabel}
+        connected={!!currentConnection}
         light={light}
         open={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
         t={t}
-        onAgent={(id) => { setAgentId(id); setMode('solo'); setPage('chat'); setConversationId(''); setMessages([]); resetStream(); setError(''); setSidebarOpen(false); }}
+        onChat={() => { setMode('solo'); setPage('chat'); setSidebarOpen(false); }}
+        onTeams={() => { setMode('team'); setPage('team'); setSidebarOpen(false); }}
+        onAgents={() => goSettings('set-agents')}
+        onConnections={() => goSettings('set-connections')}
         onNewChat={() => { void newChat(); setSidebarOpen(false); }}
         onOpenConversation={async (id) => { await openConversation(id); setSidebarOpen(false); }}
         onDeleteConversation={deleteConversation}
-        onMode={(m) => { setMode(m); setPage(m === 'team' ? 'team' : 'chat'); if (m === 'teamchat') { activeConversation.current = teamConvId; resetStream(); } setSidebarOpen(false); }}
-        onPage={(p) => { setPage(p); setSidebarOpen(false); }}
         onThemeToggle={() => setTheme(light ? 'dark' : 'light')}
       />
       <div className={`sidebar-scrim ${sidebarOpen ? 'show' : ''}`} onClick={() => setSidebarOpen(false)} />
       <main className="main">
-        <Topbar
-          agent={currentAgent}
-          connection={currentConnection}
-          page={page}
-          mode={mode}
-          light={light}
-          t={t}
+        <PageHead
+          title={head[0]}
+          subtitle={head[1]}
+          menuLabel={t('side.menu')}
           onMenu={() => setSidebarOpen(true)}
-          onNewChat={newChat}
-          onSettings={() => setPage('settings')}
-          onThemeToggle={() => setTheme(light ? 'dark' : 'light')}
         />
 
         {loadError && (
@@ -199,7 +213,7 @@ export default function App() {
         )}
 
         {page === 'settings' && (
-          <SettingsPage data={data} refresh={refresh} notice={notice} setNotice={setNotice} lang={lang} onLangChange={setLang} t={t} theme={theme} onThemeChange={setTheme} />
+          <SettingsPage data={data} refresh={refresh} notice={notice} setNotice={setNotice} lang={lang} onLangChange={setLang} t={t} theme={theme} onThemeChange={setTheme} anchor={settingsAnchor} />
         )}
 
         {page === 'team' && (
@@ -213,6 +227,8 @@ export default function App() {
             missionDone={realtime.missionDone}
             missionId={realtime.missionId}
             activities={realtime.activities}
+            onRefresh={refresh}
+            onSettings={() => goSettings('set-teams')}
             t={t}
           />
         )}
@@ -242,6 +258,8 @@ export default function App() {
           <div className="chat-outer" style={{ display: 'contents' }}>
             <ChatView
               agent={currentAgent}
+              agents={data.agents}
+              onAgent={selectAgent}
               messages={messages}
               streaming={streaming}
               busy={busy}

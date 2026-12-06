@@ -101,9 +101,6 @@ export function TeamChatView({ teams, agents, vmes, teamConversations, activeId,
     <section className="team-chat-view">
       <div className="team-chat-layout">
         <div className="team-chat-side">
-          <div className="eyebrow">{t('tchat.title').toUpperCase()}</div>
-          <h1>{t('tchat.title')}</h1>
-          <p className="lede">{t('tchat.lede')}</p>
           {teams.length === 0 ? (
             <p className="lede" style={{ color: 'var(--danger)' }}>{t('tchat.noTeams')}</p>
           ) : (
@@ -186,9 +183,10 @@ export function TeamChatView({ teams, agents, vmes, teamConversations, activeId,
         <div className="team-chat-main">
           <div className="messages" ref={scrollRef}>
             {visible.length === 0 && !showStream ? (
-              <div className="welcome">
-                <h1>{t('tchat.title')}</h1>
+              <div className="thread-empty">
+                <h2>{selectedTeam?.name || t('tchat.title')}</h2>
                 <p>{t('tchat.lede')}</p>
+                <span>{t('chat.emptyHint')}</span>
               </div>
             ) : (
               <>

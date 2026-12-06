@@ -40,7 +40,7 @@ fun BrandMark(tokens: Tokens, size: Int = 34) {
         Icon(
             imageVector = HarnessIcons.logo,
             contentDescription = "OpenHarness",
-            tint = Color.White,
+            tint = tokens.accentInk,
             modifier = Modifier.size((size * 0.55).dp)
         )
     }
@@ -48,24 +48,13 @@ fun BrandMark(tokens: Tokens, size: Int = 34) {
 
 @Composable
 fun BrandBlock(tokens: Tokens) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        BrandMark(tokens)
-        Spacer(Modifier.width(10.dp))
-        Column {
-            Text(
-                "OpenHarness",
-                color = tokens.text,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-            Text(
-                "One platform · multiple agents",
-                color = tokens.text3,
-                fontSize = 9.5.sp,
-                letterSpacing = 0.2.sp
-            )
-        }
-    }
+    Text(
+        "OpenHarness",
+        color = tokens.text,
+        fontSize = 21.sp,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = (-0.4).sp
+    )
 }
 
 @Composable
@@ -162,16 +151,16 @@ fun HarnessButton(
         if (icon != null) {
             Icon(
                 icon, contentDescription = null,
-                tint = if (primary) Color.White else tokens.text2,
+                tint = if (primary) tokens.accentInk else tokens.text2,
                 modifier = Modifier.size(15.dp)
             )
             Spacer(Modifier.width(7.dp))
         }
         Text(
             label,
-            color = if (primary) Color.White.copy(alpha = if (enabled) 1f else 0.5f) else tokens.text,
+            color = if (primary) tokens.accentInk.copy(alpha = if (enabled) 1f else 0.5f) else tokens.text,
             fontSize = 13.sp,
-            fontWeight = FontWeight.Medium
+            fontWeight = if (primary) FontWeight.SemiBold else FontWeight.Medium
         )
     }
 }

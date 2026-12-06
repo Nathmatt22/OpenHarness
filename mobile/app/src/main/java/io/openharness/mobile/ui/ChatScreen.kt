@@ -16,8 +16,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -70,9 +72,10 @@ private fun HarnessChat(state: UiState, vm: AppViewModel) {
     }
 
     Column(Modifier.fillMaxSize().background(tokens.bg)) {
+        AgentBar(state, vm)
         Box(Modifier.fillMaxWidth().weight(1f)) {
             if (visible.isEmpty()) {
-                Welcome(tokens, vm)
+                AgentEmpty(tokens, agent?.name, agent?.description, vm)
             } else {
                 LazyColumn(
                     state = listState,
@@ -115,63 +118,85 @@ private fun HarnessChat(state: UiState, vm: AppViewModel) {
     }
 }
 
-/** Empty thread: the brand, one question, and three concrete ways to start. */
-@Composable
-private fun Welcome(tokens: io.openharness.mobile.ui.theme.Tokens, vm: AppViewModel) {
-    val suggestions = listOf(
-        Triple("edit", "chat.suggestion1", "chat.suggestion1Desc"),
-        Triple("workflow", "chat.suggestion2", "chat.suggestion2Desc"),
-        Triple("code", "chat.suggestion3", "chat.suggestion3Desc")
-    )
-    val prompts = listOf("chat.suggestion1Prompt", "chat.suggestion2Prompt", "chat.suggestion3Prompt")
+private val AgentColors = listOf(
+    0xFF4FD8BF, 0xFF5B8CF0, 0xFF9D7BF0, 0xFFE05FB0, 0xFFEF6B6B,
+    0xFFE8934A, 0xFFB8C94A, 0xFF5EC46A, 0xFF4FBF9F
+)
 
-    Column(
-        Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+/** The agent picker: coloured letter avatars, the active one outlined in mint. */
+@Composable
+private fun AgentBar(state: UiState, vm: AppViewModel) {
+    val tokens = LocalTokens.current
+    if (state.data.agents.isEmpty()) return
+    LazyRow(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+        contentPadding = PaddingValues(horizontal = 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        BrandMark(tokens, 46)
-        Spacer(Modifier.height(16.dp))
-        Text(
-            vm.t("chat.welcomeTitle"),
-            color = tokens.text, fontSize = 21.sp, fontWeight = FontWeight.SemiBold,
-            fontFamily = if (tokens.serifTitles) FontFamily.Serif else FontFamily.Default
-        )
-        Spacer(Modifier.height(7.dp))
-        Text(vm.t("chat.welcomeSub"), color = tokens.text2, fontSize = 12.5.sp)
-        Spacer(Modifier.height(22.dp))
-        Text(
-            vm.t("chat.suggestionsTitle"),
-            color = tokens.text3, fontSize = 9.5.sp,
-            fontWeight = FontWeight.SemiBold, letterSpacing = 0.9.sp,
-            modifier = Modifier.fillMaxWidth().padding(start = 2.dp, bottom = 8.dp)
-        )
-        suggestions.forEachIndexed { index, item ->
-            val icon = item.first
-            val titleKey = item.second
-            val descKey = item.third
+        itemsIndexed(state.data.agents) { index, agent ->
+            val selected = agent.id == state.agentId
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 3.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(tokens.surface)
-                    .border(1.dp, tokens.line, RoundedCornerShape(12.dp))
-                    .clickable { vm.setInput(vm.t(prompts[index])) }
-                    .padding(horizontal = 13.dp, vertical = 11.dp)
+                    .clip(RoundedCornerShape(99.dp))
+                    .background(if (selected) tokens.accentSoft else tokens.surface)
+                    .border(1.dp, if (selected) tokens.accent else tokens.line, RoundedCornerShape(99.dp))
+                    .clickable { vm.selectAgent(agent.id) }
+                    .padding(start = 4.dp, end = 12.dp, top = 4.dp, bottom = 4.dp)
             ) {
-                Icon(
-                    HarnessIcons.of(icon), contentDescription = null,
-                    tint = tokens.accent, modifier = Modifier.size(16.dp)
-                )
-                Spacer(Modifier.width(11.dp))
-                Column {
-                    Text(vm.t(titleKey), color = tokens.text, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
-                    Text(vm.t(descKey), color = tokens.text3, fontSize = 10.5.sp, maxLines = 1)
+                Box(
+                    Modifier
+                        .size(22.dp)
+                        .clip(CircleShape)
+                        .background(Color(AgentColors[index % AgentColors.size])),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        agent.name.firstOrNull()?.uppercase() ?: "?",
+                        color = Color(0xFF0D211D), fontSize = 10.sp, fontWeight = FontWeight.Bold
+                    )
                 }
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    agent.name,
+                    color = if (selected) tokens.text else tokens.text2,
+                    fontSize = 12.5.sp, fontWeight = FontWeight.Medium
+                )
             }
         }
+    }
+}
+
+/** Empty thread: who answers, what it does, and how to start. */
+@Composable
+private fun AgentEmpty(
+    tokens: io.openharness.mobile.ui.theme.Tokens,
+    agentName: String?,
+    agentDescription: String?,
+    vm: AppViewModel
+) {
+    Column(
+        Modifier.fillMaxSize().padding(horizontal = 26.dp, vertical = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Text(
+            agentName ?: "OpenHarness",
+            color = tokens.text, fontSize = 26.sp, fontWeight = FontWeight.Bold,
+            fontFamily = if (tokens.serifTitles) FontFamily.Serif else FontFamily.Default
+        )
+        Spacer(Modifier.height(10.dp))
+        Text(
+            agentDescription?.takeIf { it.isNotBlank() } ?: vm.t("chat.welcomeSub"),
+            color = tokens.text2, fontSize = 14.sp,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+        )
+        Spacer(Modifier.height(12.dp))
+        Text(
+            vm.t("chat.emptyHint"),
+            color = tokens.text3, fontSize = 13.sp,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+        )
     }
 }
 
@@ -339,7 +364,7 @@ private fun Composer(state: UiState, vm: AppViewModel, agentName: String?) {
                     Icon(
                         if (state.busy) HarnessIcons.of("stop") else HarnessIcons.of("send"),
                         contentDescription = if (state.busy) vm.t("chat.stop") else vm.t("chat.send"),
-                        tint = if (state.input.isBlank() && !state.busy) tokens.text3 else Color.White,
+                        tint = if (state.input.isBlank() && !state.busy) tokens.text3 else tokens.accentInk,
                         modifier = Modifier.size(18.dp)
                     )
                 }
