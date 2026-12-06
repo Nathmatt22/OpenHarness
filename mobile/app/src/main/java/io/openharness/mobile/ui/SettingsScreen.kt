@@ -273,6 +273,14 @@ private fun ThemeCard(state: UiState, vm: AppViewModel) {
             icon = HarnessIcons.of("globe"),
             onClick = { vm.toggleTheme() }
         )
+        Spacer(Modifier.height(8.dp))
+        HarnessButton(
+            vm.t("set.amoled"), tokens,
+            primary = state.amoled,
+            onClick = { vm.setAmoled(!state.amoled) }
+        )
+        Spacer(Modifier.height(6.dp))
+        Caption(vm.t("set.amoledSub"), tokens)
     }
 }
 
@@ -312,6 +320,8 @@ private fun ConnectionCard(state: UiState, vm: AppViewModel) {
     var model by remember { mutableStateOf("") }
     var baseUrl by remember { mutableStateOf("") }
     var apiKey by remember { mutableStateOf("") }
+    // Editing an existing row prefills the form; saving then updates in place.
+    var editingId by remember { mutableStateOf<String?>(null) }
 
     HarnessCard(tokens) {
         SectionHeader(vm.t("set.connections"), tokens)
@@ -346,14 +356,20 @@ private fun ConnectionCard(state: UiState, vm: AppViewModel) {
         }
         Field(model, { model = it }, vm.t("set.modelId"), vm, "claude-3-5-sonnet-latest")
         Spacer(Modifier.height(8.dp))
-        Field(apiKey, { apiKey = it }, vm.t("set.apiKey"), vm, vm.t("set.apiKeyPlaceholder"), password = true)
+        Field(
+            apiKey, { apiKey = it }, vm.t("set.apiKey"), vm,
+            if (editingId != null) vm.t("set.apiKeyKeep") else vm.t("set.apiKeyPlaceholder"),
+            password = true
+        )
 
         Spacer(Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             HarnessButton(
-                vm.t("set.saveConnection"), tokens, primary = true,
+                if (editingId != null) vm.t("set.updateConnection") else vm.t("set.saveConnection"),
+                tokens, primary = true,
                 onClick = {
-                    vm.saveConnection(name, type, baseUrl, model, apiKey)
+                    vm.saveConnection(name, type, baseUrl, model, apiKey, editingId)
+                    editingId = null
                     name = ""; model = ""; baseUrl = ""; apiKey = ""
                 },
                 modifier = Modifier.weight(1f)
@@ -370,6 +386,17 @@ private fun ConnectionCard(state: UiState, vm: AppViewModel) {
                 modifier = Modifier.weight(1f)
             )
         }
+        if (editingId != null) {
+            Spacer(Modifier.height(8.dp))
+            HarnessButton(
+                vm.t("set.cancel"), tokens,
+                onClick = {
+                    editingId = null
+                    name = ""; type = "claude"; model = ""; baseUrl = ""; apiKey = ""
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
 
         if (state.data.connections.isNotEmpty()) {
             Spacer(Modifier.height(14.dp))
@@ -377,7 +404,14 @@ private fun ConnectionCard(state: UiState, vm: AppViewModel) {
             Spacer(Modifier.height(10.dp))
         }
         state.data.connections.forEach { connection ->
-            ConnectionRow(connection, state, vm)
+            ConnectionRow(connection, state, vm, onEdit = {
+                editingId = connection.id
+                name = connection.name
+                type = connection.type
+                baseUrl = connection.baseUrl
+                model = connection.model
+                apiKey = ""
+            })
         }
 
         Spacer(Modifier.height(12.dp))
@@ -386,7 +420,12 @@ private fun ConnectionCard(state: UiState, vm: AppViewModel) {
 }
 
 @Composable
-private fun ConnectionRow(connection: Connection, state: UiState, vm: AppViewModel) {
+private fun ConnectionRow(
+    connection: Connection,
+    state: UiState,
+    vm: AppViewModel,
+    onEdit: () -> Unit
+) {
     val tokens = LocalTokens.current
     Row(
         Modifier.fillMaxWidth().padding(vertical = 7.dp),
@@ -421,6 +460,13 @@ private fun ConnectionRow(connection: Connection, state: UiState, vm: AppViewMod
                 .clickable(enabled = state.testingId != connection.id) {
                     vm.testConnection(AppViewModel.TestPayload(key = connection.id, id = connection.id))
                 }
+                .padding(horizontal = 6.dp, vertical = 4.dp)
+        )
+        Text(
+            vm.t("set.edit"),
+            color = tokens.accent, fontSize = 12.sp,
+            modifier = Modifier
+                .clickable { onEdit() }
                 .padding(horizontal = 6.dp, vertical = 4.dp)
         )
         Text(
@@ -674,6 +720,8 @@ private fun TeamsCard(
     val tokens = LocalTokens.current
     var teamName by remember { mutableStateOf("") }
     val selected = remember { mutableStateOf(setOf<String>()) }
+    // Editing an existing team reloads its agents and folders into the form.
+    var editingTeamId by remember { mutableStateOf<String?>(null) }
 
     HarnessCard(tokens) {
         SectionHeader(vm.t("set.teams"), tokens)
@@ -736,13 +784,26 @@ private fun TeamsCard(
 
         Spacer(Modifier.height(12.dp))
         HarnessButton(
-            vm.t("set.saveTeam"), tokens, primary = true,
+            if (editingTeamId != null) vm.t("set.updateTeam") else vm.t("set.saveTeam"),
+            tokens, primary = true,
             enabled = teamName.isNotBlank() && selected.value.isNotEmpty(),
             onClick = {
-                vm.saveTeam(teamName, selected.value.toList(), pendingFolders)
+                vm.saveTeam(teamName, selected.value.toList(), pendingFolders, editingTeamId)
+                editingTeamId = null
                 teamName = ""; selected.value = setOf(); onPendingFolders(emptyList())
             }
         )
+        if (editingTeamId != null) {
+            Spacer(Modifier.height(8.dp))
+            HarnessButton(
+                vm.t("set.cancel"), tokens,
+                onClick = {
+                    editingTeamId = null
+                    teamName = ""; selected.value = setOf(); onPendingFolders(emptyList())
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
 
         if (state.data.teams.isNotEmpty()) {
             Spacer(Modifier.height(14.dp))
@@ -762,6 +823,18 @@ private fun TeamsCard(
                         color = tokens.text3, fontSize = 11.sp
                     )
                 }
+                Text(
+                    vm.t("set.edit"),
+                    color = tokens.accent, fontSize = 12.sp,
+                    modifier = Modifier
+                        .clickable {
+                            editingTeamId = team.id
+                            teamName = team.name
+                            selected.value = teamIds(team.agentIds)
+                            onPendingFolders(teamFolders(team.folders))
+                        }
+                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                )
                 Text(
                     vm.t("set.addFolder"),
                     color = tokens.accent, fontSize = 12.sp,
@@ -902,4 +975,23 @@ private fun String.foldersCount(): Int = try {
     org.json.JSONArray(this).length()
 } catch (_: Throwable) {
     0
+}
+
+/** Agent ids stored in a team row, for the edit form. */
+private fun teamIds(raw: String): Set<String> = try {
+    val array = org.json.JSONArray(raw)
+    (0 until array.length()).map { array.getString(it) }.toSet()
+} catch (_: Throwable) {
+    emptySet()
+}
+
+/** Assigned folders stored in a team row, for the edit form. */
+private fun teamFolders(raw: String?): List<String> {
+    if (raw.isNullOrBlank()) return emptyList()
+    return try {
+        val array = org.json.JSONArray(raw)
+        (0 until array.length()).map { array.getString(it) }
+    } catch (_: Throwable) {
+        emptyList()
+    }
 }

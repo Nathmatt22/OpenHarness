@@ -21,8 +21,11 @@ repository root.
 - **Automatic model mode**: asks the configured API for its model list and picks the strongest
   general-purpose chat model, falling back to the configured Model ID when the list is unavailable.
 - **Three interface themes** with dark and light variants: OpenHarness, **Claude** (charcoal/oat,
-  terracotta accent, serif titles) and **GPT** (ChatGPT neutrals and green), plus animated thinking
-  dots with rotating status lines while a model is working.
+  terracotta accent, serif titles) and **GPT** (ChatGPT neutrals and green), plus an **AMOLED switch**
+  (absolute black or pure white surfaces) and animated thinking dots with rotating status lines while
+  a model is working — the same theme set as the desktop edition.
+- **Editable connections and teams**: reopen an existing API connection or team in its form and
+  update it in place; a blank API key keeps the stored one.
 - **Integrations**: GitHub (personal access token), Stack Overflow, Gmail (IMAP/SMTP app password),
   and any **MCP** server over HTTP. Enabled tools are advertised to the agents, which call them with
   `MTOOL: <integration>.<tool> | {json}` and get the real result back (up to three rounds per message).

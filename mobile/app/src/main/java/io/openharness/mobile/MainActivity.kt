@@ -78,7 +78,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun HarnessApp(vm: AppViewModel = viewModel()) {
     val state by vm.state.collectAsState()
-    HarnessTheme(light = state.light, style = state.theme) {
+    HarnessTheme(light = state.light, style = state.theme, amoled = state.amoled) {
         val tokens = LocalTokens.current
         val drawer = rememberDrawerState(DrawerValue.Closed)
         val scope = rememberCoroutineScope()

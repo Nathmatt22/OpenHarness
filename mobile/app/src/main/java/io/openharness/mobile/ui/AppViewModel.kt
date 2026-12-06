@@ -129,6 +129,7 @@ data class UiState(
     val lang: Lang = Lang.FR,
     val drawerOpen: Boolean = false,
     val theme: ThemeStyle = ThemeStyle.HARNESS,
+    val amoled: Boolean = false,
     // automatic model mode: pick the strongest model the API serves
     val autoModel: Boolean = false,
     val autoPicked: String = "",
@@ -180,6 +181,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val autoKey = "chat.auto"
     private val modelKey = "chat.model"
     private val themeKey = "ui.theme"
+    private val amoledKey = "ui.amoled"
     private val peerKey = "remote.address"
 
     init {
@@ -206,6 +208,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 ready = true,
                 lang = lang,
                 theme = theme,
+                amoled = data.settings[amoledKey] == "1",
                 autoModel = data.settings[autoKey] == "1",
                 manualModel = data.settings[modelKey].orEmpty(),
                 peer = it.peer.copy(address = data.settings[peerKey].orEmpty()),
@@ -287,6 +290,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             ThemeStyle.HARNESS -> "harness"
         }
         db.setSetting(themeKey, stored)
+    }
+
+    /** AMOLED switch, mirroring the desktop preference (`ui.amoled`). */
+    fun setAmoled(enabled: Boolean) = viewModelScope.launch {
+        _state.update { it.copy(amoled = enabled) }
+        db.setSetting(amoledKey, if (enabled) "1" else "0")
     }
 
     // ── connections ─────────────────────────────────────────────────────────

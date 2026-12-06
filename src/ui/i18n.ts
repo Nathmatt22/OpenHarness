@@ -312,6 +312,8 @@ const fr: Dict = {
   'set.themeDefaultLight': 'OpenHarness clair',
   'set.themeClaudeDark': 'Claude sombre',
   'set.themeClaudeLight': 'Claude clair',
+  'set.themeGptDark': 'GPT sombre',
+  'set.themeGptLight': 'GPT clair',
   'set.amoled': 'Noir AMOLED',
   'set.amoledSub': 'Noir absolu sur les thèmes sombres, blanc pur sur les thèmes clairs — s’applique à chaque thème.',
 
@@ -652,6 +654,8 @@ const en: Dict = {
   'set.themeDefaultLight': 'OpenHarness light',
   'set.themeClaudeDark': 'Claude dark',
   'set.themeClaudeLight': 'Claude light',
+  'set.themeGptDark': 'GPT dark',
+  'set.themeGptLight': 'GPT light',
   'set.amoled': 'AMOLED black',
   'set.amoledSub': 'Absolute black on dark themes, pure white on light themes — works with every theme.',
 

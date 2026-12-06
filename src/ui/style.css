@@ -104,6 +104,49 @@
   --warn: #a97a12;
 }
 
+/* GPT identity: ChatGPT neutrals with the signature green. */
+.app.gpt {
+  --radius-s: 10px;
+  --radius-m: 14px;
+  --radius-l: 18px;
+}
+:root.gpt-root:not(.light-root) {
+  --bg: #212121;
+  --surface: #171717;
+  --surface-2: #2f2f2f;
+  --surface-3: #3a3a3a;
+  --line: #333333;
+  --line-strong: #4a4a4a;
+  --text: #ececec;
+  --text-2: #b4b4b4;
+  --text-3: #8e8e8e;
+  --accent: #10a37f;
+  --accent-ink: #ffffff;
+  --accent-soft: #10a37f26;
+  --nav-active: #1b332c;
+  --danger: #ef4146;
+  --ok: #19c37d;
+  --warn: #d9a45b;
+}
+:root.gpt-root.light-root {
+  --bg: #ffffff;
+  --surface: #f9f9f9;
+  --surface-2: #f4f4f4;
+  --surface-3: #ececec;
+  --line: #e5e5e5;
+  --line-strong: #d4d4d4;
+  --text: #0d0d0d;
+  --text-2: #5d5d5d;
+  --text-3: #8f8f8f;
+  --accent: #0e8a6c;
+  --accent-ink: #ffffff;
+  --accent-soft: #0e8a6c1f;
+  --nav-active: #dcf2ec;
+  --danger: #d93a3f;
+  --ok: #0f8a5f;
+  --warn: #a97a12;
+}
+
 /* AMOLED switch: absolute black on every dark theme, absolute white on every
    light theme. Defined last so it wins over the theme blocks above. */
 :root.amoled-root:not(.light-root) {

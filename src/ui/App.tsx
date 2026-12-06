@@ -285,7 +285,7 @@ export default function App() {
   };
 
   return (
-    <div className={`app ${light ? 'light' : ''} ${theme.startsWith('claude') ? 'claude' : ''} ${amoled ? 'amoled' : ''}`}>
+    <div className={`app ${light ? 'light' : ''} ${theme.startsWith('claude') ? 'claude' : ''} ${theme.startsWith('gpt') ? 'gpt' : ''} ${amoled ? 'amoled' : ''}`}>
       <GlobalContextMenu t={t} />
       <Sidebar
         data={data}

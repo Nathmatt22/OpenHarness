@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.9.4 - Mêmes thèmes et mêmes réglages sur ordinateur et Android
+
+- **Thème GPT sur ordinateur** : l’édition bureau propose maintenant, comme Android, les trois identités OpenHarness, **Claude** et **GPT**, chacune en sombre et en clair. GPT reprend les gris de ChatGPT et son vert, avec les mêmes rayons de coins arrondis.
+- **AMOLED sur Android** : en plus des trois thèmes, un interrupteur AMOLED rend les fonds noirs absolus sur les thèmes sombres et blancs purs sur les thèmes clairs, exactement comme sur ordinateur.
+- **Connexions API modifiables sur Android** : bouton « Modifier » sur chaque connexion, formulaire rechargé (nom, type, Base URL, modèle) et mise à jour sur place ; une clé API laissée vide conserve la clé chiffrée existante.
+- **Équipes modifiables sur Android** : « Modifier » recharge le nom, les agents cochés et les dossiers assignés de l’équipe, puis « Mettre à jour l’équipe » enregistre les changements.
+- Les deux éditions partagent donc les mêmes thèmes (OpenHarness, Claude, GPT × sombre/clair, plus AMOLED) et les mêmes formulaires de modification des connexions et des équipes.
+- Restent propres à l’édition bureau, faute d’équivalent mobile : mode incognito, titres automatiques, journal de débogage, environnements virtuels d’équipe, serveurs MCP stdio, écriture/dossier et lancement d’applications.
+
 ## 0.9.3 - Connexions et équipes modifiables, clic droit copier/coller
 
 - **Connexions API modifiables** : chaque connexion de Paramètres → Connexions API a un bouton « Modifier » qui recharge son nom, son type, sa Base URL et son modèle dans le formulaire. La clé API laissée vide conserve la clé chiffrée existante ; le bouton devient « Mettre à jour la connexion » et un bouton Annuler revient à la création.
