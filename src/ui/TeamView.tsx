@@ -3,7 +3,7 @@ import { PapIcon } from './icons';
 import { AgentAvatar } from './components';
 import { Agent, Team, Vme, api } from './types';
 import { encodeFolderFlags, parseFolderFlags } from '../../shared/workspace-flags';
-import { ActivityBadge } from './TeamChatView';
+import { ActivityBadge } from './ActivitySteps';
 import type { Activity } from './hooks';
 import type { TFunction } from './i18n';
 

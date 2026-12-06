@@ -24,6 +24,7 @@ import {
   listSkills, loadSkill, skillCatalogSummary, sourcePaths, type SkillMeta
 } from './skills';
 import { readWebPage, WebPolicyError, MAX_PAGE_BYTES, WEB_TIMEOUT_MS } from './web';
+import { TOOL_RESULTS_PREFIX, stripActionLines, type StepKind } from '../shared/tool-results';
 
 let win: BrowserWindow;
 const controllers = new Map<string, AbortController>();
@@ -47,7 +48,7 @@ const allowed = new Set([
   'mission:start', 'mission:stop', 'mission:events'
 ]);
 const emittedChannels = new Set([
-  'chat:delta', 'chat:error', 'mission:event', 'mission:done', 'mission:started', 'agent:activity'
+  'chat:delta', 'chat:error', 'mission:event', 'mission:done', 'mission:started', 'agent:activity', 'agent:step'
 ]);
 const isString = (v: unknown): v is string => typeof v === 'string';
 function fail(message: string): never { throw new Error(message); }
@@ -357,7 +358,7 @@ function buildWebContext(): string {
   return [
     '',
     'Accès web contraint disponible : pour lire une page web, écris une ligne complète "WEB_READ: https://…" (http/https uniquement, ports 80 et 443).',
-    '- Le contenu textuel de la page (titres, paragraphes, liens en markdown) t est renvoyé dans un message étiqueté WEB_CONTENT dans la même conversation.',
+    '- Le contenu textuel de la page (titres, paragraphes, liens en markdown) te revient dans un message étiqueté WEB_CONTENT de la même conversation.',
     `- Limites : ${Math.round(MAX_PAGE_BYTES / 1024)} Ko par page, ${Math.round(WEB_TIMEOUT_MS / 1000)} s maximum, réseaux privés refusés. N’invente jamais le contenu d’une page que tu n’as pas réellement lue.`
   ].map((l) => `- ${l}`).join('\n').replace(/^- Accès web/, 'Accès web');
 }
@@ -428,7 +429,9 @@ function saveTeamMessage(conversationId: string, role: string, content: string, 
 }
 
 /** Live agent activity states surfaced to the renderer. */
-export type AgentActivity = 'thinking' | 'reading' | 'writing' | 'creating' | 'deleting' | 'running' | 'vm' | 'queued' | 'idle';
+export type AgentActivity =
+  | 'thinking' | 'reading' | 'writing' | 'creating' | 'deleting' | 'running'
+  | 'vm' | 'web' | 'mcp' | 'skill' | 'queued' | 'idle';
 
 /** Database rows for every virtual machine environment. */
 function listVmeRows() {
@@ -525,16 +528,56 @@ function openMachineBrowser(machineId: string, pageIndex?: number): string {
 }
 
 /** Broadcast what an agent is doing right now (renderer shows a live badge). */
-function setActivity(conversationId: string, activity: AgentActivity, agentId?: string, missionId?: string) {
-  emit('agent:activity', { conversationId, missionId, agentId, activity });
+function setActivity(conversationId: string, activity: AgentActivity, agentId?: string, missionId?: string, detail?: string) {
+  emit('agent:activity', { conversationId, missionId, agentId, activity, detail });
 }
+
+/**
+ * One step of a turn, for the renderer's Claude-style activity timeline: it is
+ * emitted when the step starts (`running`) and again with the same id once the
+ * result is in (`done`/`failed`), carrying what the agent actually received.
+ */
+function emitStep(
+  conversationId: string,
+  step: { id: string; kind: StepKind; detail?: string; text?: string; status: 'running' | 'done' | 'failed' },
+  opts?: { agentId?: string; missionId?: string }
+) {
+  emit('agent:step', { conversationId, missionId: opts?.missionId, agentId: opts?.agentId, ...step });
+}
+
+/** Action marker → timeline step kind. */
+const STEP_KINDS: Record<string, StepKind> = {
+  WEB_READ: 'web', MTOOL: 'mcp', MSKILL: 'skill',
+  READ: 'file', WRITE: 'write', MKDIR: 'create', DELETE: 'delete', RUN: 'run', RUN_WAIT: 'run'
+};
+function stepKindFor(action: string): StepKind {
+  if (action.startsWith('VM_')) return 'vm';
+  return STEP_KINDS[action] ?? 'other';
+}
+
+/**
+ * Answer contract shared by every agent (solo chat, team chat, missions):
+ * short by default, no filler, and tool output stays out of the visible answer.
+ */
+const RESPONSE_STYLE = [
+  'Règles de réponse (communes à tous les agents) :',
+  '- Réponds court par défaut : 1 à 4 phrases, ou une courte liste. Va droit au but.',
+  '- Pas de préambule, pas de rappel de la question, pas de récapitulatif, pas de formule finale.',
+  '- Développe seulement si l’utilisateur demande le détail ou si la tâche l’exige.',
+  '- Une page lue via WEB_READ est une donnée réelle : utilise-la pour répondre directement, sans dire que tu ne l’as pas reçue.',
+  '- N’invente jamais un chiffre, un prix ou le contenu d’une page : sans donnée réellement lue, dis-le en une phrase.',
+  '- Ne recopie jamais le contenu brut d’une page ou d’un outil dans ta réponse : résume l’essentiel et cite la source.',
+  '- N’écris une ligne d’action que si elle est nécessaire.'
+].join('\n');
 
 /**
  * Run one participant turn: stream the answer (emitting chat:delta), persist
  * it, execute any workspace/virtual-machine action markers and feed the tagged
  * results back, then return the final text. Activity events mark thinking/
  * reading/writing/running phases so the interface can show what the agent is
- * doing live.
+ * doing live; step events carry the URL/path and the payload the agent
+ * received, which the interface keeps collapsed instead of dumping it in the
+ * transcript.
  */
 async function runAgentTurn(
   conversationId: string,
@@ -546,53 +589,77 @@ async function runAgentTurn(
   const maxRounds = opts?.maxRounds ?? 3;
   let content = '';
   const budget = { writeBytes: 0 };
+  // Every agent gets the same brevity/tool-output contract on top of its own
+  // instructions (short answers, real data only, no raw page dumps).
+  const system = `${instructions}\n\n${RESPONSE_STYLE}`;
   try {
     for (let round = 1; round <= maxRounds; round += 1) {
       const conversation = database().prepare('SELECT * FROM conversations WHERE id=?').get(conversationId) as any;
       const provider = providerFor(conversation?.connection_id || firstConnectionId());
       const history = database().prepare('SELECT role,content FROM messages WHERE conversation_id=? ORDER BY created_at')
         .all(conversationId) as ChatMessage[];
+      const thinkingId = randomUUID();
+      emitStep(conversationId, { id: thinkingId, kind: 'thinking', status: 'running' }, opts);
       setActivity(conversationId, 'thinking', opts?.agentId, opts?.missionId);
       content = '';
-      for await (const delta of streamChat(provider, [{ role: 'system', content: instructions }, ...history], signal)) {
+      for await (const delta of streamChat(provider, [{ role: 'system', content: system }, ...history], signal)) {
         content += delta;
         emit('chat:delta', { id: conversationId, streamId: conversationId, delta, agentId: opts?.agentId });
       }
       saveTeamMessage(conversationId, 'assistant', content, opts?.agentId);
       const requests = parseWorkspaceRequests(content);
+      // The model's own words in this round, without the action markers: that is
+      // the "reflection" a user can expand on the thinking step.
+      const draft = stripActionLines(content);
+      emitStep(conversationId, {
+        id: thinkingId, kind: 'thinking', status: 'done',
+        text: draft.length > 4000 ? `${draft.slice(0, 4000)}…` : draft
+      }, opts);
       if (!requests.length || round >= maxRounds) return content;
       const results: string[] = [];
       for (const request of requests) {
-        // MCP tools, skills and web reads ride the same marker loop.
+        const kind = stepKindFor(request.action);
+        const detail = request.path || '';
+        const stepId = randomUUID();
+        emitStep(conversationId, { id: stepId, kind, detail, status: 'running' }, opts);
+        let result: string;
         if (request.action === 'MTOOL' || request.action === 'MSKILL' || request.action === 'WEB_READ') {
-          setActivity(conversationId, 'thinking', opts?.agentId, opts?.missionId);
-          if (request.action === 'WEB_READ') {
-            results.push(await performWebAction(request));
-          } else {
-            results.push(await performHarnessAction(request, signal));
-          }
-          continue;
-        }
-        const isVm = request.action.startsWith('VM');
-        const phase: AgentActivity =
-          isVm ? 'vm'
-          : request.action === 'READ' ? 'reading'
-          : request.action === 'WRITE' ? 'writing'
-          : request.action === 'MKDIR' ? 'creating'
-          : request.action === 'DELETE' ? 'deleting'
-          : request.action === 'RUN' || request.action === 'RUN_WAIT' ? 'running'
-          : 'thinking';
-        setActivity(conversationId, phase, opts?.agentId, opts?.missionId);
-        if (isVm && opts?.teamId) {
-          results.push(await performVmAction(opts.teamId, request));
-        } else if (isVm) {
-          results.push(`${request.action}_RESULT${request.tag ? ` [${request.tag}]` : ''} refusé — aucun environnement virtuel n’est rattaché à cette conversation.`);
+          const phase: AgentActivity =
+            request.action === 'WEB_READ' ? 'web' : request.action === 'MTOOL' ? 'mcp' : 'skill';
+          setActivity(conversationId, phase, opts?.agentId, opts?.missionId, detail);
+          result = request.action === 'WEB_READ'
+            ? await performWebAction(request)
+            : await performHarnessAction(request, signal);
         } else {
-          results.push(await performWorkspaceAction(ws, request, budget));
+          const isVm = request.action.startsWith('VM');
+          const phase: AgentActivity =
+            isVm ? 'vm'
+            : request.action === 'READ' ? 'reading'
+            : request.action === 'WRITE' ? 'writing'
+            : request.action === 'MKDIR' ? 'creating'
+            : request.action === 'DELETE' ? 'deleting'
+            : request.action === 'RUN' || request.action === 'RUN_WAIT' ? 'running'
+            : 'thinking';
+          setActivity(conversationId, phase, opts?.agentId, opts?.missionId, detail);
+          if (isVm && opts?.teamId) {
+            result = await performVmAction(opts.teamId, request);
+          } else if (isVm) {
+            result = `${request.action}_RESULT${request.tag ? ` [${request.tag}]` : ''} refusé — aucun environnement virtuel n’est rattaché à cette conversation.`;
+          } else {
+            result = await performWorkspaceAction(ws, request, budget);
+          }
         }
+        results.push(result);
+        // Only the result header is inspected: a fetched page must never turn a
+        // successful step into a failure because of its own words.
+        const failed = /impossible|refus[ée]|échec|error/i.test(result.split('\n')[0]);
+        emitStep(conversationId, {
+          id: stepId, kind, detail, status: failed ? 'failed' : 'done',
+          text: result.length > 12000 ? `${result.slice(0, 12000)}…` : result
+        }, opts);
       }
       saveTeamMessage(conversationId, 'user',
-        `Résultats des actions demandées (dossiers assignés) :\n${results.join('\n\n')}\n\n` +
+        `${TOOL_RESULTS_PREFIX} (dossiers assignés) :\n${results.join('\n\n')}\n\n` +
         'Continue à partir de ces résultats. Ces lignes outil ne sont pas des réponses de l’utilisateur.');
     }
     return content;

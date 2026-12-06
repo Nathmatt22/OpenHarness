@@ -375,6 +375,7 @@ describe('solo chat: skills catalog (regression)', () => {
     turnIndex = 0;
     turnScripts.push(`WEB_READ: ${serverUrl}/webpage`, 'Page lue.');
     capturedBodies.length = 0;
+    mockEvents.length = 0;
 
     // Turn 1: the intro announces WEB_READ, the model asks for the page.
     const intro = await invoke('chat:send', { conversationId: conv.id, agentId: agent.id, content: 'Lis cette page' }) as unknown;
@@ -387,6 +388,20 @@ describe('solo chat: skills catalog (regression)', () => {
     expect(capturedBodies[1]).toContain('https://exemple.org/guide');
     expect(capturedBodies[1]).not.toContain('alert(');
     expect(capturedBodies[1]).toContain(`${serverUrl}/webpage`);
+
+    // The renderer gets a "web" step (URL + fetched text kept collapsed) and a
+    // live activity badge instead of the page dumped in the transcript.
+    const steps = mockEvents
+      .filter((e) => e.channel === 'agent:step')
+      .map((e) => e.data as { kind: string; detail?: string; text?: string; status: string })
+      .filter((s) => s.kind === 'web');
+    expect(steps.some((s) => s.status === 'running' && s.detail === `${serverUrl}/webpage`)).toBe(true);
+    const done = steps.find((s) => s.status === 'done');
+    expect(done?.text).toContain('Bonjour page');
+    const activities = mockEvents
+      .filter((e) => e.channel === 'agent:activity')
+      .map((e) => (e.data as { activity: string }).activity);
+    expect(activities).toContain('web');
   }, 30000);
 
   it('refuses WEB_READ on private targets without touching the model twice', async () => {
@@ -398,9 +413,16 @@ describe('solo chat: skills catalog (regression)', () => {
     turnIndex = 0;
     turnScripts.push('WEB_READ: http://127.0.0.1:1/secret', 'Constaté.');
     capturedBodies.length = 0;
+    mockEvents.length = 0;
 
     await invoke('chat:send', { conversationId: conv.id, agentId: agent.id, content: 'Tente' });
     expect(capturedBodies[1]).toContain('WEB_CONTENT');
     expect(capturedBodies[1]).toMatch(/impossible/);
+    // A refusal is surfaced as a failed step, never as invented content.
+    const web = mockEvents
+      .filter((e) => e.channel === 'agent:step')
+      .map((e) => e.data as { kind: string; status: string })
+      .filter((s) => s.kind === 'web');
+    expect(web.some((s) => s.status === 'failed')).toBe(true);
   }, 30000);
 });
