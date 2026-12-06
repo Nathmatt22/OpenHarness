@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { PapIcon } from './icons';
-import { Agent, Connection, Endpoints, Vme, McpStatus, SkillInfo, api } from './types';
+import { Agent, Connection, DebugLogInfo, Endpoints, Vme, McpStatus, SkillInfo, api } from './types';
 import { parseFolderFlags, encodeFolderFlags } from '../../shared/workspace-flags';
 import type { Lang, TFunction } from './i18n';
 
@@ -24,6 +24,10 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
   const [skillSources, setSkillSources] = useState<{ source: string; dir: string; exists: boolean }[]>([]);
   const [skillPreview, setSkillPreview] = useState<{ name: string; body: string } | null>(null);
   const [skillsOn, setSkillsOn] = useState(data?.settings?.['skills.enabled'] !== '0');
+  const [logsOn, setLogsOn] = useState(data?.settings?.['debug.logging'] === '1');
+  const [logInfo, setLogInfo] = useState<DebugLogInfo | null>(null);
+  const [logTail, setLogTail] = useState('');
+  const [logBusy, setLogBusy] = useState(false);
   const endpoints: Endpoints | undefined = data.endpoints;
   const connectionFormRef = useRef<HTMLFormElement>(null);
   const teamFormRef = useRef<HTMLFormElement>(null);
@@ -36,6 +40,13 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
     if (!anchor) return;
     document.getElementById(anchor)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }, [anchor]);
+
+  useEffect(() => {
+    setLogsOn(data?.settings?.['debug.logging'] === '1');
+  }, [data?.settings?.['debug.logging']]);
+
+  // Initial read is silent: the Android companion has no IPC bridge.
+  useEffect(() => { void refreshLogs(false, true); }, []);
 
   const save = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -197,6 +208,48 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
     } catch (err) { setNotice(String(err instanceof Error ? err.message : err)); }
   };
 
+  const formatBytes = (size: number): string => {
+    if (size < 1024) return `${size} o`;
+    if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} Ko`;
+    return `${(size / 1024 / 1024).toFixed(2)} Mo`;
+  };
+
+  /** Read the journal metadata, and optionally its latest entries. */
+  const refreshLogs = async (withTail = true, silent = false) => {
+    setLogBusy(true);
+    try {
+      setLogInfo(await api()('logs:info'));
+      if (withTail) setLogTail(await api()('logs:tail', { maxBytes: 220_000 }));
+    } catch (err) {
+      if (!silent) setNotice(String(err instanceof Error ? err.message : err));
+    } finally { setLogBusy(false); }
+  };
+
+  const toggleLogs = async (next: boolean) => {
+    setLogsOn(next);
+    try {
+      await api()('settings:set', { key: 'debug.logging', value: next ? '1' : '0' });
+      setNotice(next ? t('set.logsOn') : t('set.logsOff'));
+      await refreshLogs(next);
+    } catch (err) {
+      setLogsOn(!next);
+      setNotice(String(err instanceof Error ? err.message : err));
+    }
+  };
+
+  const clearLogs = async () => {
+    try {
+      setLogInfo(await api()('logs:clear'));
+      setLogTail('');
+      setNotice(t('set.logsCleared'));
+    } catch (err) { setNotice(String(err instanceof Error ? err.message : err)); }
+  };
+
+  const revealLogs = async () => {
+    try { await api()('logs:reveal'); }
+    catch (err) { setNotice(String(err instanceof Error ? err.message : err)); }
+  };
+
   const pickTeamFolder = async () => {
     try {
       const folder = await api()('team:pickFolder');
@@ -326,7 +379,8 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
             ['set-vme', t('set.vme')],
             ['set-mcp', t('set.mcp')],
             ['set-skills', t('set.skills')],
-            ['set-usage', t('set.usage')]
+            ['set-usage', t('set.usage')],
+            ['set-logs', t('set.logs')]
           ].map(([anchor, label]) => (
             <button
               key={anchor}
@@ -718,6 +772,42 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
                 {t('set.usageToggle')}
               </label>
               <p className="card-sub" style={{ marginTop: 8 }}>{t('set.usageHint')}</p>
+            </div>
+
+            <div className="card" id="set-logs" onMouseEnter={() => { if (!logInfo || !logTail) void refreshLogs(); }}>
+              <h2>{t('set.logs')}</h2>
+              <p className="card-sub">{t('set.logsSub')}</p>
+              <label className="check-item">
+                <input
+                  type="checkbox"
+                  checked={logsOn}
+                  onChange={(e) => { void toggleLogs(e.target.checked); }}
+                />
+                {t('set.logsToggle')}
+              </label>
+              <p className="card-sub" style={{ marginTop: 8 }}>{t('set.logsWarning')}</p>
+              <div className="connection-row" style={{ alignItems: 'flex-start' }}>
+                <div className="meta" style={{ flex: 1, minWidth: 0 }}>
+                  <div className="name">
+                    {t('set.logsFile')}
+                    <span className={`status-chip ${logsOn ? 'ok' : ''}`}>
+                      {logsOn ? t('set.logsEnabled') : t('set.logsDisabled')}
+                    </span>
+                  </div>
+                  <div className="sub" title={logInfo?.path || ''} style={{ overflowWrap: 'anywhere' }}>
+                    {logInfo?.path || t('set.logsPathUnknown')} · {formatBytes(logInfo?.size ?? 0)}
+                  </div>
+                </div>
+                <div style={{ display: 'grid', gap: 4, justifyItems: 'end' }}>
+                  <button className="text-btn" onClick={() => { void revealLogs(); }}>{t('set.logsReveal')}</button>
+                  <button className="text-btn" disabled={logBusy} onClick={() => { void refreshLogs(); }}>
+                    {logBusy ? t('set.logsLoading') : t('set.logsRefresh')}
+                  </button>
+                </div>
+                <button className="text-btn danger" onClick={() => { void clearLogs(); }}>{t('set.logsClear')}</button>
+              </div>
+              <pre className="skill-preview log-preview">{logTail || t('set.logsEmpty')}</pre>
+              <p className="card-sub" style={{ marginTop: 8 }}>{t('set.logsHint')}</p>
             </div>
             {skillPreview && (
               <div className="card">

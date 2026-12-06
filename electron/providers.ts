@@ -1,3 +1,5 @@
+import { logEvent, logError } from './debug-log';
+
 export type ProviderType = 'claude' | 'openai' | 'custom';
 export interface ProviderInput { type: ProviderType; baseUrl?: string; apiKey?: string; model: string; }
 export interface Attachment { name: string; mime: string; size: number; kind: 'image' | 'pdf' | 'text'; data?: string; text?: string; }
@@ -120,6 +122,10 @@ function headersFor(provider: ProviderInput, stream: boolean): Record<string, st
   return headers;
 }
 
+function parsedBody(body: string): unknown {
+  try { return JSON.parse(body); } catch { return body; }
+}
+
 function endpointFor(provider: ProviderInput): string {
   if (provider.type === 'claude') return providerEndpoint('claude');
   if (provider.type === 'openai') return providerEndpoint('openai');
@@ -131,17 +137,27 @@ function endpointFor(provider: ProviderInput): string {
 export async function testProvider(provider: ProviderInput): Promise<boolean> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 20000);
+  const endpoint = endpointFor(provider);
+  const body = provider.type === 'claude'
+    ? anthropicBody(provider.model, [{ role: 'user', content: 'Reply with the single word OK' }], false)
+    : openAiBody(provider.model, [{ role: 'user', content: 'Reply with the single word OK' }], false);
+  const startedAt = Date.now();
+  logEvent('model', 'test.request', {
+    provider: provider.type, model: provider.model, endpoint, body: parsedBody(body)
+  });
   try {
-    const response = await fetch(endpointFor(provider), {
+    const response = await fetch(endpoint, {
       method: 'POST',
       signal: controller.signal,
       headers: headersFor(provider, false),
-      body: provider.type === 'claude'
-        ? anthropicBody(provider.model, [{ role: 'user', content: 'Reply with the single word OK' }], false)
-        : openAiBody(provider.model, [{ role: 'user', content: 'Reply with the single word OK' }], false)
+      body
     });
     if (!response.ok) fail(`${response.status} — ${await response.text().catch(() => 'réponse illisible')}`);
+    logEvent('model', 'test.response', { endpoint, status: response.status, durationMs: Date.now() - startedAt });
     return true;
+  } catch (error) {
+    logError('model', 'test.failed', error, { provider: provider.type, model: provider.model, endpoint, durationMs: Date.now() - startedAt });
+    throw error;
   } finally {
     clearTimeout(timer);
   }
@@ -154,16 +170,44 @@ export async function* streamChat(
   onUsage?: (usage: TokenUsage) => void
 ): AsyncGenerator<string> {
   const isClaude = provider.type === 'claude';
-  const response = await fetch(endpointFor(provider), {
-    method: 'POST',
-    signal,
-    headers: headersFor(provider, true),
-    body: isClaude
-      ? anthropicBody(provider.model, messages, true)
-      : openAiBody(provider.model, messages, true, provider.type === 'openai')
+  const endpoint = endpointFor(provider);
+  const body = isClaude
+    ? anthropicBody(provider.model, messages, true)
+    : openAiBody(provider.model, messages, true, provider.type === 'openai');
+  const startedAt = Date.now();
+  logEvent('model', 'request', {
+    provider: provider.type, model: provider.model, endpoint, stream: true, body: parsedBody(body)
   });
-  if (!response.ok) fail(`${response.status} — ${await response.text().catch(() => 'réponse illisible')}`);
-  if (!response.body) fail('Le fournisseur n’a pas retourné de flux.');
+  let response: Response;
+  try {
+    response = await fetch(endpoint, {
+      method: 'POST',
+      signal,
+      headers: headersFor(provider, true),
+      body
+    });
+  } catch (error) {
+    logError('model', 'request.failed', error, {
+      provider: provider.type, model: provider.model, endpoint, messages: messages.length, durationMs: Date.now() - startedAt
+    });
+    throw error;
+  }
+  if (!response.ok) {
+    const detail = await response.text().catch(() => 'réponse illisible');
+    const error = new Error(`${response.status} — ${detail}`);
+    logError('model', 'http.failed', error, {
+      provider: provider.type, model: provider.model, endpoint, status: response.status,
+      statusText: response.statusText, body: detail, durationMs: Date.now() - startedAt
+    });
+    throw error;
+  }
+  if (!response.body) {
+    const error = new Error('Le fournisseur n’a pas retourné de flux.');
+    logError('model', 'stream.missing', error, {
+      provider: provider.type, model: provider.model, endpoint, status: response.status
+    });
+    throw error;
+  }
 
   // Anthropic reports usage at message_start (input) and message_delta
   // (output); OpenAI reports it on the last chunk. Keep the latest values.
@@ -171,12 +215,15 @@ export async function* streamChat(
   let output = 0;
   let reported = false;
   let outputChars = 0;
-  const report = (estimated: boolean) => {
-    if (!onUsage) return;
+  let responseText = '';
+  let streamError: unknown;
+  const report = (estimated: boolean): TokenUsage => {
     const promptChars = messages.reduce((sum, message) => sum + messageText(message).length, 0);
     const finalInput = input || estimateTokens(promptChars);
     const finalOutput = output || estimateTokens(outputChars);
-    onUsage({ input: finalInput, output: finalOutput, total: finalInput + finalOutput, estimated });
+    const usage = { input: finalInput, output: finalOutput, total: finalInput + finalOutput, estimated };
+    if (onUsage) onUsage(usage);
+    return usage;
   };
   try {
     for await (const frame of sseFrames(response.body, signal)) {
@@ -205,6 +252,7 @@ export async function* streamChat(
           : parsed.choices?.[0]?.delta?.content;
         if (typeof text === 'string' && text) {
           outputChars += text.length;
+          responseText += text;
           yield text;
         }
         if (parsed.error?.message) fail(String(parsed.error.message));
@@ -212,9 +260,23 @@ export async function* streamChat(
         if (e instanceof TypeError) throw e;
       }
     }
+  } catch (error) {
+    streamError = error;
+    throw error;
   } finally {
     // Always hand back a number, flagged when part of it had to be estimated.
-    report(!reported || !input || !output);
+    const usage = report(!reported || !input || !output);
+    if (streamError !== undefined) {
+      logError('model', 'response.failed', streamError, {
+        provider: provider.type, model: provider.model, endpoint, status: response.status,
+        durationMs: Date.now() - startedAt, usage, output: responseText
+      });
+    } else {
+      logEvent('model', 'response', {
+        provider: provider.type, model: provider.model, endpoint, status: response.status,
+        durationMs: Date.now() - startedAt, usage, output: responseText
+      });
+    }
   }
 }
 

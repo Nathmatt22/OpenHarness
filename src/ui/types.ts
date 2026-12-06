@@ -43,6 +43,8 @@ export interface SkillInfo {
 }
 
 export interface SkillSource { source: string; dir: string; exists: boolean; }
+/** Local debug journal exposed in settings. */
+export interface DebugLogInfo { enabled: boolean; path: string; exists: boolean; size: number; }
 
 export interface AppData {
   agents: Agent[];
@@ -110,6 +112,10 @@ export interface Invoke {
   (channel: 'mission:start', data: { teamId: string; task: string }): Promise<{ id: string; result: string }>;
   (channel: 'mission:stop', data: { id: string }): Promise<boolean>;
   (channel: 'mission:events', data: { id: string }): Promise<MissionEvent[]>;
+  (channel: 'logs:info'): Promise<DebugLogInfo>;
+  (channel: 'logs:tail', data?: { maxBytes?: number }): Promise<string>;
+  (channel: 'logs:clear'): Promise<DebugLogInfo>;
+  (channel: 'logs:reveal'): Promise<boolean>;
   (channel: string, data?: any): Promise<any>;
   on(channel: string, callback: (data: any) => void): () => void;
 }
