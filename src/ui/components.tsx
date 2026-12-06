@@ -613,6 +613,7 @@ export function ChatView({ agent, agents, onAgent, messages, streaming, busy, er
       {artifact && (
         <ArtifactPanel
           part={artifact.part}
+          initialTab={artifact.tab}
           onClose={() => setArtifact(null)}
           onSave={artifact.messageId ? async (code) => {
             await api()('artifact:save', { messageId: artifact.messageId, index: artifact.part.index, code });

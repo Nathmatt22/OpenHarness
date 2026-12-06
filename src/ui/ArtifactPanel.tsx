@@ -13,6 +13,8 @@ export interface OpenArtifact {
   part: MessageArtifactPart;
   /** Persisted message id; empty while streaming or for an optimistic bubble. */
   messageId: string;
+  /** Which tab the expanded panel opens on. */
+  tab: 'preview' | 'code';
 }
 
 /**
@@ -30,10 +32,10 @@ export function MessageContent({ content, idPrefix, messageId = '', onOpenArtifa
   return (
     <div className="message-text markdown">
       {parts.map((part, index) => part.type === 'artifact' ? (
-        <ArtifactCard
+        <ArtifactInline
           key={part.id}
           part={part}
-          onOpen={() => onOpenArtifact({ part, messageId })}
+          onOpen={(tab) => onOpenArtifact({ part, messageId, tab })}
           t={t}
         />
       ) : (
@@ -47,21 +49,38 @@ export function MessageContent({ content, idPrefix, messageId = '', onOpenArtifa
   );
 }
 
-export function ArtifactCard({ part, onOpen, t }: {
-  part: MessageArtifactPart; onOpen: () => void; t: TFunction;
+/**
+ * The artifact rendered inline in the conversation: a compact sandboxed frame
+ * that runs the page directly, with Code and Expand actions for the full panel.
+ */
+export function ArtifactInline({ part, onOpen, t }: {
+  part: MessageArtifactPart;
+  onOpen: (tab: 'preview' | 'code') => void;
+  t: TFunction;
 }) {
   const lines = part.code ? part.code.split('\n').length : 0;
   return (
-    <div className="artifact-card">
-      <span className="artifact-card-icon" aria-hidden="true"><PapIcon name="code" size={16} /></span>
-      <span className="artifact-card-text">
-        <span className="artifact-card-label">{t('artifact.label')}</span>
+    <div className="artifact-inline">
+      <div className="artifact-inline-head">
+        <span className="artifact-card-icon" aria-hidden="true"><PapIcon name="code" size={14} /></span>
         <strong>{part.title || t('artifact.untitled')}</strong>
-        <span className="artifact-card-meta">{part.lang.toUpperCase()} · {lines} {t('artifact.lines')}</span>
-      </span>
-      <button type="button" className="btn btn-primary artifact-card-open" disabled={part.open} onClick={onOpen}>
-        {part.open ? t('artifact.generating') : t('artifact.open')}
-      </button>
+        <span className="artifact-badge">{part.lang.toUpperCase()}</span>
+        <span className="artifact-card-meta">{lines} {t('artifact.lines')}</span>
+        <span className="artifact-inline-spacer" />
+        <button type="button" className="btn btn-ghost" onClick={() => onOpen('code')}>{t('artifact.code')}</button>
+        <button type="button" className="btn btn-ghost" onClick={() => onOpen('preview')}>{t('artifact.expand')}</button>
+      </div>
+      {part.open ? (
+        <div className="artifact-inline-wait">{t('artifact.generating')}</div>
+      ) : (
+        <iframe
+          className="artifact-inline-frame"
+          title={part.title || t('artifact.untitled')}
+          sandbox="allow-scripts allow-forms allow-modals allow-popups allow-downloads"
+          referrerPolicy="no-referrer"
+          srcDoc={artifactDocument(part)}
+        />
+      )}
     </div>
   );
 }
@@ -72,16 +91,17 @@ export function ArtifactCard({ part, onOpen, t }: {
  * IPC bridge or its storage. "Open in browser" writes a temporary copy instead
  * (electron/main.ts, `artifact:open`), so that page is not sandboxed by the app.
  */
-export function ArtifactPanel({ part, onClose, onSave, onRegenerate, t }: {
+export function ArtifactPanel({ part, onClose, onSave, onRegenerate, initialTab = 'preview', t }: {
   part: MessageArtifactPart;
   onClose: () => void;
   /** Persist the edited block; absent for a message not written yet. */
   onSave?: (code: string) => Promise<void>;
   /** Ask the agent for a revised version of this page. */
   onRegenerate?: (instruction: string) => void;
+  initialTab?: 'preview' | 'code';
   t: TFunction;
 }) {
-  const [tab, setTab] = useState<'preview' | 'code'>('preview');
+  const [tab, setTab] = useState<'preview' | 'code'>(initialTab);
   const [draft, setDraft] = useState(part.code);
   const [baseline, setBaseline] = useState(part.code);
   const [copied, setCopied] = useState(false);
@@ -97,7 +117,7 @@ export function ArtifactPanel({ part, onClose, onSave, onRegenerate, t }: {
   );
 
   useEffect(() => {
-    setTab('preview');
+    setTab(initialTab);
     setCopied(false);
     setSaved(false);
     setSaving(false);
@@ -105,7 +125,7 @@ export function ArtifactPanel({ part, onClose, onSave, onRegenerate, t }: {
     setInstruction('');
     setDraft(part.code);
     setBaseline(part.code);
-  }, [part.id]);
+  }, [part.id, initialTab]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };

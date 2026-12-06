@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -72,77 +73,167 @@ fun MessageContent(
         parts.forEachIndexed { index, part ->
             if (index > 0) Spacer(Modifier.height(8.dp))
             when (part) {
-                is MessagePart.Text -> Text(
-                    part.value,
-                    color = tokens.text,
+                is MessagePart.Text -> MarkdownText(
+                    source = part.value,
+                    tokens = tokens,
                     fontSize = fontSize,
                     lineHeight = lineHeight
                 )
-                is MessagePart.Artifact -> ArtifactCard(part, tokens, t) { onOpenArtifact(part) }
+                is MessagePart.Artifact -> ArtifactInline(part, tokens, t) { onOpenArtifact(part) }
             }
         }
     }
 }
 
+/**
+ * The artifact rendered inline in the conversation: a compact frame that runs
+ * the page directly (Chronometer, calculator…), with Code and Expand actions.
+ */
 @Composable
-private fun ArtifactCard(
+private fun ArtifactInline(
     part: MessagePart.Artifact,
     tokens: Tokens,
     t: (String) -> String,
-    onOpen: () -> Unit
+    onExpand: () -> Unit
 ) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
+    var showCode by remember(part.index) { mutableStateOf(false) }
+    var heightDp by remember(part.index) { mutableStateOf(220f) }
+    val webView = remember { mutableStateOf<WebView?>(null) }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            webView.value?.destroy()
+            webView.value = null
+        }
+    }
+
+    Column(
+        Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .background(tokens.surface)
             .border(1.dp, tokens.lineStrong, RoundedCornerShape(12.dp))
-            .padding(11.dp)
     ) {
-        Box(
-            Modifier
-                .size(32.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(tokens.accentSoft),
-            contentAlignment = Alignment.Center
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 6.dp)
         ) {
-            Icon(
-                HarnessIcons.of("code"), contentDescription = null,
-                tint = tokens.accent, modifier = Modifier.size(16.dp)
+            Box(
+                Modifier
+                    .size(26.dp)
+                    .clip(RoundedCornerShape(7.dp))
+                    .background(tokens.accentSoft),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    HarnessIcons.of("code"), contentDescription = null,
+                    tint = tokens.accent, modifier = Modifier.size(14.dp)
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    part.title.ifBlank { t("artifact.untitled") },
+                    color = tokens.text, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    "${part.lang.uppercase()} · ${part.code.lines().size} ${t("artifact.lines")}",
+                    color = tokens.text3, fontSize = 9.5.sp, fontFamily = FontFamily.Monospace
+                )
+            }
+            InlineAction(if (showCode) t("artifact.preview") else t("artifact.code"), tokens) {
+                showCode = !showCode
+            }
+            InlineAction(t("artifact.expand"), tokens, onExpand)
+        }
+
+        when {
+            part.open -> Text(
+                t("artifact.generating"),
+                color = tokens.text3, fontSize = 12.sp,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 14.dp)
+            )
+            showCode -> Column(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 220.dp)
+                    .verticalScroll(rememberScrollState())
+                    .padding(12.dp)
+            ) {
+                Text(
+                    part.code,
+                    color = tokens.text, fontSize = 11.5.sp, lineHeight = 16.sp,
+                    fontFamily = FontFamily.Monospace
+                )
+            }
+            else -> AndroidView(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(heightDp.dp),
+                factory = { context ->
+                    val view = inlineWebView(context, part) { heightDp = it }
+                    webView.value = view
+                    view
+                },
+                update = { view ->
+                    if (view.tag != part.code) {
+                        view.tag = part.code
+                        view.loadDataWithBaseURL(
+                            null, Artifacts.document(part), "text/html", "UTF-8", null
+                        )
+                    }
+                }
             )
         }
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                t("artifact.label").uppercase(),
-                color = tokens.text3, fontSize = 9.sp,
-                fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp
-            )
-            Text(
-                part.title.ifBlank { t("artifact.untitled") },
-                color = tokens.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                maxLines = 1, overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                "${part.lang.uppercase()} · ${part.code.lines().size} ${t("artifact.lines")}",
-                color = tokens.text3, fontSize = 10.sp, fontFamily = FontFamily.Monospace
-            )
+    }
+}
+
+/** A WebView sized to the page, clamped so one answer cannot fill the thread. */
+@SuppressLint("SetJavaScriptEnabled")
+private fun inlineWebView(
+    context: android.content.Context,
+    part: MessagePart.Artifact,
+    onMeasured: (Float) -> Unit
+): WebView {
+    val view = WebView(context)
+    view.settings.javaScriptEnabled = true
+    view.settings.domStorageEnabled = true
+    view.settings.allowFileAccess = false
+    view.settings.allowContentAccess = false
+    view.settings.setSupportMultipleWindows(false)
+    view.settings.javaScriptCanOpenWindowsAutomatically = false
+    view.settings.mediaPlaybackRequiresUserGesture = true
+    view.settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+    view.setBackgroundColor(AndroidColor.WHITE)
+    view.tag = part.code
+    view.webViewClient = object : WebViewClient() {
+        override fun onPageFinished(web: WebView, url: String?) {
+            web.evaluateJavascript(
+                "(function(){var d=document.documentElement,b=document.body;" +
+                    "return Math.max(d?d.scrollHeight:0,b?b.scrollHeight:0);})()"
+            ) { value ->
+                val px = value?.trim('"')?.toFloatOrNull() ?: return@evaluateJavascript
+                val density = web.resources.displayMetrics.density
+                if (density > 0f) onMeasured((px / density).coerceIn(150f, 380f))
+            }
         }
-        Spacer(Modifier.width(8.dp))
-        Box(
-            Modifier
-                .clip(RoundedCornerShape(8.dp))
-                .background(if (part.open) tokens.surface2 else tokens.accent)
-                .clickable(enabled = !part.open) { onOpen() }
-                .padding(horizontal = 12.dp, vertical = 7.dp)
-        ) {
-            Text(
-                if (part.open) t("artifact.generating") else t("artifact.open"),
-                color = if (part.open) tokens.text3 else tokens.accentInk,
-                fontSize = 12.sp, fontWeight = FontWeight.SemiBold
-            )
-        }
+    }
+    view.loadDataWithBaseURL(null, Artifacts.document(part), "text/html", "UTF-8", null)
+    return view
+}
+
+@Composable
+private fun InlineAction(label: String, tokens: Tokens, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(7.dp))
+            .clickable { onClick() }
+            .padding(horizontal = 8.dp, vertical = 5.dp)
+    ) {
+        Text(label, color = tokens.text2, fontSize = 10.5.sp, fontWeight = FontWeight.Medium)
     }
 }
 
