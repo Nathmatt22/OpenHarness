@@ -217,5 +217,16 @@ describe('team chat (E2E)', () => {
     expect(acts.some((a) => a.activity === 'reading' && a.agentId === lecteur.id)).toBe(true);
     expect(acts.at(-1)?.activity).toBe('idle');
     expect(acts.every((a) => a.conversationId === created.id)).toBe(true);
+
+    // The renderer also receives the turn timeline: a thinking step, then one
+    // step per action carrying the payload the agent received (kept collapsed).
+    const steps = mockEvents
+      .filter((e) => e.channel === 'agent:step')
+      .map((e) => e.data as { id: string; kind: string; detail?: string; text?: string; status: string });
+    expect(steps.some((s) => s.kind === 'thinking' && s.status === 'running')).toBe(true);
+    expect(steps.some((s) => s.kind === 'thinking' && s.status === 'done')).toBe(true);
+    const fileStep = steps.find((s) => s.kind === 'file' && s.status === 'done');
+    expect(fileStep?.detail).toBe('brief.md');
+    expect(fileStep?.text).toContain('cahier des charges v1');
   }, 30000);
 });

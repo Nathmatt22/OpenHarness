@@ -2,6 +2,8 @@ export interface Agent { id: string; name: string; description: string; instruct
 export interface Connection { id: string; name: string; type: string; base_url: string; model: string; created_at: string; }
 export interface Conversation { id: string; title: string; agent_id: string; connection_id: string | null; team_id?: string | null; created_at: string; }
 export interface ChatMessage { id: string; role: string; content: string; agent_id?: string | null; created_at?: string; }
+/** One live step of an agent turn (thinking, web page, tool call…). */
+export interface AgentStep { id: string; kind: import('../../shared/tool-results').StepKind; detail?: string; text?: string; status: 'running' | 'done' | 'failed'; }
 export interface Team { id: string; name: string; agent_ids: string; folders: string | null; allow_run?: number; virtual_machine?: string | null; vm_allow_run?: number; created_at: string; }
 export interface WorkspaceEntry { name: string; type: 'file' | 'folder'; size?: number; }
 export interface WorkspaceListing { folder: string; entries: WorkspaceEntry[]; }

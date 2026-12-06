@@ -1,6 +1,10 @@
+import { Fragment } from 'react';
 import { PapIcon } from './icons';
 import { renderMarkdown } from './markdown';
-import { Agent, ChatMessage, Connection, Conversation } from './types';
+import { Agent, ChatMessage, Connection, Conversation, type AgentStep } from './types';
+import { ActivityBadge, ActivitySteps, stepsFromToolMessage } from './ActivitySteps';
+import { isToolResultsMessage, stripActionLines } from '../../shared/tool-results';
+import type { Activity } from './hooks';
 import type { TFunction } from './i18n';
 
 type Space = 'solo' | 'team' | 'teamchat';
@@ -175,20 +179,27 @@ export function Topbar({ agent, connection, page, mode, onMenu, onNewChat, onSet
   );
 }
 
-export function ChatView({ agent, messages, streaming, busy, error, text, setText, onSend, onStop, connections, connectionId, onConnectionChange, hasConnections, scrollRef, t } : {
+export function ChatView({ agent, messages, streaming, busy, error, text, setText, onSend, onStop, connections, connectionId, onConnectionChange, hasConnections, scrollRef, activity, steps, t } : {
   agent?: Agent; messages: ChatMessage[]; streaming: string; busy: boolean; error: string;
   text: string; setText: (t: string) => void; onSend: () => void; onStop: () => void;
   connections: Connection[]; connectionId: string; onConnectionChange: (id: string) => void; hasConnections: boolean;
   scrollRef?: React.RefObject<HTMLElement>;
+  activity?: { agentId?: string; activity: Activity };
+  steps?: AgentStep[];
   t: TFunction;
 }) {
   // The in-flight assistant answer is the streaming text itself, rendered as the
   // last bubble. No separate placeholder bubble and no extra streaming bubble:
   // a response can physically appear only once.
+  // Action markers (WEB_READ:/READ:/…) are internal requests: they stay out of
+  // the visible answer and live in the activity steps instead.
+  const cleaned: ChatMessage[] = messages.map((m) =>
+    m.role === 'assistant' ? { ...m, content: stripActionLines(m.content) } : m);
+  const live = steps ?? [];
   const visible: ChatMessage[] = streaming
-    ? [...messages.filter((m, i) => !(m.role === 'assistant' && m.content === '' && i === messages.length - 1)),
-       { id: 'streaming', role: 'assistant', content: streaming }]
-    : messages.filter((m) => !(m.role === 'assistant' && m.content === ''));
+    ? [...cleaned.filter((m) => !(m.role === 'assistant' && m.content === '')),
+       { id: 'streaming', role: 'assistant', content: stripActionLines(streaming) }]
+    : cleaned.filter((m) => m.role !== 'assistant' || m.content !== '');
   const empty = !visible.length;
   const selectedConnection = connections.find((c) => c.id === connectionId) ?? connections[0];
 
@@ -199,21 +210,42 @@ export function ChatView({ agent, messages, streaming, busy, error, text, setTex
           <Welcome t={t} onSuggestion={(prompt) => setText(prompt)} />
         ) : (
           <div className="message-row">
-            {visible.map((m, i) => (
-              <article key={m.id || `msg-${i}`} className={`message ${m.role === 'user' ? 'user' : 'assistant'}`}>
-                <div className="avatar">{m.role === 'user' ? <PapIcon name="users" size={13} /> : <PapIcon name={agent?.icon || 'sparkles'} size={13} />}</div>
-                <div className="message-body">
-                  <div className="message-author">{m.role === 'user' ? t('chat.you') : agent?.name}</div>
-                  {m.content ? (
-                    // Model output is markdown; the renderer is injection-safe
-                    // (escape-first, whitelist of tags, no dangerous URLs).
-                    <div className="message-text markdown" dangerouslySetInnerHTML={{ __html: renderMarkdown(m.content) }} />
-                  ) : busy && i === visible.length - 1 ? (
-                    <div className="typing"><span /><span /><span /></div>
-                  ) : null}
-                </div>
-              </article>
-            ))}
+            {visible.map((m, i) => {
+              // Action results are plumbing for the agent: a compact, expandable
+              // step instead of the raw page/file text in a user bubble.
+              if (isToolResultsMessage(m.content)) {
+                return (
+                  <ActivitySteps
+                    key={m.id || `tool-${i}`}
+                    steps={stepsFromToolMessage(m.id || `tool-${i}`, m.content)}
+                    t={t}
+                  />
+                );
+              }
+              const streamingBubble = m.id === 'streaming';
+              return (
+                <Fragment key={m.id || `msg-${i}`}>
+                  {streamingBubble && live.length > 0 && <ActivitySteps steps={live} live t={t} />}
+                  <article className={`message ${m.role === 'user' ? 'user' : 'assistant'}`}>
+                    <div className="avatar">{m.role === 'user' ? <PapIcon name="users" size={13} /> : <PapIcon name={agent?.icon || 'sparkles'} size={13} />}</div>
+                    <div className="message-body">
+                      <div className="message-author">
+                        {m.role === 'user' ? t('chat.you') : agent?.name}
+                        {streamingBubble && activity && <ActivityBadge activity={activity.activity} agent={agent} t={t} />}
+                      </div>
+                      {m.content ? (
+                        // Model output is markdown; the renderer is injection-safe
+                        // (escape-first, whitelist of tags, no dangerous URLs).
+                        <div className="message-text markdown" dangerouslySetInnerHTML={{ __html: renderMarkdown(m.content) }} />
+                      ) : busy && i === visible.length - 1 ? (
+                        <div className="typing"><span /><span /><span /></div>
+                      ) : null}
+                    </div>
+                  </article>
+                </Fragment>
+              );
+            })}
+            {busy && !streaming && live.length > 0 && <ActivitySteps steps={live} live t={t} />}
           </div>
         )}
       </div>
