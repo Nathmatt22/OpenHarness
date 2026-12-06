@@ -10,6 +10,7 @@ import io.openharness.mobile.data.Automation
 import io.openharness.mobile.data.FolderListing
 import io.openharness.mobile.data.HarnessDb
 import io.openharness.mobile.data.Integration
+import io.openharness.mobile.data.Prompts
 import io.openharness.mobile.data.ProviderInput
 import io.openharness.mobile.data.SecretStore
 import io.openharness.mobile.data.Team
@@ -635,7 +636,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             } catch (_: Throwable) {
                 emptyList()
             }
-            val system = listOf(agent.instructions, Integrations.promptSection(tools))
+            val system = listOf(agent.instructions, Prompts.responseStyle, Integrations.promptSection(tools))
                 .filter { it.isNotBlank() }
                 .joinToString("\n\n")
             val history = db.messages(convId).map { WireMessage(it.role, it.content) }
