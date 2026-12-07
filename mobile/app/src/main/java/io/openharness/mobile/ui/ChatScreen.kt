@@ -276,6 +276,7 @@ private fun MessageBubble(
                             onOpenArtifact = onOpenArtifact
                         )
                     }
+                    AttachmentNames(message.attachments, tokens)
                     when {
                         message.id == "thinking" -> ThinkingStatus(
                             tokens,
@@ -319,6 +320,7 @@ private fun Composer(state: UiState, vm: AppViewModel, agentName: String?) {
                 .background(tokens.surface)
                 .border(1.dp, tokens.lineStrong, shape)
         ) {
+            PendingAttachments(state, vm, tokens)
             OutlinedTextField(
                 value = state.input,
                 onValueChange = vm::setInput,
@@ -360,6 +362,8 @@ private fun Composer(state: UiState, vm: AppViewModel, agentName: String?) {
                     maxLines = 1,
                     modifier = Modifier.weight(1f)
                 )
+                AttachButton(vm, tokens)
+                Spacer(Modifier.width(7.dp))
                 AutoChip(state, vm)
                 Spacer(Modifier.width(7.dp))
                 Box(
@@ -373,7 +377,7 @@ private fun Composer(state: UiState, vm: AppViewModel, agentName: String?) {
                                 else -> tokens.accent
                             }
                         )
-                        .clickable(enabled = state.busy || state.input.isNotBlank()) {
+                        .clickable(enabled = state.busy || state.input.isNotBlank() || state.attachments.isNotEmpty()) {
                             if (state.busy) vm.stopChat() else vm.send()
                         },
                     contentAlignment = Alignment.Center

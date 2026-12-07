@@ -4,11 +4,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountTree
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Person
@@ -45,6 +48,9 @@ object HarnessIcons {
         "chat" -> Icons.Outlined.ChatBubbleOutline
         "stop" -> Icons.Filled.Stop
         "chevron" -> Icons.Filled.KeyboardArrowDown
+        "attach" -> Icons.Filled.AttachFile
+        "image" -> Icons.Filled.Image
+        "close" -> Icons.Filled.Close
         else -> Icons.Filled.AutoAwesome
     }
 

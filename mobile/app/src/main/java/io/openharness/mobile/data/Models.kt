@@ -1,5 +1,8 @@
 package io.openharness.mobile.data
 
+import org.json.JSONArray
+import org.json.JSONObject
+
 data class Agent(
     val id: String,
     val name: String,
@@ -30,8 +33,53 @@ data class Conversation(
 data class ChatMessage(
     val id: String,
     val role: String,
-    val content: String
+    val content: String,
+    val attachments: List<Attachment> = emptyList()
 )
+
+/**
+ * A file attached to a message: images and PDFs keep their bytes (base64),
+ * text files keep an extract of their text — same shape as the desktop build.
+ */
+data class Attachment(
+    val name: String,
+    val mime: String,
+    val size: Long = 0,
+    /** `image`, `pdf` or `text`. */
+    val kind: String = "text",
+    val data: String = "",
+    val text: String = ""
+)
+
+fun Attachment.toJson(): JSONObject = JSONObject()
+    .put("name", name)
+    .put("mime", mime)
+    .put("size", size)
+    .put("kind", kind)
+    .put("data", data)
+    .put("text", text)
+
+fun encodeAttachments(attachments: List<Attachment>): String? =
+    if (attachments.isEmpty()) null
+    else JSONArray().apply { attachments.forEach { put(it.toJson()) } }.toString()
+
+fun decodeAttachments(raw: String?): List<Attachment> {
+    if (raw.isNullOrEmpty()) return emptyList()
+    return runCatching {
+        val array = JSONArray(raw)
+        (0 until array.length()).mapNotNull { index ->
+            val item = array.optJSONObject(index) ?: return@mapNotNull null
+            Attachment(
+                name = item.optString("name"),
+                mime = item.optString("mime"),
+                size = item.optLong("size"),
+                kind = item.optString("kind", "text"),
+                data = item.optString("data"),
+                text = item.optString("text")
+            )
+        }
+    }.getOrDefault(emptyList())
+}
 
 data class Team(
     val id: String,

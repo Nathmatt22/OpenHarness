@@ -2,10 +2,14 @@ package io.openharness.mobile.ui
 
 import android.app.Application
 import android.content.Context
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.openharness.mobile.BuildConfig
 import io.openharness.mobile.data.AppData
+import io.openharness.mobile.data.Attachment
+import io.openharness.mobile.data.AttachmentException
+import io.openharness.mobile.data.AttachmentReader
 import io.openharness.mobile.data.Automation
 import io.openharness.mobile.data.FolderListing
 import io.openharness.mobile.data.HarnessDb
@@ -122,6 +126,8 @@ data class UiState(
     val conversationId: String = "",
     val messages: List<io.openharness.mobile.data.ChatMessage> = emptyList(),
     val input: String = "",
+    /** Files picked for the next message (cleared once it is sent). */
+    val attachments: List<Attachment> = emptyList(),
     val streaming: String = "",
     val busy: Boolean = false,
     val error: String = "",
@@ -252,7 +258,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun newChat() = _state.update {
         it.copy(
             teamMode = false, screen = Screen.CHAT, conversationId = "",
-            messages = emptyList(), streaming = "", error = "", drawerOpen = false
+            messages = emptyList(), attachments = emptyList(),
+            streaming = "", error = "", drawerOpen = false
         )
     }
 
@@ -277,6 +284,50 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setInput(text: String) = _state.update { it.copy(input = text) }
+
+    /**
+     * Reads the files the system picker returned, on a background thread, and
+     * adds them to the next message. Unsupported or oversized files are named
+     * in the notice; the rest still go through.
+     */
+    fun addAttachments(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val room = AttachmentReader.MAX_FILES - _state.value.attachments.size
+            if (room <= 0) {
+                setNotice(t("chat.attachmentLimit"))
+                return@launch
+            }
+            val added = mutableListOf<Attachment>()
+            val problems = mutableListOf<String>()
+            for (uri in uris.take(room)) {
+                try {
+                    added += AttachmentReader.read(context, uri)
+                } catch (e: AttachmentException) {
+                    problems += when (e.reason) {
+                        AttachmentException.Reason.TOO_LARGE ->
+                            t("chat.attachmentTooLarge", mapOf("name" to e.fileName))
+                        AttachmentException.Reason.UNSUPPORTED ->
+                            t("chat.attachmentUnsupported", mapOf("name" to e.fileName))
+                        AttachmentException.Reason.UNREADABLE ->
+                            t("chat.attachmentUnreadable", mapOf("name" to e.fileName))
+                    }
+                } catch (_: Throwable) {
+                    problems += t("chat.attachmentUnreadable")
+                }
+            }
+            if (added.isNotEmpty()) _state.update { it.copy(attachments = it.attachments + added) }
+            val notice = problems.firstOrNull()
+                ?: if (uris.size > room) t("chat.attachmentLimit") else ""
+            if (notice.isNotEmpty()) setNotice(notice)
+        }
+    }
+
+    fun removeAttachment(index: Int) = _state.update {
+        it.copy(attachments = it.attachments.filterIndexed { i, _ -> i != index })
+    }
+
+    fun clearAttachments() = _state.update { it.copy(attachments = emptyList()) }
 
     fun setLang(lang: Lang) = viewModelScope.launch {
         _state.update { it.copy(lang = lang) }
@@ -584,11 +635,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ── chat ────────────────────────────────────────────────────────────────
     fun send() {
         val s = _state.value
-        val content = s.input.trim()
-        if (content.isEmpty() || s.busy) return
+        val files = s.attachments
+        var content = s.input.trim()
+        if ((content.isEmpty() && files.isEmpty()) || s.busy) return
+        // Attachment-only message: keep a readable line in the history.
+        if (content.isEmpty()) content = t("chat.attachmentOnly")
         val agentId = s.agentId.ifEmpty { s.data.agents.firstOrNull()?.id ?: return }
-        _state.update { it.copy(input = "", error = "") }
-        chatJob = viewModelScope.launch { runTurn(content, agentId) }
+        _state.update { it.copy(input = "", attachments = emptyList(), error = "") }
+        chatJob = viewModelScope.launch { runTurn(content, agentId, files) }
     }
 
     /**
@@ -596,19 +650,28 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * devices drive the very same conversation: the message is persisted, the
      * answer streamed into the UI, and the conversation list refreshed.
      */
-    private suspend fun runTurn(content: String, agentId: String): String {
+    private suspend fun runTurn(
+        content: String,
+        agentId: String,
+        attachments: List<Attachment> = emptyList()
+    ): String {
         val agent = db.agent(agentId) ?: return ""
         val current = _state.value
         var convId = current.conversationId
         val created = convId.isEmpty()
+        val title = if (attachments.isNotEmpty() && content == t("chat.attachmentOnly")) {
+            attachments.first().name
+        } else {
+            content
+        }
         if (created) {
             convId = db.createConversation(
                 agentId,
                 current.data.connections.firstOrNull()?.id,
-                content.take(60)
+                title.take(60)
             )
         }
-        db.saveMessage(convId, "user", content)
+        db.saveMessage(convId, "user", content, attachments)
         val firstMessage = created || current.messages.isEmpty()
         _state.update {
             it.copy(
@@ -617,7 +680,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 error = "",
                 busy = true,
                 streaming = "",
-                messages = it.messages + io.openharness.mobile.data.ChatMessage("u", "user", content)
+                messages = it.messages + io.openharness.mobile.data.ChatMessage("u", "user", content, attachments)
             )
         }
 
@@ -639,7 +702,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val system = listOf(agent.instructions, Prompts.responseStyle, Integrations.promptSection(tools))
                 .filter { it.isNotBlank() }
                 .joinToString("\n\n")
-            val history = db.messages(convId).map { WireMessage(it.role, it.content) }
+            val history = db.messages(convId).map { WireMessage(it.role, it.content, it.attachments) }
             val messages = mutableListOf(WireMessage("system", system))
             messages += history
 
@@ -664,7 +727,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
             val answer = if (round > 0) ToolCall.strip(lastReply) else lastReply
             db.saveMessage(convId, "assistant", answer)
-            if (firstMessage) db.renameConversation(convId, content.take(60))
+            if (firstMessage) db.renameConversation(convId, title.take(60))
         } catch (e: CancellationException) {
             if (streamed.isNotEmpty()) db.saveMessage(convId, "assistant", ToolCall.strip(streamed.toString()))
             throw e

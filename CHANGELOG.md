@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.16 - Pièces jointes sur Android
+
+- Les trois thèmes (OpenHarness, Claude, ChatGPT) ont un bouton trombone dans le composeur : « Photos » ouvre la galerie, « Fichiers » le sélecteur de documents.
+- Quatre fichiers par message (8 Mo maximum chacun) : images PNG/JPEG/WebP/GIF envoyées nativement, PDF nativement chez Claude (et signalés chez OpenAI), fichiers texte et code insérés dans le message.
+- Les fichiers en attente apparaissent au-dessus du champ avec un ×, le bouton d’envoi s’active même sans texte, et les noms restent visibles sous les messages envoyés.
+- Les pièces jointes sont conservées avec l’historique de la conversation (colonne `attachments`, migration de base v4) et renvoyées au fournisseur aux tours suivants, comme sur le bureau.
+
 ## 0.9.7 - Correctif : pont IPC rétabli (preload sandboxé)
 
 - La 0.9.6 rendait le pont IPC muet : le preload important désormais un module local (`../shared/ipc-channels`), or un preload **sandboxé** ne peut require que `electron` et quelques modules internes. Le script échouait entièrement, `window.openharness` disparaissait et chaque action répondait « aucun pont IPC ici ».

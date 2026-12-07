@@ -1,5 +1,6 @@
 package io.openharness.mobile.net
 
+import io.openharness.mobile.data.Attachment
 import io.openharness.mobile.data.ProviderInput
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
@@ -16,7 +17,64 @@ import org.json.JSONObject
 import java.io.BufferedReader
 import java.util.concurrent.TimeUnit
 
-data class WireMessage(val role: String, val content: String)
+data class WireMessage(
+    val role: String,
+    val content: String,
+    val attachments: List<Attachment> = emptyList()
+)
+
+/** Claude content blocks: images and PDFs natively, text files inline. */
+private fun claudeContent(message: WireMessage): Any {
+    if (message.attachments.isEmpty()) return message.content
+    val parts = JSONArray()
+    parts.put(JSONObject().put("type", "text").put("text", message.content))
+    for (file in message.attachments) {
+        when {
+            file.kind == "image" && file.data.isNotEmpty() -> parts.put(
+                JSONObject().put("type", "image").put(
+                    "source",
+                    JSONObject().put("type", "base64").put("media_type", file.mime).put("data", file.data)
+                )
+            )
+            file.kind == "pdf" && file.data.isNotEmpty() -> parts.put(
+                JSONObject().put("type", "document").put(
+                    "source",
+                    JSONObject().put("type", "base64").put("media_type", "application/pdf").put("data", file.data)
+                )
+            )
+            file.text.isNotEmpty() -> parts.put(
+                JSONObject().put("type", "text").put("text", "Fichier joint « ${file.name} » :\n${file.text}")
+            )
+        }
+    }
+    return parts
+}
+
+/** OpenAI content parts: images natively, text files inline (PDFs are flagged). */
+private fun openAiContent(message: WireMessage): Any {
+    if (message.attachments.isEmpty()) return message.content
+    val parts = JSONArray()
+    parts.put(JSONObject().put("type", "text").put("text", message.content))
+    for (file in message.attachments) {
+        when {
+            file.kind == "image" && file.data.isNotEmpty() -> parts.put(
+                JSONObject().put("type", "image_url").put(
+                    "image_url", JSONObject().put("url", "data:${file.mime};base64,${file.data}")
+                )
+            )
+            file.text.isNotEmpty() -> parts.put(
+                JSONObject().put("type", "text").put("text", "Fichier joint « ${file.name} » :\n${file.text}")
+            )
+            file.kind == "pdf" -> parts.put(
+                JSONObject().put("type", "text").put(
+                    "text",
+                    "(PDF joint « ${file.name} » : ce fournisseur ne lit pas les PDF. Demande à l’utilisateur de coller le texte si nécessaire.)"
+                )
+            )
+        }
+    }
+    return parts
+}
 
 class ProviderError(message: String) : Exception(message)
 
@@ -67,12 +125,18 @@ object Providers {
             messages.firstOrNull { it.role == "system" }?.let { root.put("system", it.content) }
             val arr = JSONArray()
             messages.filter { it.role != "system" }.forEach {
-                arr.put(JSONObject().put("role", it.role).put("content", it.content))
+                arr.put(JSONObject().put("role", it.role).put("content", claudeContent(it)))
             }
             root.put("messages", arr)
         } else {
             val arr = JSONArray()
-            messages.forEach { arr.put(JSONObject().put("role", it.role).put("content", it.content)) }
+            messages.forEach {
+                arr.put(
+                    JSONObject().put("role", it.role).put(
+                        "content", if (it.role == "system") it.content else openAiContent(it)
+                    )
+                )
+            }
             root.put("messages", arr)
         }
         return root.toString()

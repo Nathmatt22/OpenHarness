@@ -7,7 +7,7 @@ import android.database.sqlite.SQLiteOpenHelper
 import java.util.UUID
 
 /** Local SQLite store. Same schema as the desktop build (minus better-sqlite3). */
-class HarnessDb(context: Context) : SQLiteOpenHelper(context, "openharness.sqlite", null, 3) {
+class HarnessDb(context: Context) : SQLiteOpenHelper(context, "openharness.sqlite", null, 4) {
 
     override fun onConfigure(db: SQLiteDatabase) {
         db.setForeignKeyConstraintsEnabled(true)
@@ -17,7 +17,7 @@ class HarnessDb(context: Context) : SQLiteOpenHelper(context, "openharness.sqlit
         db.execSQL("CREATE TABLE IF NOT EXISTS connections(id TEXT PRIMARY KEY,name TEXT,type TEXT,base_url TEXT,model TEXT,secret TEXT,created_at TEXT)")
         db.execSQL("CREATE TABLE IF NOT EXISTS agents(id TEXT PRIMARY KEY,name TEXT,description TEXT,instructions TEXT,icon TEXT,tools TEXT,custom INTEGER DEFAULT 0)")
         db.execSQL("CREATE TABLE IF NOT EXISTS conversations(id TEXT PRIMARY KEY,title TEXT,agent_id TEXT,connection_id TEXT,created_at TEXT)")
-        db.execSQL("CREATE TABLE IF NOT EXISTS messages(id TEXT PRIMARY KEY,conversation_id TEXT,role TEXT,content TEXT,created_at TEXT)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS messages(id TEXT PRIMARY KEY,conversation_id TEXT,role TEXT,content TEXT,created_at TEXT,attachments TEXT)")
         db.execSQL("CREATE TABLE IF NOT EXISTS teams(id TEXT PRIMARY KEY,name TEXT,agent_ids TEXT,folders TEXT,created_at TEXT)")
         db.execSQL("CREATE TABLE IF NOT EXISTS missions(id TEXT PRIMARY KEY,team_id TEXT,title TEXT,status TEXT,result TEXT,created_at TEXT)")
         db.execSQL("CREATE TABLE IF NOT EXISTS mission_events(id TEXT PRIMARY KEY,mission_id TEXT,agent_id TEXT,content TEXT,created_at TEXT)")
@@ -35,6 +35,13 @@ class HarnessDb(context: Context) : SQLiteOpenHelper(context, "openharness.sqlit
             if (!hasFolders) db.execSQL("ALTER TABLE teams ADD COLUMN folders TEXT")
         }
         if (oldVersion < 3) createIntegrationTables(db)
+        if (oldVersion < 4) {
+            val messages = db.rawQuery("pragma table_info(messages)", null)
+            var hasAttachments = false
+            while (messages.moveToNext()) if (messages.getString(messages.getColumnIndexOrThrow("name")) == "attachments") hasAttachments = true
+            messages.close()
+            if (!hasAttachments) db.execSQL("ALTER TABLE messages ADD COLUMN attachments TEXT")
+        }
         seedAgents(db)
     }
 
@@ -288,14 +295,22 @@ class HarnessDb(context: Context) : SQLiteOpenHelper(context, "openharness.sqlit
     }
 
     fun messages(conversationId: String): List<ChatMessage> =
-        query(readableDatabase, "SELECT id,role,content FROM messages WHERE conversation_id='${conversationId.replace("'", "''")}' ORDER BY created_at") { c ->
-            ChatMessage(c.getString(0), c.getString(1), c.getString(2))
+        query(
+            readableDatabase,
+            "SELECT id,role,content,attachments FROM messages WHERE conversation_id='${conversationId.replace("'", "''")}' ORDER BY created_at"
+        ) { c ->
+            ChatMessage(c.getString(0), c.getString(1), c.getString(2), decodeAttachments(c.getString(3)))
         }
 
-    fun saveMessage(conversationId: String, role: String, content: String) {
+    fun saveMessage(
+        conversationId: String,
+        role: String,
+        content: String,
+        attachments: List<Attachment> = emptyList()
+    ) {
         writableDatabase.execSQL(
-            "INSERT INTO messages(id,conversation_id,role,content,created_at) VALUES(?,?,?,?,?)",
-            arrayOf(UUID.randomUUID().toString(), conversationId, role, content, now())
+            "INSERT INTO messages(id,conversation_id,role,content,created_at,attachments) VALUES(?,?,?,?,?,?)",
+            arrayOf(UUID.randomUUID().toString(), conversationId, role, content, now(), encodeAttachments(attachments))
         )
     }
 

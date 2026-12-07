@@ -165,14 +165,17 @@ private fun ClaudeMessage(
                     .background(tokens.surface2)
                     .padding(horizontal = 15.dp, vertical = 12.dp)
             ) {
-                MessageContent(
-                    content = message.content,
-                    tokens = tokens,
-                    fontSize = 14.5.sp,
-                    lineHeight = 21.sp,
-                    t = { key -> vm.t(key) },
-                    onOpenArtifact = onOpenArtifact
-                )
+                Column {
+                    MessageContent(
+                        content = message.content,
+                        tokens = tokens,
+                        fontSize = 14.5.sp,
+                        lineHeight = 21.sp,
+                        t = { key -> vm.t(key) },
+                        onOpenArtifact = onOpenArtifact
+                    )
+                    AttachmentNames(message.attachments, tokens)
+                }
             }
         }
         return
@@ -233,6 +236,7 @@ private fun ClaudeComposer(state: UiState, vm: AppViewModel) {
                 .padding(start = 14.dp, end = 10.dp, top = 12.dp, bottom = 8.dp)
         ) {
             Column {
+                PendingAttachments(state, vm, tokens)
                 BasicTextField(
                     value = state.input,
                     onValueChange = vm::setInput,
@@ -257,10 +261,12 @@ private fun ClaudeComposer(state: UiState, vm: AppViewModel) {
                         AutoChipSmall(state, vm)
                     }
                     Spacer(Modifier.width(8.dp))
+                    AttachButton(vm, tokens)
+                    Spacer(Modifier.width(6.dp))
                     SendButton(
                         tokens = tokens,
                         busy = state.busy,
-                        enabled = state.busy || state.input.isNotBlank(),
+                        enabled = state.busy || state.input.isNotBlank() || state.attachments.isNotEmpty(),
                         size = 32.dp,
                         shape = RoundedCornerShape(10.dp),
                         onClick = { if (state.busy) vm.stopChat() else vm.send() }
@@ -362,14 +368,17 @@ private fun GptMessage(
                     .background(tokens.surface2)
                     .padding(horizontal = 16.dp, vertical = 11.dp)
             ) {
-                MessageContent(
-                    content = message.content,
-                    tokens = tokens,
-                    fontSize = 15.sp,
-                    lineHeight = 22.sp,
-                    t = { key -> vm.t(key) },
-                    onOpenArtifact = onOpenArtifact
-                )
+                Column {
+                    MessageContent(
+                        content = message.content,
+                        tokens = tokens,
+                        fontSize = 15.sp,
+                        lineHeight = 22.sp,
+                        t = { key -> vm.t(key) },
+                        onOpenArtifact = onOpenArtifact
+                    )
+                    AttachmentNames(message.attachments, tokens)
+                }
             }
         }
         return
@@ -417,29 +426,34 @@ private fun GptComposer(state: UiState, vm: AppViewModel) {
                 .background(tokens.surface2)
                 .padding(start = 18.dp, end = 6.dp, top = 12.dp, bottom = 6.dp)
         ) {
-            Row(verticalAlignment = Alignment.Bottom) {
-                BasicTextField(
-                    value = state.input,
-                    onValueChange = vm::setInput,
-                    textStyle = TextStyle(color = tokens.text, fontSize = 15.sp, lineHeight = 21.sp),
-                    cursorBrush = SolidColor(tokens.accent),
-                    maxLines = 5,
-                    modifier = Modifier.weight(1f)
-                ) { inner ->
-                    if (state.input.isEmpty()) {
-                        Text(vm.t("chat.placeholder"), color = tokens.text3, fontSize = 15.sp)
+            Column {
+                PendingAttachments(state, vm, tokens)
+                Row(verticalAlignment = Alignment.Bottom) {
+                    BasicTextField(
+                        value = state.input,
+                        onValueChange = vm::setInput,
+                        textStyle = TextStyle(color = tokens.text, fontSize = 15.sp, lineHeight = 21.sp),
+                        cursorBrush = SolidColor(tokens.accent),
+                        maxLines = 5,
+                        modifier = Modifier.weight(1f)
+                    ) { inner ->
+                        if (state.input.isEmpty()) {
+                            Text(vm.t("chat.placeholder"), color = tokens.text3, fontSize = 15.sp)
+                        }
+                        inner()
                     }
-                    inner()
+                    Spacer(Modifier.width(8.dp))
+                    AttachButton(vm, tokens, size = 28.dp, shape = CircleShape)
+                    Spacer(Modifier.width(6.dp))
+                    SendButton(
+                        tokens = tokens,
+                        busy = state.busy,
+                        enabled = state.busy || state.input.isNotBlank() || state.attachments.isNotEmpty(),
+                        size = 34.dp,
+                        shape = CircleShape,
+                        onClick = { if (state.busy) vm.stopChat() else vm.send() }
+                    )
                 }
-                Spacer(Modifier.width(8.dp))
-                SendButton(
-                    tokens = tokens,
-                    busy = state.busy,
-                    enabled = state.busy || state.input.isNotBlank(),
-                    size = 34.dp,
-                    shape = CircleShape,
-                    onClick = { if (state.busy) vm.stopChat() else vm.send() }
-                )
             }
         }
         Spacer(Modifier.height(7.dp))
