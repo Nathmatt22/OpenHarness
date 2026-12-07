@@ -267,6 +267,15 @@ export default function App() {
     if (currentAgent) setAgentId(currentAgent.id);
   };
 
+  const exportConversation = async (id: string) => {
+    try {
+      const result = await api()('conversation:export', { id });
+      if (!result.canceled) setNotice(`${t('side.exported')} ${result.path}`);
+    } catch (e) {
+      setNotice(String(e instanceof Error ? e.message : e));
+    }
+  };
+
   const deleteConversation = async (id: string) => {
     await api()('conversation:delete', { id });
     if (conversationId === id) { setConversationId(''); setMessages([]); }
@@ -357,6 +366,7 @@ export default function App() {
         onIncognito={() => { void startIncognito(); }}
         onNewChat={() => { void newChat(); setSidebarOpen(false); }}
         onOpenConversation={async (id) => { await openConversation(id); setSidebarOpen(false); }}
+        onExportConversation={(id) => { void exportConversation(id); }}
         onDeleteConversation={deleteConversation}
         onRenameConversation={renameConversation}
         onMoveConversation={moveConversation}
@@ -373,6 +383,14 @@ export default function App() {
           menuLabel={t('side.menu')}
           onMenu={() => setSidebarOpen(true)}
         />
+
+        {notice && page !== 'settings' && (
+          <div className="banner info" role="status">
+            <PapIcon name="layers" size={13} />
+            <span>{notice}</span>
+            <button type="button" className="btn" onClick={() => setNotice('')}>{t('set.cancel')}</button>
+          </div>
+        )}
 
         {incognito && (
           <div className="incognito-banner">

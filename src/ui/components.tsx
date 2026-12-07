@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { PapIcon } from './icons';
 import { ArtifactPanel, MessageContent, type OpenArtifact } from './ArtifactPanel';
@@ -36,10 +36,10 @@ export function AgentAvatar({ name, index, size = 28 }: { name: string; index?: 
   );
 }
 
-export function Sidebar({ data, nav, connectionLabel, connected, light, open, onClose, onNewChat, onOpenConversation, onDeleteConversation, onRenameConversation, onMoveConversation, onCreateFolder, onRenameFolder, onDeleteFolder, onChat, onTeams, onAgents, onAutomations, onSettings, incognito, onIncognito, onThemeToggle, t } : {
+export function Sidebar({ data, nav, connectionLabel, connected, light, open, onClose, onNewChat, onOpenConversation, onExportConversation, onDeleteConversation, onRenameConversation, onMoveConversation, onCreateFolder, onRenameFolder, onDeleteFolder, onChat, onTeams, onAgents, onAutomations, onSettings, incognito, onIncognito, onThemeToggle, t } : {
   data: any; nav: Nav; connectionLabel: string; connected: boolean; light: boolean;
   open?: boolean; onClose?: () => void; onNewChat: () => void;
-  onOpenConversation: (id: string) => void; onDeleteConversation: (id: string) => void;
+  onOpenConversation: (id: string) => void; onExportConversation: (id: string) => void; onDeleteConversation: (id: string) => void;
   onRenameConversation: (id: string, title: string) => Promise<void>;
   onMoveConversation: (id: string, folderId: string | null) => Promise<void>;
   onCreateFolder: (name: string, conversationId?: string) => Promise<void>;
@@ -59,6 +59,37 @@ export function Sidebar({ data, nav, connectionLabel, connected, light, open, on
     | null>(null);
   const [value, setValue] = useState('');
   const [dialogError, setDialogError] = useState('');
+  // Touch/pen long press on a conversation opens its context menu.
+  const press = useRef<{ timer: ReturnType<typeof setTimeout>; x: number; y: number } | null>(null);
+  const suppressClick = useRef(0);
+  const cancelPress = () => {
+    if (press.current) clearTimeout(press.current.timer);
+    press.current = null;
+  };
+  useEffect(() => cancelPress, []);
+  const startPress = (event: ReactPointerEvent<HTMLButtonElement>, conv: Conversation) => {
+    if (event.pointerType === 'mouse') return;
+    cancelPress();
+    const x = event.clientX;
+    const y = event.clientY;
+    press.current = {
+      x,
+      y,
+      timer: setTimeout(() => {
+        press.current = null;
+        suppressClick.current = Date.now();
+        setMenu({
+          x: Math.min(x, Math.max(12, window.innerWidth - 224)),
+          y: Math.min(y, Math.max(12, window.innerHeight - 196)),
+          conv
+        });
+      }, 520)
+    };
+  };
+  const movePress = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    const current = press.current;
+    if (current && Math.hypot(event.clientX - current.x, event.clientY - current.y) > 10) cancelPress();
+  };
 
   useEffect(() => {
     if (!menu) return;
@@ -134,7 +165,16 @@ export function Sidebar({ data, nav, connectionLabel, connected, light, open, on
     <button
       key={c.id}
       className="history-item"
-      onClick={() => onOpenConversation(c.id)}
+      onClick={() => {
+        // A long press already opened the menu: do not also open the thread.
+        if (Date.now() - suppressClick.current < 800) return;
+        onOpenConversation(c.id);
+      }}
+      onPointerDown={(e) => startPress(e, c)}
+      onPointerUp={cancelPress}
+      onPointerLeave={cancelPress}
+      onPointerCancel={cancelPress}
+      onPointerMove={movePress}
       title={c.team_id ? t('side.teamChat') : t('side.historyTitle')}
       onContextMenu={(e) => {
         e.preventDefault();
@@ -237,6 +277,13 @@ export function Sidebar({ data, nav, connectionLabel, connected, light, open, on
               </button>
               <button className="context-item" role="menuitem" onClick={() => openConvDialog('rename', menu.conv!)}>
                 <PapIcon name="edit" size={13} /> {t('side.rename')}
+              </button>
+              <button
+                className="context-item"
+                role="menuitem"
+                onClick={() => { const id = menu.conv!.id; setMenu(null); onExportConversation(id); }}
+              >
+                <PapIcon name="layers" size={13} /> {t('side.export')}
               </button>
               <div className="context-sep" />
               <button className="context-item danger" role="menuitem" onClick={() => openConvDialog('delete', menu.conv!)}>

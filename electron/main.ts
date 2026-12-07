@@ -1951,6 +1951,48 @@ app.whenReady().then(() => {
   register('conversation:messages', (p: any) =>
     visibleMessages(d.prepare('SELECT * FROM messages WHERE conversation_id=? ORDER BY created_at').all(p.id) as any[]));
 
+  /** Export one conversation and all of its messages as a portable JSON file. */
+  register('conversation:export', async (p: any) => {
+    const id = isString(p?.id) ? p.id : '';
+    if (!id) fail('Conversation inconnue.');
+    const conversation = d.prepare('SELECT * FROM conversations WHERE id=?').get(id) as any;
+    if (!conversation) fail('Conversation introuvable.');
+    const messages = d.prepare('SELECT * FROM messages WHERE conversation_id=? ORDER BY created_at').all(id) as any[];
+    const slug = String(conversation.title || 'conversation')
+      .toLowerCase()
+      .replace(/[^a-z0-9._-]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 60) || 'conversation';
+    const result = await dialog.showSaveDialog(win, {
+      title: 'Exporter la conversation',
+      defaultPath: path.join(app.getPath('downloads'), `${slug}.json`),
+      filters: [{ name: 'JSON', extensions: ['json'] }]
+    });
+    if (result.canceled || !result.filePath) return { canceled: true };
+    fs.writeFileSync(result.filePath, JSON.stringify({
+      format: 'openharness.conversation',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      conversation: {
+        id: conversation.id,
+        title: conversation.title,
+        agentId: conversation.agent_id,
+        connectionId: conversation.connection_id,
+        projectPath: conversation.project_path ?? null,
+        createdAt: conversation.created_at
+      },
+      messages: messages.map((m) => ({
+        id: m.id,
+        role: m.role,
+        content: m.content,
+        createdAt: m.created_at,
+        attachments: rowAttachments(m.attachments)
+      }))
+    }, null, 2), 'utf8');
+    logEvent('conversation', 'export', { id, messages: messages.length, path: result.filePath });
+    return { canceled: false, path: result.filePath, messages: messages.length };
+  });
+
   /** Open a real http(s) link in the user's browser (never inside the app). */
   register('link:open', async (p: any) => {
     const url = isString(p?.url) ? p.url.trim() : '';

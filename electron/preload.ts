@@ -11,7 +11,7 @@ const invokeChannels = new Set<string>([
   'connection:save', 'connection:delete', 'connection:test',
   'conversation:create', 'conversation:list', 'conversation:messages',
   'conversation:delete', 'conversation:rename', 'conversation:move',
-  'conversation:setProject', 'project:pick',
+  'conversation:setProject', 'conversation:export', 'project:pick',
   'checkpoints:list', 'checkpoints:revert',
   'search:config', 'search:save', 'search:test',
   'browser:status', 'browser:show', 'browser:hide', 'browser:close',
