@@ -24,6 +24,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -31,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -92,6 +94,8 @@ fun SettingsScreen(
 
         AutoModelCard(state, vm)
 
+        ThinkCard(state, vm)
+
         ConnectionCard(state, vm)
 
         IntegrationsCard(state, vm)
@@ -102,8 +106,66 @@ fun SettingsScreen(
 
         AgentsCard(state, vm)
 
+        DebugCard(state, vm)
+
         Spacer(Modifier.height(24.dp))
+}
+
+/** “Think before answering”, mirrored from the desktop composer. */
+@Composable
+private fun ThinkCard(state: UiState, vm: AppViewModel) {
+    val tokens = LocalTokens.current
+    HarnessCard(tokens) {
+        SectionHeader(vm.t("set.think"), tokens)
+        Caption(vm.t("set.thinkSub"), tokens)
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(
+                checked = state.think,
+                onCheckedChange = { vm.toggleThink() },
+                colors = CheckboxDefaults.colors(checkedColor = tokens.accent)
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(vm.t("set.think"), color = tokens.text2, fontSize = 12.sp)
+        }
     }
+}
+
+/** Local diagnostic journal: enable, read, export or clear it. */
+@Composable
+private fun DebugCard(state: UiState, vm: AppViewModel) {
+    val tokens = LocalTokens.current
+    LaunchedEffect(Unit) { vm.refreshLogs() }
+    HarnessCard(tokens) {
+        SectionHeader(vm.t("set.debug"), tokens)
+        Caption(vm.t("set.debugSub"), tokens)
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "${state.logPath} · ${state.logSize} o",
+            color = tokens.text3, fontSize = 10.sp, fontFamily = FontFamily.Monospace
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(
+                checked = state.logEnabled,
+                onCheckedChange = { vm.toggleLogs(it) },
+                colors = CheckboxDefaults.colors(checkedColor = tokens.accent)
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(vm.t("set.debugEnable"), color = tokens.text2, fontSize = 12.sp)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            HarnessButton(vm.t("set.debugRefresh"), tokens, onClick = { vm.refreshLogs() }, modifier = Modifier.weight(1f))
+            HarnessButton(vm.t("set.debugExport"), tokens, onClick = { vm.exportLogs() }, modifier = Modifier.weight(1f))
+            HarnessButton(vm.t("set.debugClear"), tokens, onClick = { vm.clearLogs() }, modifier = Modifier.weight(1f))
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(
+            state.logTail.takeLast(4_000).ifBlank { vm.t("set.debugEmpty") },
+            color = tokens.text2, fontSize = 10.sp, fontFamily = FontFamily.Monospace,
+            maxLines = 16, lineHeight = 14.sp
+        )
+    }
+}
 }
 
 /** Checks this repository's releases, downloads the APK and hands it to Android. */

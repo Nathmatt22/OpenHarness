@@ -360,6 +360,8 @@ private fun Composer(state: UiState, vm: AppViewModel, agentName: String?) {
                     maxLines = 1,
                     modifier = Modifier.weight(1f)
                 )
+                ThinkChip(state, vm)
+                Spacer(Modifier.width(7.dp))
                 AutoChip(state, vm)
                 Spacer(Modifier.width(7.dp))
                 Box(
@@ -400,6 +402,26 @@ private fun Composer(state: UiState, vm: AppViewModel, agentName: String?) {
 
 private fun AppViewModel.thinkingPhrases(): List<String> =
     listOf(t("think.1"), t("think.2"), t("think.3"), t("think.4"))
+
+/** “Think” asks the model to reason before answering (same setting as desktop). */
+@Composable
+fun ThinkChip(state: UiState, vm: AppViewModel) {
+    val tokens = LocalTokens.current
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(99.dp))
+            .background(if (state.think) tokens.accentSoft else tokens.surface2)
+            .clickable { vm.toggleThink() }
+            .padding(horizontal = 9.dp, vertical = 4.dp)
+    ) {
+        Text(
+            vm.t("chat.think"),
+            color = if (state.think) tokens.accent else tokens.text3,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Medium
+        )
+    }
+}
 
 /** “Auto” toggles automatic model selection straight from the chat. */
 @Composable

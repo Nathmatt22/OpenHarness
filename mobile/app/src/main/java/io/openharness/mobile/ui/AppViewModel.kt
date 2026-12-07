@@ -1,7 +1,11 @@
 package io.openharness.mobile.ui
 
 import android.app.Application
+import android.content.ContentValues
 import android.content.Context
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.openharness.mobile.BuildConfig
@@ -29,6 +33,7 @@ import io.openharness.mobile.net.RemoteMessage
 import io.openharness.mobile.net.RemoteServer
 import io.openharness.mobile.net.RemoteSnapshot
 import io.openharness.mobile.net.WireMessage
+import io.openharness.mobile.util.DebugLog
 import io.openharness.mobile.util.I18n
 import io.openharness.mobile.util.Lang
 import io.openharness.mobile.ui.theme.ThemeStyle
@@ -131,6 +136,13 @@ data class UiState(
     val drawerOpen: Boolean = false,
     val theme: ThemeStyle = ThemeStyle.HARNESS,
     val amoled: Boolean = false,
+    // optional “think before answering” mode (same setting as the desktop app)
+    val think: Boolean = false,
+    // local diagnostic journal (same idea as the desktop debug log)
+    val logEnabled: Boolean = true,
+    val logTail: String = "",
+    val logPath: String = "",
+    val logSize: Long = 0L,
     // automatic model mode: pick the strongest model the API serves
     val autoModel: Boolean = false,
     val autoPicked: String = "",
@@ -183,6 +195,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val modelKey = "chat.model"
     private val themeKey = "ui.theme"
     private val amoledKey = "ui.amoled"
+    private val thinkKey = "ui.think"
+    private val logKey = "debug.logging"
     private val peerKey = "remote.address"
 
     init {
@@ -191,6 +205,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ── app:init ────────────────────────────────────────────────────────────
     private suspend fun load() {
+        DebugLog.init(context)
         val data = db.appData()
         val stored = data.settings[langKey]
         val lang = when (stored) {
@@ -210,6 +225,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 lang = lang,
                 theme = theme,
                 amoled = data.settings[amoledKey] == "1",
+                think = data.settings[thinkKey] == "1",
+                logEnabled = data.settings[logKey] != "0",
+                logPath = DebugLog.path(),
+                logSize = DebugLog.size(),
                 autoModel = data.settings[autoKey] == "1",
                 manualModel = data.settings[modelKey].orEmpty(),
                 peer = it.peer.copy(address = data.settings[peerKey].orEmpty()),
@@ -217,6 +236,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 selectedTeamId = it.selectedTeamId.ifEmpty { data.teams.firstOrNull()?.id ?: "" }
             )
         }
+        DebugLog.enabled = data.settings[logKey] != "0"
         VeilleScheduler.sync(context, data.automations.any { it.enabled })
         refreshWorkspace()
         // One quiet check per launch: the card in Settings is the only UI.
@@ -297,6 +317,117 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun setAmoled(enabled: Boolean) = viewModelScope.launch {
         _state.update { it.copy(amoled = enabled) }
         db.setSetting(amoledKey, if (enabled) "1" else "0")
+    }
+
+    /** “Think before answering”, shared with the desktop setting (`ui.think`). */
+    fun toggleThink() = viewModelScope.launch {
+        val enabled = !_state.value.think
+        _state.update { it.copy(think = enabled) }
+        db.setSetting(thinkKey, if (enabled) "1" else "0")
+    }
+
+    /** Diagnostic journal: enable, refresh, clear and export. */
+    fun refreshLogs() {
+        _state.update {
+            it.copy(logPath = DebugLog.path(), logSize = DebugLog.size(), logTail = DebugLog.tail())
+        }
+    }
+
+    fun toggleLogs(enabled: Boolean) = viewModelScope.launch {
+        DebugLog.enabled = enabled
+        _state.update { it.copy(logEnabled = enabled) }
+        db.setSetting(logKey, if (enabled) "1" else "0")
+        DebugLog.write("debug", if (enabled) "enabled" else "disabled")
+        refreshLogs()
+    }
+
+    fun clearLogs() {
+        DebugLog.clear()
+        DebugLog.write("debug", "cleared")
+        refreshLogs()
+    }
+
+    fun exportLogs() = viewModelScope.launch(Dispatchers.IO) {
+        try {
+            val payload = JSONObject()
+                .put("format", "openharness.diagnostic")
+                .put("version", 1)
+                .put("exportedAt", java.time.Instant.now().toString())
+                .put("platform", "android")
+                .put("log", DebugLog.tail(2_000_000))
+                .toString(2)
+            val name = "openharness-diagnostic-${System.currentTimeMillis()}.json"
+            val saved = saveToDownloads(name, "application/json", payload)
+            _state.update { it.copy(notice = "✓ ${t("set.debugExported")} $saved") }
+        } catch (e: Throwable) {
+            _state.update { it.copy(notice = e.message ?: "Export impossible.") }
+        }
+    }
+
+    /**
+     * One conversation and all of its messages as JSON, written to Downloads
+     * (or the app's own Downloads folder on Android 9 and older).
+     */
+    fun exportConversation(id: String) = viewModelScope.launch(Dispatchers.IO) {
+        try {
+            val data = db.appData()
+            val conv = data.conversations.firstOrNull { it.id == id }
+                ?: throw IllegalStateException("Conversation introuvable.")
+            val messages = db.messages(id)
+            val root = JSONObject()
+                .put("format", "openharness.conversation")
+                .put("version", 1)
+                .put("exportedAt", java.time.Instant.now().toString())
+            val meta = JSONObject()
+                .put("id", conv.id)
+                .put("title", conv.title)
+                .put("agentId", conv.agentId)
+                .put("connectionId", conv.connectionId ?: JSONObject.NULL)
+                .put("createdAt", conv.createdAt)
+            val list = org.json.JSONArray()
+            messages.forEach { message ->
+                list.put(
+                    JSONObject()
+                        .put("id", message.id)
+                        .put("role", message.role)
+                        .put("content", message.content)
+                )
+            }
+            root.put("conversation", meta)
+            root.put("messages", list)
+            val slug = conv.title.lowercase()
+                .replace(Regex("[^a-z0-9._-]+"), "-")
+                .trim('-', '.')
+                .take(60)
+                .ifEmpty { "conversation" }
+            val saved = saveToDownloads("$slug.json", "application/json", root.toString(2))
+            DebugLog.write("conversation", "export", "id=$id messages=${messages.size}")
+            _state.update { it.copy(notice = "✓ ${t("side.exported")} $saved") }
+        } catch (e: Throwable) {
+            DebugLog.write("conversation", "export.failed", e.message)
+            _state.update { it.copy(notice = e.message ?: "Export impossible.") }
+        }
+    }
+
+    private fun saveToDownloads(name: String, mime: String, text: String): String {
+        val bytes = text.toByteArray(Charsets.UTF_8)
+        return if (Build.VERSION.SDK_INT >= 29) {
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+                put(MediaStore.MediaColumns.MIME_TYPE, mime)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/OpenHarness")
+            }
+            val uri = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                ?: error("Dossier Téléchargements indisponible.")
+            context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                ?: error("Écriture impossible.")
+            "Téléchargements/OpenHarness/$name"
+        } else {
+            val dir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.filesDir
+            dir.mkdirs()
+            File(dir, name).writeBytes(bytes)
+            "${dir.absolutePath}/$name"
+        }
     }
 
     // ── connections ─────────────────────────────────────────────────────────
@@ -598,6 +729,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      */
     private suspend fun runTurn(content: String, agentId: String): String {
         val agent = db.agent(agentId) ?: return ""
+        DebugLog.write("chat", "turn", "agent=${agent.name} think=${_state.value.think}")
         val current = _state.value
         var convId = current.conversationId
         val created = convId.isEmpty()
@@ -636,7 +768,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             } catch (_: Throwable) {
                 emptyList()
             }
-            val system = listOf(agent.instructions, Prompts.responseStyle, Integrations.promptSection(tools))
+            val think = if (_state.value.think) Prompts.think else ""
+            val system = listOf(agent.instructions, Prompts.responseStyle, think, Integrations.promptSection(tools))
                 .filter { it.isNotBlank() }
                 .joinToString("\n\n")
             val history = db.messages(convId).map { WireMessage(it.role, it.content) }
@@ -669,6 +802,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             if (streamed.isNotEmpty()) db.saveMessage(convId, "assistant", ToolCall.strip(streamed.toString()))
             throw e
         } catch (e: Throwable) {
+            DebugLog.write("chat", "turn.failed", e.message)
             _state.update { it.copy(error = e.message ?: "Erreur inconnue") }
         } finally {
             val finished = db.messages(convId)

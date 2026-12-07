@@ -15,4 +15,8 @@ object Prompts {
         "Si l’utilisateur demande explicitement du React, fournis le composant en ```jsx, " +
             "puis propose la même chose en ```html autonome prévisualisable."
     ).joinToString("\n")
+
+    /** Additional instruction when the “Think” toggle is on. */
+    val think: String = "Avant de répondre, réfléchis étape par étape au problème et vérifie " +
+        "ta réponse. Ne montre pas ce raisonnement : donne seulement la réponse finale."
 }

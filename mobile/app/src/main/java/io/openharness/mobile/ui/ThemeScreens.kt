@@ -253,6 +253,8 @@ private fun ClaudeComposer(state: UiState, vm: AppViewModel) {
                     } else {
                         ModelButton(state, vm, tokens, fontSize = 10, emphasized = false, modifier = Modifier.weight(1f))
                     }
+                    ThinkChip(state, vm)
+                    Spacer(Modifier.width(6.dp))
                     if (state.data.connections.isNotEmpty()) {
                         AutoChipSmall(state, vm)
                     }
@@ -445,6 +447,8 @@ private fun GptComposer(state: UiState, vm: AppViewModel) {
         Spacer(Modifier.height(7.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             AutoChipSmall(state, vm)
+            Spacer(Modifier.width(6.dp))
+            ThinkChip(state, vm)
             if (model.isNotEmpty()) {
                 Spacer(Modifier.width(8.dp))
                 Text(model, color = tokens.text3, fontSize = 10.sp, maxLines = 1)
