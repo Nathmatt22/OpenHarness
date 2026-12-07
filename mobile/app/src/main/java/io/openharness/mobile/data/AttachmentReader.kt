@@ -1,6 +1,8 @@
 package io.openharness.mobile.data
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.util.Base64
@@ -20,6 +22,9 @@ object AttachmentReader {
     const val MAX_FILES = 4
     private const val MAX_BYTES = 8 * 1024 * 1024
     private const val MAX_TEXT = 200_000
+    /** Photos are resized to this largest side; keeps requests and memory small. */
+    private const val MAX_IMAGE_PX = 1568
+    private const val MAX_IMAGE_BASE64 = 4_000_000
 
     private val textExtensions = setOf(
         "txt", "md", "json", "csv", "log", "ts", "tsx", "js", "jsx", "py",
@@ -37,10 +42,19 @@ object AttachmentReader {
         val mime = (context.contentResolver.getType(uri) ?: mimeFor(name)).take(120)
         val bytes = readBytes(context, uri, name)
         return when {
-            mime in supportedImages -> Attachment(
-                name = name, mime = mime, size = bytes.size.toLong(), kind = "image",
-                data = Base64.encodeToString(bytes, Base64.NO_WRAP)
-            )
+            mime in supportedImages -> {
+                // A phone photo is several megabytes: re-encode it to a bounded
+                // JPEG so state, storage and the API request stay small.
+                val payload = if (mime == "image/gif") bytes else compressImage(bytes) ?: bytes
+                val encoded = Base64.encodeToString(payload, Base64.NO_WRAP)
+                if (encoded.length > MAX_IMAGE_BASE64) {
+                    throw AttachmentException(AttachmentException.Reason.TOO_LARGE, name)
+                }
+                Attachment(
+                    name = name, mime = if (payload === bytes) mime else "image/jpeg",
+                    size = payload.size.toLong(), kind = "image", data = encoded
+                )
+            }
             mime.startsWith("image/") -> throw AttachmentException(AttachmentException.Reason.UNSUPPORTED, name)
             mime == "application/pdf" -> Attachment(
                 name = name, mime = mime, size = bytes.size.toLong(), kind = "pdf",
@@ -53,6 +67,34 @@ object AttachmentReader {
             else -> throw AttachmentException(AttachmentException.Reason.UNSUPPORTED, name)
         }
     }
+
+    /** Decodes with a sample size, scales to [MAX_IMAGE_PX] and writes a JPEG. */
+    private fun compressImage(bytes: ByteArray): ByteArray? = runCatching {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > MAX_IMAGE_PX * 2) sample *= 2
+        val options = BitmapFactory.Options().apply { inSampleSize = sample }
+        val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return null
+        val largest = maxOf(decoded.width, decoded.height)
+        val scaled = if (largest > MAX_IMAGE_PX) {
+            val ratio = MAX_IMAGE_PX.toFloat() / largest
+            Bitmap.createScaledBitmap(
+                decoded,
+                (decoded.width * ratio).toInt().coerceAtLeast(1),
+                (decoded.height * ratio).toInt().coerceAtLeast(1),
+                true
+            )
+        } else {
+            decoded
+        }
+        val out = ByteArrayOutputStream()
+        scaled.compress(Bitmap.CompressFormat.JPEG, 82, out)
+        if (scaled !== decoded) decoded.recycle()
+        scaled.recycle()
+        out.toByteArray()
+    }.getOrNull()
 
     private fun readBytes(context: Context, uri: Uri, name: String): ByteArray {
         val stream = context.contentResolver.openInputStream(uri)

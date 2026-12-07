@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.17 - Correctif : plus de crash avec une image sur Android
+
+- Une photo jointe faisait planter l’application : la 0.9.16 stockait l’image en base64 dans la ligne SQLite du message, or Android refuse de relire une ligne de plus d’environ 2 Mo (`Row too big to fit into CursorWindow`), ce qui levait une exception au moment de rafraîchir le fil.
+- Les pièces jointes sont maintenant écrites dans un fichier à part (`files/attachments`) et la ligne ne contient qu’un court pointeur ; une conversation ne peut plus être bloquée par le poids d’une image.
+- Les photos sont redimensionnées (1568 px max) et ré-encodées en JPEG avant l’envoi : moins de mémoire, de données et de jetons ; les GIF passent tels quels.
+- La migration de base (v5) supprime les anciennes pièces jointes inline trop grandes, et l’ouverture d’un fil reste possible même si une ligne héritée est illisible.
+- Le rafraîchissement du fil après une réponse est protégé : une erreur de lecture ne termine plus l’application.
+
 ## 0.9.16 - Pièces jointes sur Android
 
 - Les trois thèmes (OpenHarness, Claude, ChatGPT) ont un bouton trombone dans le composeur : « Photos » ouvre la galerie, « Fichiers » le sélecteur de documents.

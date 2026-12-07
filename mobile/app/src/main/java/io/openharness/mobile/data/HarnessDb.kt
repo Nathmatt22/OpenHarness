@@ -4,10 +4,18 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import java.io.File
 import java.util.UUID
 
 /** Local SQLite store. Same schema as the desktop build (minus better-sqlite3). */
-class HarnessDb(context: Context) : SQLiteOpenHelper(context, "openharness.sqlite", null, 4) {
+class HarnessDb(private val appContext: Context) : SQLiteOpenHelper(appContext, "openharness.sqlite", null, 5) {
+
+    /**
+     * Attachment payloads (base64 images/PDFs) live here, not in the database:
+     * Android refuses to read a SQLite row larger than its CursorWindow
+     * (~2 MB), which used to crash the chat as soon as a photo was attached.
+     */
+    private val attachmentsDir: File by lazy { File(appContext.filesDir, "attachments").apply { mkdirs() } }
 
     override fun onConfigure(db: SQLiteDatabase) {
         db.setForeignKeyConstraintsEnabled(true)
@@ -41,6 +49,11 @@ class HarnessDb(context: Context) : SQLiteOpenHelper(context, "openharness.sqlit
             while (messages.moveToNext()) if (messages.getString(messages.getColumnIndexOrThrow("name")) == "attachments") hasAttachments = true
             messages.close()
             if (!hasAttachments) db.execSQL("ALTER TABLE messages ADD COLUMN attachments TEXT")
+        }
+        if (oldVersion < 5) {
+            // 0.9.16 stored base64 images inside the row, which a cursor cannot
+            // read back; payloads now live in files (short "@file:" pointer).
+            db.execSQL("UPDATE messages SET attachments=NULL WHERE attachments IS NOT NULL AND length(attachments)>500000")
         }
         seedAgents(db)
     }
@@ -290,17 +303,35 @@ class HarnessDb(context: Context) : SQLiteOpenHelper(context, "openharness.sqlit
 
     fun deleteConversation(id: String) {
         val db = writableDatabase
+        runCatching {
+            db.rawQuery("SELECT attachments FROM messages WHERE conversation_id=?", arrayOf(id)).use { c ->
+                while (c.moveToNext()) attachmentsFile(c.getString(0))?.delete()
+            }
+        }
         db.delete("messages", "conversation_id=?", arrayOf(id))
         db.delete("conversations", "id=?", arrayOf(id))
     }
 
-    fun messages(conversationId: String): List<ChatMessage> =
-        query(
-            readableDatabase,
-            "SELECT id,role,content,attachments FROM messages WHERE conversation_id='${conversationId.replace("'", "''")}' ORDER BY created_at"
-        ) { c ->
-            ChatMessage(c.getString(0), c.getString(1), c.getString(2), decodeAttachments(c.getString(3)))
+    fun messages(conversationId: String): List<ChatMessage> {
+        val id = conversationId.replace("'", "''")
+        val full = runCatching {
+            query(
+                readableDatabase,
+                "SELECT id,role,content,attachments FROM messages WHERE conversation_id='$id' ORDER BY created_at"
+            ) { c ->
+                ChatMessage(c.getString(0), c.getString(1), c.getString(2), readAttachments(c.getString(3)))
+            }
         }
+        if (full.isSuccess) return full.getOrDefault(emptyList())
+        // A message written by an older build can hold a payload larger than a
+        // cursor row: keep the conversation readable and drop the binary part.
+        return runCatching {
+            query(
+                readableDatabase,
+                "SELECT id,role,content FROM messages WHERE conversation_id='$id' ORDER BY created_at"
+            ) { c -> ChatMessage(c.getString(0), c.getString(1), c.getString(2)) }
+        }.getOrDefault(emptyList())
+    }
 
     fun saveMessage(
         conversationId: String,
@@ -310,8 +341,31 @@ class HarnessDb(context: Context) : SQLiteOpenHelper(context, "openharness.sqlit
     ) {
         writableDatabase.execSQL(
             "INSERT INTO messages(id,conversation_id,role,content,created_at,attachments) VALUES(?,?,?,?,?,?)",
-            arrayOf(UUID.randomUUID().toString(), conversationId, role, content, now(), encodeAttachments(attachments))
+            arrayOf(UUID.randomUUID().toString(), conversationId, role, content, now(), storeAttachments(attachments))
         )
+    }
+
+    /** Writes the payload to its own file and keeps a short pointer in the row. */
+    private fun storeAttachments(attachments: List<Attachment>): String? {
+        val json = encodeAttachments(attachments) ?: return null
+        return runCatching {
+            val file = File(attachmentsDir, "${UUID.randomUUID()}.json")
+            file.writeText(json)
+            "@file:${file.name}"
+        }.getOrElse { json }
+    }
+
+    private fun attachmentsFile(raw: String?): File? {
+        if (raw.isNullOrEmpty() || !raw.startsWith("@file:")) return null
+        return File(attachmentsDir, raw.removePrefix("@file:"))
+    }
+
+    private fun readAttachments(raw: String?): List<Attachment> {
+        if (raw.isNullOrEmpty()) return emptyList()
+        val file = attachmentsFile(raw)
+        if (file == null) return decodeAttachments(raw)
+        return runCatching { decodeAttachments(if (file.exists()) file.readText() else null) }
+            .getOrDefault(emptyList())
     }
 
     fun saveAgent(name: String, description: String, instructions: String, icon: String, id: String? = null): String {

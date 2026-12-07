@@ -734,7 +734,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         } catch (e: Throwable) {
             _state.update { it.copy(error = e.message ?: "Erreur inconnue") }
         } finally {
-            val finished = db.messages(convId)
+            // A storage read must never take the app down: keep what is shown.
+            val finished = runCatching { db.messages(convId) }.getOrDefault(_state.value.messages)
             _state.update { it.copy(busy = false, streaming = "", messages = finished) }
             load()
         }
