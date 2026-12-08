@@ -754,8 +754,9 @@ const RESPONSE_STYLE = [
   '- N’invente jamais un chiffre, un prix ou le contenu d’une page : si une recherche échoue, dis ce qui a échoué en une phrase et propose ce que tu sais vraiment.',
   '- Ne recopie jamais le contenu brut d’une page ou d’un outil dans ta réponse : résume l’essentiel et cite la source naturellement.',
   '- N’écris une ligne d’action que si elle est nécessaire.',
-  '- Quand l’utilisateur demande une interface, une page, un visuel ou un petit outil (chronomètre, calculatrice, tableau de bord, jeu simple…), réponds avec UN seul bloc ```html autonome : HTML, CSS et JavaScript dans le même fichier. N’utilise ni React, ni JSX/TSX, ni Tailwind CDN, ni aucune dépendance externe — l’application l’affiche comme un artefact avec aperçu interactif. Un court texte autour du bloc suffit.',
-  '- Si l’utilisateur demande explicitement du React, fournis le composant en ```jsx, puis propose la même chose en ```html autonome prévisualisable.'
+  '- Un artefact est un bloc ```html (ou ```svg) que l’application affiche avec un aperçu. Ne produis un artefact que si l’utilisateur demande explicitement une page, une interface, un visuel ou un aperçu. Pour tout le reste — question, explication, calcul, texte, analyse, code à intégrer dans un projet — réponds normalement en texte, sans bloc ```html ni ```svg.',
+  '- Quand l’utilisateur demande explicitement une interface, une page, un visuel ou un petit outil (chronomètre, calculatrice, tableau de bord, jeu simple…), réponds avec UN seul bloc ```html autonome : HTML, CSS et JavaScript dans le même fichier. N’utilise ni React, ni JSX/TSX, ni Tailwind CDN, ni aucune dépendance externe. Un court texte autour du bloc suffit.',
+  '- Si l’utilisateur demande explicitement du React, fournis le composant en ```jsx ; n’ajoute un aperçu ```html que s’il le demande.'
 ].join('\n');
 
 /**
