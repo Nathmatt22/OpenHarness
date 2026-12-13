@@ -46,6 +46,51 @@ jobs:
       - name: Build
         run: npm run build
 
+  # The Rust port (rust/ + ui/) is compiled on Windows, the only host that can
+  # link the Tauri shell without system packages. The artifact is the desktop
+  # binary with the frontend embedded: it runs without Node.
+  rust:
+    name: Rust — build the Tauri shell
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      - name: Build the frontend
+        working-directory: ui
+        run: npm ci && npm run build
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust/src-tauri -> target
+
+      # The TLS crate (ring) needs NASM on Windows.
+      - name: Install NASM
+        run: choco install nasm -y --no-progress
+
+      - name: Build the desktop shell
+        working-directory: rust/src-tauri
+        run: cargo build --release
+
+      - name: Upload the Windows binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: OpenHarness-rust-desktop
+          path: rust/src-tauri/target/release/openharness-desktop.exe
+          if-no-files-found: error
+          retention-days: 14
+
   android:
     name: Android — compile APKs
     runs-on: ubuntu-latest

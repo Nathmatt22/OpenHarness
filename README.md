@@ -57,9 +57,23 @@ Three interface identities — OpenHarness, Claude and GPT — each in dark and 
 
 Renderer has `contextIsolation`, `sandbox`, and `nodeIntegration: false`; preload exposes an allowlisted IPC interface. API secrets use Electron `safeStorage` and are not returned to the renderer. Never load untrusted remote content into the privileged app. Network access is needed for remote providers. Review and configure operating-system protections before using production credentials.
 
+## Rust port
+
+The desktop product is rebuilt on Rust: a portable engine crate
+(`rust/crates/openharness-core`), a Tauri 2 shell (`rust/src-tauri`), a new
+React frontend (`ui/`) and a C ABI for the Android app
+(`rust/crates/openharness-ffi`). The engine is tested with
+`cd rust && cargo test`; the frontend builds with
+`cd ui && npm install && npm run build`. See [docs/RUST.md](docs/RUST.md) for
+what is ported and what is still missing, and [docs/MOBILE.md](docs/MOBILE.md)
+for the Android side. The Electron app above keeps working until the port
+replaces it.
+
 ## Project docs
 
 - [CONTRIBUTING.md](CONTRIBUTING.md)
+- [docs/RUST.md](docs/RUST.md) — port Rust (état, périmètre, commandes)
+- [docs/MOBILE.md](docs/MOBILE.md) — moteur Rust dans l'app Android (ABI C)
 - [CHANGELOG.md](CHANGELOG.md)
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 - [docs/PROVIDERS.md](docs/PROVIDERS.md)

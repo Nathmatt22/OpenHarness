@@ -1,0 +1,26 @@
+[workspace]
+resolver = "2"
+members = ["crates/openharness-core"]
+# The Tauri shell needs WebKitGTK on Linux and cannot be built in a headless
+# container without root. It stays out of the workspace so `cargo test` at the
+# root only builds the portable core.
+exclude = ["src-tauri"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+rust-version = "1.80"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+rusqlite = { version = "0.32", features = ["bundled"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "process", "io-util", "net", "time", "sync"] }
+futures-util = "0.3"
+regex = "1"
+uuid = { version = "1", features = ["v4"] }
+chrono = { version = "0.4", features = ["serde"] }
+async-trait = "0.1"

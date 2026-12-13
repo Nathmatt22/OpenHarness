@@ -1,0 +1,20 @@
+[package]
+name = "openharness-core"
+description = "Portable OpenHarness engine: providers, storage, coding tools and the agent loop."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+rusqlite.workspace = true
+reqwest.workspace = true
+tokio.workspace = true
+futures-util.workspace = true
+regex.workspace = true
+uuid.workspace = true
+chrono.workspace = true
+async-trait.workspace = true

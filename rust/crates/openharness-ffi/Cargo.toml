@@ -1,0 +1,25 @@
+[package]
+name = "openharness-ffi"
+description = "C ABI around the OpenHarness engine, for the Android app."
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[lib]
+name = "openharness_ffi"
+crate-type = ["rlib", "cdylib", "staticlib"]
+
+# Detached from the parent workspace on purpose: Tauri shell and this crate are
+# built separately (see rust/Cargo.toml and docs/MOBILE.md).
+[workspace]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+# Temporary: the core keeps its SQLite handle private, so automations are read
+# through a second connection until `openharness_core::automations` exposes a
+# store. Remove this dependency when that module lands.
+rusqlite = { version = "0.32", features = ["bundled"] }
+openharness-core = { path = "../openharness-core" }
