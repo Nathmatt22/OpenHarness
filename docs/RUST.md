@@ -61,11 +61,12 @@ through the sandbox plan of the `sandbox_mode` setting.
 
 ## Known gaps
 
-- **The Tauri shell is not compiled.** This container has no GTK/WebKit and no
-  sudo, so `cargo build` stops in `glib-sys`. A Windows-target `cargo check`
-  stops earlier, in `ring` (no MSVC tools here), so the first real compile is
-  the Windows run described above. Every engine call it makes was compiled in a
-  throwaway crate, but the Tauri layer itself is unverified.
+- **The Tauri shell compiles, but has never been run.** This container has no
+  GTK/WebKit, so the build happens in CI: the `rust` job of
+  `.github/workflows/ci.yml` compiles it on `windows-latest` and uploads
+  `OpenHarness-rust-desktop` (the `.exe` with the frontend embedded). No window
+  has opened yet, no provider has been called: the first launch is the Windows
+  test below.
 - **Browser automation cannot read a page.** The CDP transport only speaks the
   DevTools HTTP API (tab lifecycle). `Runtime.evaluate`, `Input.*` and
   screenshots need a WebSocket client that is not a dependency; those calls
@@ -127,6 +128,10 @@ cargo run
 
 `cargo tauri dev` (after `cargo install tauri-cli`) builds the frontend and
 serves it on port 5174 for live reload.
+
+You can also skip the compile: CI builds the same binary on every push. Open
+Actions → CI → the newest run → Artifacts → `OpenHarness-rust-desktop`, and
+unzip `openharness-desktop.exe`.
 
 State on Windows lives in `%APPDATA%\io.openharness.desktop\`:
 `openharness.sqlite`, `secrets.json` (API keys), `mcp.json`, `vm\`.

@@ -122,9 +122,10 @@ Arguments use camelCase keys in the webview; the Rust parameters are snake_case.
 
 ## Gaps
 
-- **Not compiled here.** This shell was written in a headless container without
-  GTK/WebKit, so `cargo build` could not run. The engine it calls is covered by
-  `cargo test` in `../`.
+- **Compiled, never launched.** CI builds this shell on `windows-latest` (job
+  `rust` in `../../.github/workflows/ci.yml`) and uploads
+  `OpenHarness-rust-desktop`. No window has opened yet, so the first launch is
+  still a test.
 - `list_missions` only returns missions started in the current session: the
   engine has no list query per team yet (only `mission(id)`).
 - The automation scheduler (a timer calling `automations_run` for due rows) and
