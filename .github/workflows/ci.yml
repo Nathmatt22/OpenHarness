@@ -80,8 +80,60 @@ jobs:
         run: choco install nasm -y --no-progress
 
       - name: Build the desktop shell
+        shell: bash
         working-directory: rust/src-tauri
-        run: cargo build --release
+        run: |
+          set -o pipefail
+          cargo build --release 2>&1 | tee build.log
+
+      # Job logs need repository admin rights; annotations are readable by
+      # everyone, so the compiler output is mirrored into them. This is how a
+      # failing build is diagnosed without opening the log.
+      - name: Surface the compiler errors
+        if: failure()
+        shell: bash
+        working-directory: rust/src-tauri
+        run: |
+          python - <<'PY' || true
+          import os, re
+
+          root = os.path.abspath(os.path.join('..', '..'))
+          try:
+              log = open('build.log', encoding='utf-8', errors='replace').read()
+          except OSError:
+              log = ''
+          lines = log.replace('\r', '').splitlines()
+
+          picked, i = [], 0
+          while i < len(lines) and len(picked) < 60:
+              line = lines[i]
+              if re.match(r'^error(\[|:)', line) or line.startswith('error: could not compile'):
+                  picked.append(line)
+                  for extra in lines[i + 1:i + 6]:
+                      if extra.strip().startswith('-->') or extra.strip().startswith('|'):
+                          picked.append(extra)
+                          break
+              i += 1
+          if not picked:
+              picked = lines[-40:]
+
+          def annotate(message, path=None, line=1):
+              message = message[:6000].replace('%', '%25').replace('\r', '').replace('\n', '%0A')
+              head = f' file={path},line={line}' if path else ''
+              print('::error' + head + '::' + message)
+
+          first = next((l for l in lines if l.strip().startswith('-->')), '')
+          match = re.search(r'-->\s*([^:\s]+):(\d+)', first)
+          path, line = None, 1
+          if match:
+              absolute = os.path.abspath(match.group(1))
+              line = int(match.group(2))
+              if absolute.startswith(root):
+                  path = os.path.relpath(absolute, root).replace('\\', '/')
+          annotate('\n'.join(picked[:60]), path, line)
+          annotate('tail of the log:\n' + '\n'.join(lines[-30:]), path, line)
+          print('annotations written')
+          PY
 
       - name: Upload the Windows binary
         uses: actions/upload-artifact@v4
