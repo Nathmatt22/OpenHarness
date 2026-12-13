@@ -492,7 +492,10 @@ impl AutomationStore {
         automation: &Automation,
         provider: &ProviderInput,
         cancel: &CancelFlag,
-        notify: &mut dyn FnMut(&AutomationRun),
+        // `+ Send` keeps the future usable from an async IPC command: the Tauri
+        // shell awaits `run_now` inside one, and a `dyn FnMut` without `Send`
+        // makes that future non-Send.
+        notify: &mut (dyn FnMut(&AutomationRun) + Send),
     ) -> Result<AutomationRun> {
         self.ensure_schema()?;
         let started_at = now_iso();
@@ -873,6 +876,24 @@ mod tests {
         assert!(!ids.contains(&later.id));
         assert!(!ids.contains(&disabled.id));
         assert!(disabled.next_run_at.is_none());
+    }
+
+    /// Compile-time guard: the desktop shell awaits `run_now` inside an async
+    /// Tauri command, and Tauri requires that future to be `Send`.
+    #[test]
+    fn the_run_future_is_send() {
+        fn assert_send<F: std::future::Future + Send>(_: F) {}
+        let store = store();
+        let automation = store.save(input("interval", "15")).unwrap();
+        let backend = FakeBackend::ok();
+        let mut notify = |_run: &AutomationRun| {};
+        assert_send(store.run_now(
+            &backend,
+            &automation,
+            &provider(),
+            &CancelFlag::new(),
+            &mut notify,
+        ));
     }
 
     #[tokio::test]
