@@ -13,7 +13,11 @@ use std::path::{Path, PathBuf};
 use crate::error::Result;
 
 /// Where secrets live. Implemented by `FileSecretStore` for now.
-pub trait SecretStore {
+///
+/// `Send + Sync` keeps `&dyn SecretStore` usable inside the async commands of
+/// the desktop shell (and inside the mobile engine): a future that borrows the
+/// store is only `Send` when the store can be shared.
+pub trait SecretStore: Send + Sync {
     fn set(&self, id: &str, secret: &str) -> Result<()>;
     fn get(&self, id: &str) -> Result<Option<String>>;
     fn remove(&self, id: &str) -> Result<()>;
@@ -91,6 +95,14 @@ mod tests {
         path.push(format!("openharness-{}-{}", name, std::process::id()));
         path.push("secrets.json");
         path
+    }
+
+    /// Compile-time guard: an async command borrows `&dyn SecretStore` across an
+    /// await, which only compiles when the store is `Sync`.
+    #[test]
+    fn the_store_can_be_shared_across_threads() {
+        fn assert_send_sync<T: ?Sized + Send + Sync>() {}
+        assert_send_sync::<dyn SecretStore>();
     }
 
     #[test]
