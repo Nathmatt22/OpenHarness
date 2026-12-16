@@ -187,7 +187,7 @@ class HarnessWidgetProvider : AppWidgetProvider() {
          * (the manifest declares SCHEDULE_EXACT_ALARM / USE_EXACT_ALARM, so it
          * is allowed on every supported Android version). If the user revoked
          * the alarm permission, an inexact alarm plus the unlock refresh in
-         * HarnessApp keep the clock current.
+         * OpenHarnessApplication keep the clock current.
          */
         fun schedule(context: Context) {
             val manager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager

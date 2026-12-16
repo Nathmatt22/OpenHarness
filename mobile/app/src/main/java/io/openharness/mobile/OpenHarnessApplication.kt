@@ -15,7 +15,7 @@ import io.openharness.mobile.widget.HarnessWidgetProvider
  * minute alarms; if it was killed, the pending exact alarm refreshes the
  * widget when the device wakes up.
  */
-class HarnessApp : Application() {
+class OpenHarnessApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         val filter = IntentFilter().apply {
@@ -26,7 +26,7 @@ class HarnessApp : Application() {
             this,
             object : BroadcastReceiver() {
                 override fun onReceive(context: Context, intent: Intent) {
-                    HarnessWidgetProvider.refreshAll(this@HarnessApp)
+                    HarnessWidgetProvider.refreshAll(this@OpenHarnessApplication)
                 }
             },
             filter,
