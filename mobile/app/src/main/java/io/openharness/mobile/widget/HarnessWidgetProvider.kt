@@ -150,8 +150,10 @@ class HarnessWidgetProvider : AppWidgetProvider() {
             val fields = spec.blocks.count { it is WidgetBlock.Field }
             val counters = spec.blocks.count { it is WidgetBlock.Counter }
             val stopwatch = spec.blocks.count { it is WidgetBlock.Stopwatch }
+            val animations = spec.blocks.filterIsInstance<WidgetBlock.Animation>()
+                .sumOf { (it.height + 4f).toDouble() }.toFloat()
             val hasTodo = spec.blocks.any { it is WidgetBlock.Todo }
-            val above = linesBase + fields * 44f + counters * 34f + stopwatch * 38f
+            val above = linesBase + fields * 44f + counters * 34f + stopwatch * 38f + animations
             // A small slack absorbs the bottom margin and launcher rounding.
             val need = above + (if (hasTodo) 56f else 4f) + 4f
             if (need <= 0f) return 1f
@@ -230,6 +232,7 @@ class HarnessWidgetProvider : AppWidgetProvider() {
             bindFields(context, views, spec, appWidgetId, innerWidth, scale)
             bindCounters(context, views, spec, appWidgetId, innerWidth, scale)
             bindStopwatch(context, views, spec, appWidgetId, scale)
+            bindAnimation(context, views, spec, innerWidth, scale)
             bindTodo(context, views, spec, appWidgetId, innerWidth, scale)
             return views
         }
@@ -472,6 +475,49 @@ class HarnessWidgetProvider : AppWidgetProvider() {
                 R.id.harness_widget_stopwatch_reset,
                 stopwatchPending(context, appWidgetId, watch.key, STOPWATCH_RESET, 61)
             )
+        }
+
+        /**
+         * Animation block: pre-rendered frames flipped by the native ViewFlipper
+         * inside the launcher. Only Android 12+ lets RemoteViews add views to a
+         * flipper; older versions show one still frame.
+         */
+        private fun bindAnimation(
+            context: Context,
+            views: RemoteViews,
+            spec: WidgetSpec,
+            innerWidth: Float,
+            scale: Float
+        ) {
+            val anim = spec.blocks.filterIsInstance<WidgetBlock.Animation>().firstOrNull()
+            if (anim == null) {
+                views.setViewVisibility(R.id.harness_widget_anim, View.GONE)
+                return
+            }
+            views.setViewVisibility(R.id.harness_widget_anim, View.VISIBLE)
+            val height = (anim.height * scale).coerceAtLeast(24f)
+            resizeHeight(views, R.id.harness_widget_anim, height)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                views.setViewVisibility(R.id.harness_widget_anim_still, View.GONE)
+                views.setViewVisibility(R.id.harness_widget_anim_flip, View.VISIBLE)
+                views.removeAllViews(R.id.harness_widget_anim_flip)
+                views.setInt(
+                    R.id.harness_widget_anim_flip, "setFlipInterval",
+                    anim.interval.coerceIn(60, 1000)
+                )
+                WidgetRenderer.renderAnimationFrames(context, anim, innerWidth, height).forEach { frame ->
+                    val child = RemoteViews(context.packageName, R.layout.harness_widget_anim_frame)
+                    child.setImageViewBitmap(R.id.harness_widget_anim_bitmap, frame)
+                    views.addView(R.id.harness_widget_anim_flip, child)
+                }
+            } else {
+                views.setViewVisibility(R.id.harness_widget_anim_flip, View.GONE)
+                views.setViewVisibility(R.id.harness_widget_anim_still, View.VISIBLE)
+                views.setImageViewBitmap(
+                    R.id.harness_widget_anim_still,
+                    WidgetRenderer.renderAnimationStill(context, anim, innerWidth, height)
+                )
+            }
         }
 
         private fun stopwatchPending(

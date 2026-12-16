@@ -21,4 +21,5 @@
     <string name="widget_stopwatch_toggle">Start or pause</string>
     <string name="widget_stopwatch_reset">Reset</string>
     <string name="widget_stopwatch_time">Stopwatch</string>
+    <string name="widget_animation">Animation</string>
 </resources>

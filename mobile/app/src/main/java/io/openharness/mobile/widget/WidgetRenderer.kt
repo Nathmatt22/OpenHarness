@@ -13,8 +13,10 @@ import android.graphics.Typeface
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sin
 
 /**
  * Draws a [WidgetSpec] into bitmaps. A widget with only a Lines block is one
@@ -204,6 +206,54 @@ object WidgetRenderer {
         return bitmap
     }
 
+    /** Number of frames in one loop of an animation preset. */
+    fun animationFrames(preset: String): Int = if (preset == "blink") 8 else 12
+
+    /**
+     * Pre-rendered frames of an animation block, ready to be flipped by the
+     * launcher's native ViewFlipper. The pixel density is capped so a loop
+     * stays small in memory (about 1 to 2 MB for a 300 dp wide widget).
+     */
+    fun renderAnimationFrames(
+        context: Context,
+        block: WidgetBlock.Animation,
+        widthDp: Float,
+        heightDp: Float
+    ): List<Bitmap> {
+        val density = context.resources.displayMetrics.density
+        val renderDensity = min(density, 420f / max(1f, widthDp))
+        val width = max(1, (widthDp * renderDensity).toInt())
+        val height = max(1, (heightDp * renderDensity).toInt())
+        val frames = animationFrames(block.preset)
+        return (0 until frames).map { index ->
+            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            drawAnimationFrame(
+                Canvas(bitmap), 0f, 0f, width.toFloat(), height.toFloat(),
+                renderDensity, block, index / frames.toFloat()
+            )
+            bitmap
+        }
+    }
+
+    /** One still frame, used on Android 7–11 where the widget cannot flip. */
+    fun renderAnimationStill(
+        context: Context,
+        block: WidgetBlock.Animation,
+        widthDp: Float,
+        heightDp: Float
+    ): Bitmap {
+        val density = context.resources.displayMetrics.density
+        val renderDensity = min(density, 420f / max(1f, widthDp))
+        val width = max(1, (widthDp * renderDensity).toInt())
+        val height = max(1, (heightDp * renderDensity).toInt())
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        drawAnimationFrame(
+            Canvas(bitmap), 0f, 0f, width.toFloat(), height.toFloat(),
+            renderDensity, block, 0.25f
+        )
+        return bitmap
+    }
+
     private fun drawBackground(
         canvas: Canvas,
         spec: WidgetSpec,
@@ -298,6 +348,11 @@ object WidgetRenderer {
                 is WidgetBlock.Stopwatch -> {
                     val h = 34f * density
                     drawStopwatchSample(canvas, left, y, availWidth, h, density, block)
+                    y += h
+                }
+                is WidgetBlock.Animation -> {
+                    val h = block.height * density
+                    drawAnimationFrame(canvas, left, y, availWidth, h, density, block, 0.25f)
                     y += h
                 }
                 is WidgetBlock.Todo -> {
@@ -506,6 +561,215 @@ object WidgetRenderer {
         val fm = paint.fontMetrics
         val baseline = centerY - (fm.ascent + fm.descent) / 2f
         canvas.drawText(ellipsize(text, paint, textWidth), textLeft + textWidth / 2f, baseline, paint)
+    }
+
+    private fun drawAnimationFrame(
+        canvas: Canvas,
+        left: Float,
+        top: Float,
+        width: Float,
+        height: Float,
+        density: Float,
+        block: WidgetBlock.Animation,
+        phase: Float
+    ) {
+        if (width <= 2f || height <= 2f) return
+        val twoPi = (Math.PI * 2.0).toFloat()
+        val theta = phase * twoPi
+        val cx = left + width / 2f
+        val cy = top + height / 2f
+        val main = block.color
+        val accent = block.accentColor
+        val label = block.text.trim()
+        when (block.preset) {
+            "wave" -> {
+                val bars = 7
+                val gap = width * 0.02f
+                val barWidth = ((width * 0.86f) - gap * (bars - 1)) / bars
+                val startX = cx - (barWidth * bars + gap * (bars - 1)) / 2f
+                val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+                for (i in 0 until bars) {
+                    val level = 0.22f + 0.7f * abs(sin(theta + i * 0.85f))
+                    val barHeight = max(barWidth, height * 0.82f * level)
+                    val x = startX + i * (barWidth + gap)
+                    val rect = RectF(x, cy - barHeight / 2f, x + barWidth, cy + barHeight / 2f)
+                    paint.color = if (i % 2 == 0) accent else main
+                    canvas.drawRoundRect(rect, barWidth / 2f, barWidth / 2f, paint)
+                }
+            }
+            "spinner" -> {
+                val radius = min(width, height) * 0.34f
+                val stroke = max(2f, min(width, height) * 0.12f)
+                val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = stroke
+                    strokeCap = Paint.Cap.ROUND
+                }
+                val rect = RectF(cx - radius, cy - radius, cx + radius, cy + radius)
+                paint.color = withAlpha(main, 0.2f)
+                canvas.drawArc(rect, 0f, 360f, false, paint)
+                paint.color = accent
+                canvas.drawArc(rect, phase * 360f - 90f, 250f, false, paint)
+            }
+            "progress" -> {
+                val trackH = max(6f * density, height * 0.22f)
+                val side = width * 0.07f
+                val leftX = left + side
+                val trackW = width - 2f * side
+                val radius = trackH / 2f
+                val rect = RectF(leftX, cy - trackH / 2f, leftX + trackW, cy + trackH / 2f)
+                val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+                paint.color = withAlpha(main, 0.18f)
+                canvas.drawRoundRect(rect, radius, radius, paint)
+                val segW = max(trackH, trackW * 0.34f)
+                val segLeft = leftX - segW + (trackW + segW) * phase
+                canvas.save()
+                canvas.clipPath(Path().apply { addRoundRect(rect, radius, radius, Path.Direction.CW) })
+                paint.color = accent
+                canvas.drawRoundRect(
+                    RectF(segLeft, cy - trackH / 2f, segLeft + segW, cy + trackH / 2f),
+                    radius, radius, paint
+                )
+                canvas.restore()
+            }
+            "dots" -> {
+                val dot = max(3f, min(height * 0.2f, width * 0.08f))
+                val spacing = dot * 2.6f
+                val startX = cx - spacing
+                val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+                for (i in 0 until 3) {
+                    val wavePhase = theta - i * 0.9f
+                    val lift = max(0f, sin(wavePhase)) * height * 0.18f
+                    val alpha = 0.55f + 0.45f * max(0f, sin(wavePhase))
+                    paint.color = withAlpha(if (i == 1) main else accent, alpha)
+                    canvas.drawCircle(startX + i * spacing, cy - lift, dot, paint)
+                }
+            }
+            "heartbeat" -> {
+                val beat = when {
+                    phase < 0.12f -> sin(phase / 0.12f * Math.PI).toFloat()
+                    phase < 0.24f -> sin((phase - 0.12f) / 0.12f * Math.PI).toFloat() * 0.7f
+                    phase < 0.8f -> -0.1f * sin((phase - 0.24f) / 0.56f * Math.PI).toFloat()
+                    else -> 0f
+                }
+                val base = min(height * 0.58f, width * 0.24f)
+                val size = base * (0.92f + 0.16f * beat)
+                val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = withAlpha(accent, 0.28f) }
+                canvas.drawPath(heartPath(cx, cy, size * 1.22f), glow)
+                val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = main }
+                canvas.drawPath(heartPath(cx, cy, size), fill)
+            }
+            "sparkle" -> {
+                val text = label.ifBlank { "✨" }
+                drawAnimText(canvas, text, cx, cy, width * 0.86f, density, block, main, 1f, 1f, accent)
+                val spots = listOf(
+                    Triple(0.1f, 0.28f, 0f), Triple(0.2f, 0.76f, 1.4f),
+                    Triple(0.84f, 0.24f, 2.3f), Triple(0.9f, 0.72f, 3.6f),
+                    Triple(0.5f, 0.12f, 4.7f)
+                )
+                val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+                for ((fx, fy, offset) in spots) {
+                    val twinkle = 0.5f + 0.5f * sin(theta * 2f + offset)
+                    val radius = min(width, height) * 0.1f * (0.35f + 0.85f * twinkle)
+                    paint.color = withAlpha(accent, 0.35f + 0.65f * twinkle)
+                    val px = left + fx * width
+                    val py = top + fy * height
+                    canvas.drawPath(sparklePath(px, py, radius), paint)
+                }
+            }
+            "rainbow" -> {
+                val text = label.ifBlank { "●" }
+                val hue = (phase * 360f) % 360f
+                val color = Color.HSVToColor(floatArrayOf(hue, 0.72f, 1f))
+                drawAnimText(canvas, text, cx, cy, width * 0.9f, density, block, color, 1f, 1f, color)
+            }
+            "blink" -> {
+                val alpha = 0.15f + 0.85f * ((sin(theta) + 1f) / 2f)
+                if (label.isBlank()) {
+                    val dot = min(width, height) * 0.26f
+                    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = withAlpha(accent, alpha) }
+                    canvas.drawCircle(cx, cy, dot, paint)
+                } else {
+                    drawAnimText(canvas, label, cx, cy, width * 0.9f, density, block, main, alpha, 1f, accent)
+                }
+            }
+            "bounce" -> {
+                val text = label.ifBlank { "●" }
+                val lift = abs(sin(theta)) * height * 0.16f
+                val shadow = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = withAlpha(accent, 0.25f) }
+                val shadowW = min(width * 0.18f, height * 0.5f) * (1f - lift / (height * 0.9f))
+                canvas.drawOval(RectF(cx - shadowW, top + height * 0.86f, cx + shadowW, top + height * 0.94f), shadow)
+                drawAnimText(canvas, text, cx, cy - lift, width * 0.88f, density, block, main, 1f, 1f, accent)
+            }
+            else -> {
+                val wave = 0.5f + 0.5f * sin(theta)
+                if (label.isBlank()) {
+                    val base = min(width, height) * 0.26f
+                    val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = withAlpha(accent, 0.25f) }
+                    canvas.drawCircle(cx, cy, base * (1.05f + 0.55f * wave), glow)
+                    val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accent }
+                    canvas.drawCircle(cx, cy, base * (0.82f + 0.22f * wave), fill)
+                } else {
+                    drawAnimText(canvas, label, cx, cy, width * 0.9f, density, block, main, 1f, 0.88f + 0.22f * wave, accent)
+                }
+            }
+        }
+    }
+
+    private fun drawAnimText(
+        canvas: Canvas,
+        text: String,
+        cx: Float,
+        cy: Float,
+        maxWidth: Float,
+        density: Float,
+        block: WidgetBlock.Animation,
+        color: Int,
+        alpha: Float,
+        scale: Float,
+        glow: Int
+    ) {
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = Typeface.create(family(block.font), Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+        }
+        var size = max(1f, block.textSize * density * scale)
+        paint.textSize = size
+        val measured = paint.measureText(text)
+        if (measured > maxWidth && measured > 0f) {
+            size *= maxWidth / measured
+            paint.textSize = max(1f, size)
+        }
+        val fm = paint.fontMetrics
+        val baseline = cy - (fm.ascent + fm.descent) / 2f
+        paint.color = withAlpha(glow, 0.45f * alpha.coerceIn(0f, 1f))
+        canvas.drawText(text, cx + 1.5f * density, baseline, paint)
+        paint.color = withAlpha(color, alpha.coerceIn(0f, 1f))
+        canvas.drawText(text, cx, baseline, paint)
+    }
+
+    private fun heartPath(cx: Float, cy: Float, size: Float): Path = Path().apply {
+        moveTo(cx, cy + 0.42f * size)
+        cubicTo(
+            cx - 0.75f * size, cy - 0.05f * size,
+            cx - 0.42f * size, cy - 0.58f * size,
+            cx, cy - 0.25f * size
+        )
+        cubicTo(
+            cx + 0.42f * size, cy - 0.58f * size,
+            cx + 0.75f * size, cy - 0.05f * size,
+            cx, cy + 0.42f * size
+        )
+        close()
+    }
+
+    private fun sparklePath(cx: Float, cy: Float, radius: Float): Path = Path().apply {
+        moveTo(cx, cy - radius)
+        quadTo(cx, cy, cx + radius, cy)
+        quadTo(cx, cy, cx, cy + radius)
+        quadTo(cx, cy, cx - radius, cy)
+        quadTo(cx, cy, cx, cy - radius)
+        close()
     }
 
     private fun drawTodoSample(

@@ -53,16 +53,18 @@ object Prompts {
             installedRule,
             "Un widget peut réunir PLUSIEURS fonctionnalités dans un même widget : ne le limite pas à " +
                 "une seule fonction. Structure : {name, background, radius, border, " +
-                "padding, blocks}. blocks est un tableau de 1 à 6 blocs, affichés de haut en bas dans " +
+                "padding, blocks}. blocks est un tableau de 1 à 8 blocs, affichés de haut en bas dans " +
                 "cet ordre : lines (au plus 1), field (au plus 2), counter (au plus 2), stopwatch " +
-                "(au plus 1), todo (au plus 1). Si l’utilisateur demande plusieurs choses (par exemple " +
-                "une note ET un compteur), mets-les dans les blocs du même widget.",
+                "(au plus 1), animation (au plus 1), todo (au plus 1). Si l’utilisateur demande " +
+                "plusieurs choses (par exemple une note ET un compteur), mets-les dans les blocs du " +
+                "même widget.",
             "N’ajoute QUE les blocs demandés. N’ajoute JAMAIS de bloc lines avec l’heure ou la date " +
                 "si l’utilisateur ne demande pas explicitement l’heure, la date ou un texte affiché : " +
                 "un widget to-do, note, compteur ou chronomètre ne contient pas d’horloge par défaut. " +
                 "N’ajoute pas non plus de titre, de texte décoratif ou de fonction en plus de ce qui a " +
                 "été demandé. Le bloc lines ne sert que si l’utilisateur veut voir l’heure, la date ou " +
-                "un texte fixe.",
+                "un texte fixe. De même, n’ajoute le bloc animation que si l’utilisateur demande une " +
+                "animation ou un widget animé.",
             "Batterie : ne refuse jamais une fonctionnalité parce qu’elle pourrait consommer de la " +
                 "batterie (chronomètre, compteur qui change souvent, heure qui défile…). L’application " +
                 "met à jour les widgets de façon économe : le bloc stopwatch utilise le composant natif " +
@@ -95,7 +97,24 @@ object Prompts {
                 "Le temps défile tout seul à la seconde grâce au composant natif Chronometer d’Android, " +
                 "sans réveiller l’application. Pour un chronomètre ou un temps qui s’écoule à la seconde, " +
                 "utilise toujours ce bloc, même si l’utilisateur demande aussi d’autres fonctions.\n" +
-                "5) todo — liste de tâches défilante. {\"type\":\"todo\",\"title\":\"À faire\",\"items\": " +
+                "5) animation — bloc animé qui bouge tout seul dans le widget. Les widgets Android " +
+                "PEUVENT être animés : ne dis jamais que les animations sont indisponibles, et ne " +
+                "refuse jamais une demande de widget animé. Utilise ce bloc : l’application dessine " +
+                "des images et le lanceur les fait défiler avec le composant natif ViewFlipper d’Android, " +
+                "sans réveiller l’application (Android 12 et plus ; sur Android 7 à 11, une image fixe " +
+                "est affichée). Forme : {\"type\":\"animation\",\"preset\":\"rainbow\",\"text\":\"Bonjour\"," +
+                "\"color\":\"#FFFFFF\",\"accentColor\":\"#4FD8BF\",\"font\":\"sans\",\"textSize\":22," +
+                "\"height\":52,\"interval\":110}. presets : \"pulse\" (texte ou point qui grossit et " +
+                "rétrécit), \"heartbeat\" (cœur qui bat), \"bounce\" (texte qui rebondit), \"blink\" " +
+                "(texte ou point qui clignote), \"rainbow\" (texte dont la couleur change), \"wave\" " +
+                "(barres qui ondulent), \"spinner\" (cercle qui tourne), \"progress\" (barre qui avance), " +
+                "\"dots\" (points qui sautent), \"sparkle\" (texte avec des étoiles qui scintillent). " +
+                "text : texte ou emoji affiché par pulse, bounce, blink, rainbow et sparkle (facultatif) ; " +
+                "height : hauteur du bloc en dp (28 à 140, défaut 52) ; interval : millisecondes entre " +
+                "deux images (60 à 1000, défaut 110 ; plus petit = plus rapide). N’ajoute ce bloc que si " +
+                "l’utilisateur demande une animation, un effet animé, quelque chose qui bouge ou un " +
+                "widget animé.\n" +
+                "6) todo — liste de tâches défilante. {\"type\":\"todo\",\"title\":\"À faire\",\"items\": " +
                 "[\"Tâche 1\",\"Tâche 2\"],\"titleColor\":\"#FFFFFF\",\"itemColor\":\"#E6E8EC\"," +
                 "\"doneColor\":\"#7A8291\",\"accentColor\":\"#4FD8BF\",\"font\":\"sans\",\"textSize\":14}. " +
                 "Le bouton + ouvre la fenêtre de saisie pour ajouter une tâche ; toucher une tâche la " +
@@ -113,10 +132,10 @@ object Prompts {
                 "l’agrandit ou le réduit (textes, lignes et blocs suivent la place disponible). N’indique " +
                 "pas de dimensions fixes ; garde des tailles raisonnables (horloge 28–36 sp, textes " +
                 "11–15 sp) et limite lines à 2 ou 3 lignes quand il y a plusieurs blocs.\n" +
-                "- N’invente pas d’autres types de blocs que lines, field, counter, stopwatch et todo, ni " +
-                "de code : seuls ces blocs existent dans l’application. Pour une saisie, utilise field ; " +
-                "pour une valeur qui change, counter ; pour un chronomètre, stopwatch ; pour une liste, " +
-                "todo ; pour un affichage, lines.",
+                "- N’invente pas d’autres types de blocs que lines, field, counter, stopwatch, animation " +
+                "et todo, ni de code : seuls ces blocs existent dans l’application. Pour une saisie, " +
+                "utilise field ; pour une valeur qui change, counter ; pour un chronomètre, stopwatch ; " +
+                "pour une animation, animation ; pour une liste, todo ; pour un affichage, lines.",
             "Exemple complet, pour le format uniquement (il contient un bloc lines parce que l’exemple " +
                 "demande l’heure ; dans un autre widget, n’ajoute lines que si l’utilisateur demande " +
                 "l’heure, la date ou un texte fixe) :\n" + example,

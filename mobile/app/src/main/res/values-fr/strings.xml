@@ -19,4 +19,5 @@
     <string name="widget_stopwatch_toggle">Démarrer ou mettre en pause</string>
     <string name="widget_stopwatch_reset">Remise à zéro</string>
     <string name="widget_stopwatch_time">Chronomètre</string>
+    <string name="widget_animation">Animation</string>
 </resources>
