@@ -945,6 +945,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             _state.update { it.copy(update = it.update.copy(ready = false, error = t("set.updateMissing"))) }
             return
         }
+        // Installing an APK with another package name would add a second app
+        // next to this one (a debug build updating to the release package).
+        val apkPackage = Updater.apkPackage(context, file)
+        if (apkPackage != null && apkPackage != context.packageName) {
+            _state.update {
+                it.copy(
+                    update = it.update.copy(
+                        error = t(
+                            "set.updateWrongApp",
+                            mapOf("current" to context.packageName, "apk" to apkPackage)
+                        )
+                    )
+                )
+            }
+            return
+        }
         if (!Updater.canInstall(context)) {
             _state.update {
                 it.copy(update = it.update.copy(needsPermission = true, error = t("set.updateAllowInstall")))

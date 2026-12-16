@@ -84,9 +84,12 @@ jobs:
         with:
           name: OpenHarness-Android
           path: apk
-      - name: Publish APKs on GitHub release
+      # The debug APK stays in the workflow artifacts only: it has another
+      # package name (.debug), so publishing it next to the release APK led
+      # users to install a copy that receives updates as a second app.
+      - name: Publish release APK on GitHub release
         uses: softprops/action-gh-release@v2
         with:
           name: OpenHarness ${{ github.ref_name }}
           generate_release_notes: true
-          files: apk/*.apk
+          files: apk/OpenHarness-release.apk

@@ -77,6 +77,10 @@ jobs:
         with:
           path: artifacts
           merge-multiple: true
+      # The debug APK (.debug package) must not land in a public release: an
+      # update from it installs the release app alongside instead of replacing it.
+      - name: Drop the debug APK
+        run: find artifacts -name '*.apk' ! -name '*release*.apk' -delete
       - name: Publish GitHub release
         uses: softprops/action-gh-release@v2
         with:
