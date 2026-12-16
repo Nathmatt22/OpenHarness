@@ -28,8 +28,18 @@ object Prompts {
      * picks formats that fit the phone (Android version, language, 12/24 h)
      * instead of guessing.
      */
-    fun widgetGuide(androidVersion: String, sdkInt: Int, locale: String, is24Hour: Boolean): String {
+    fun widgetGuide(
+        androidVersion: String,
+        sdkInt: Int,
+        locale: String,
+        is24Hour: Boolean,
+        installedNames: List<String> = emptyList()
+    ): String {
         val hour = if (is24Hour) "24 h" else "12 h"
+        val installedRule = if (installedNames.isEmpty()) "" else
+            "Widgets déjà enregistrés sur ce téléphone : " +
+                installedNames.joinToString(", ") { "« $it »" } +
+                ". Pour modifier l’un d’eux, reprends exactement son name."
         return listOf(
             "Widget Android : si l’utilisateur demande explicitement un widget pour l’écran d’accueil " +
                 "du téléphone (par exemple une horloge), ne produis ni bloc ```html ni ```svg. Réponds avec " +
@@ -38,6 +48,7 @@ object Prompts {
             "Appareil : Android $androidVersion (API $sdkInt), langue $locale, heure affichée au format " +
                 "$hour. L’application dessine le widget et rafraîchit l’heure chaque minute : n’utilise " +
                 "pas de secondes.",
+            installedRule,
             "Deux sortes de widgets :\n" +
                 "1) Affichage (kind absent ou \"display\", seuls name et lines sont obligatoires) : " +
                 "{\"kind\":\"display\",\"name\":\"Nom court\",\"background\":{\"colors\":[\"#0B1026\"," +
@@ -75,8 +86,11 @@ object Prompts {
                 "(10 à 28 sp) règlent le style ; background, radius et border fonctionnent comme pour display.\n" +
                 "- N’invente pas d’autres genres de widgets interactifs (curseur, saisie directe, etc.) : " +
                 "propose un widget todo ou un widget display.",
-            "Quand l’utilisateur demande de modifier le style, réponds avec un nouveau bloc ```widget " +
-                "complet. Un court texte autour du bloc suffit."
-        ).joinToString("\n\n")
+            "Quand l’utilisateur demande de modifier un widget existant (couleurs, taille, texte, heure, " +
+                "tâches…), réponds avec un nouveau bloc ```widget complet du même widget : garde EXACTEMENT " +
+                "le même name que le widget d’origine, même si son apparence ou son titre change. " +
+                "L’application écrase alors l’ancien widget au lieu d’en créer un autre. Pour un widget " +
+                "vraiment nouveau (autre rôle), choisis un nouveau name. Un court texte autour du bloc suffit."
+        ).filter { it.isNotBlank() }.joinToString("\n\n")
     }
 }

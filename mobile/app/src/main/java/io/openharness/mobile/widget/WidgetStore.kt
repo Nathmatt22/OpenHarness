@@ -34,10 +34,17 @@ object WidgetStore {
         }
     }.getOrDefault(emptyList())
 
+    /** Finds an installed design by name (spaces and case ignored). */
+    fun find(context: Context, name: String): InstalledWidget? {
+        val wanted = name.trim()
+        if (wanted.isEmpty()) return null
+        return installed(context).firstOrNull { it.name.trim().equals(wanted, ignoreCase = true) }
+    }
+
     /** Saves a generated widget. Installing the same name again replaces its design. */
     fun install(context: Context, name: String, spec: String): InstalledWidget {
         val list = installed(context).toMutableList()
-        val existing = list.firstOrNull { it.name == name }
+        val existing = find(context, name)
         val widget = if (existing != null) {
             existing.copy(spec = spec)
         } else {

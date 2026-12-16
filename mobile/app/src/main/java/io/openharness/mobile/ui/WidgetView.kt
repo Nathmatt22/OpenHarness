@@ -57,7 +57,16 @@ fun WidgetInline(part: MessagePart.Widget, tokens: Tokens, t: (String) -> String
     val preview = remember(part.spec, spec) {
         spec?.let { WidgetRenderer.renderPreview(context, it, 300f, 130f) }
     }
-    var installed by remember(part.spec) { mutableStateOf(false) }
+    // A module asked for the same widget name again ("change la couleur…") replaces
+    // the saved design instead of creating a second one.
+    val existing = remember(part.spec, spec) {
+        spec?.let { WidgetStore.find(context, it.name) }
+    }
+    val placed = remember(part.spec, existing?.id) {
+        existing != null && WidgetStore.bindings(context).containsValue(existing.id)
+    }
+    val update = existing != null && placed
+    var saved by remember(part.spec) { mutableStateOf(false) }
 
     Column(
         Modifier
@@ -121,22 +130,31 @@ fun WidgetInline(part: MessagePart.Widget, tokens: Tokens, t: (String) -> String
                 Box(
                     Modifier
                         .clip(RoundedCornerShape(8.dp))
-                        .background(if (installed) tokens.accentSoft else tokens.accent)
-                        .clickable(enabled = !installed) {
-                            WidgetStore.install(context, part.title.ifBlank { spec.name }, part.spec)
-                            installed = true
-                            val pinned = requestPin(context)
-                            Toast.makeText(
-                                context,
-                                t(if (pinned) "widget.pinHint" else "widget.pinUnsupported"),
-                                Toast.LENGTH_LONG
-                            ).show()
+                        .background(if (saved) tokens.accentSoft else tokens.accent)
+                        .clickable(enabled = !saved) {
+                            WidgetStore.install(context, spec.name, part.spec)
+                            saved = true
+                            if (update) {
+                                HarnessWidgetProvider.refreshAll(context)
+                                Toast.makeText(context, t("widget.updated"), Toast.LENGTH_SHORT).show()
+                            } else {
+                                val pinned = requestPin(context)
+                                Toast.makeText(
+                                    context,
+                                    t(if (pinned) "widget.pinHint" else "widget.pinUnsupported"),
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
                         }
                         .padding(horizontal = 12.dp, vertical = 7.dp)
                 ) {
                     Text(
-                        if (installed) t("widget.added") else t("widget.add"),
-                        color = if (installed) tokens.accent else tokens.accentInk,
+                        when {
+                            saved -> if (update) t("widget.updatedDone") else t("widget.added")
+                            update -> t("widget.update")
+                            else -> t("widget.add")
+                        },
+                        color = if (saved) tokens.accent else tokens.accentInk,
                         fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold
                     )
                 }

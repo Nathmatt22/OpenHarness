@@ -38,6 +38,7 @@ import io.openharness.mobile.util.I18n
 import io.openharness.mobile.util.Lang
 import io.openharness.mobile.ui.theme.ThemeStyle
 import io.openharness.mobile.util.Workspace
+import io.openharness.mobile.widget.WidgetStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -704,7 +705,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 androidVersion = Build.VERSION.RELEASE ?: "",
                 sdkInt = Build.VERSION.SDK_INT,
                 locale = java.util.Locale.getDefault().toLanguageTag(),
-                is24Hour = android.text.format.DateFormat.is24HourFormat(context)
+                is24Hour = android.text.format.DateFormat.is24HourFormat(context),
+                installedNames = WidgetStore.installed(context).map { it.name }
             )
             val system = listOf(
                 agent.instructions, Prompts.responseStyle, widgetRule, Integrations.promptSection(tools)
