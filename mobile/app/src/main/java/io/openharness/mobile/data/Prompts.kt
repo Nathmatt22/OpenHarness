@@ -52,11 +52,17 @@ object Prompts {
                 "pas de secondes.",
             installedRule,
             "Un widget peut réunir PLUSIEURS fonctionnalités dans un même widget : ne le limite pas à " +
-                "une seule horloge ou une seule to-do. Structure : {name, background, radius, border, " +
+                "une seule fonction. Structure : {name, background, radius, border, " +
                 "padding, blocks}. blocks est un tableau de 1 à 6 blocs, affichés de haut en bas dans " +
                 "cet ordre : lines (au plus 1), field (au plus 2), counter (au plus 2), stopwatch " +
-                "(au plus 1), todo (au plus 1). Demande plusieurs choses (horloge, note, compteur, " +
-                "chronomètre, tâches…) : mets-les dans les blocs du même widget.",
+                "(au plus 1), todo (au plus 1). Si l’utilisateur demande plusieurs choses (par exemple " +
+                "une note ET un compteur), mets-les dans les blocs du même widget.",
+            "N’ajoute QUE les blocs demandés. N’ajoute JAMAIS de bloc lines avec l’heure ou la date " +
+                "si l’utilisateur ne demande pas explicitement l’heure, la date ou un texte affiché : " +
+                "un widget to-do, note, compteur ou chronomètre ne contient pas d’horloge par défaut. " +
+                "N’ajoute pas non plus de titre, de texte décoratif ou de fonction en plus de ce qui a " +
+                "été demandé. Le bloc lines ne sert que si l’utilisateur veut voir l’heure, la date ou " +
+                "un texte fixe.",
             "Batterie : ne refuse jamais une fonctionnalité parce qu’elle pourrait consommer de la " +
                 "batterie (chronomètre, compteur qui change souvent, heure qui défile…). L’application " +
                 "met à jour les widgets de façon économe : le bloc stopwatch utilise le composant natif " +
@@ -111,7 +117,9 @@ object Prompts {
                 "de code : seuls ces blocs existent dans l’application. Pour une saisie, utilise field ; " +
                 "pour une valeur qui change, counter ; pour un chronomètre, stopwatch ; pour une liste, " +
                 "todo ; pour un affichage, lines.",
-            "Exemple complet (horloge + champ de texte + compteur + to-do dans un seul widget) :\n" + example,
+            "Exemple complet, pour le format uniquement (il contient un bloc lines parce que l’exemple " +
+                "demande l’heure ; dans un autre widget, n’ajoute lines que si l’utilisateur demande " +
+                "l’heure, la date ou un texte fixe) :\n" + example,
             "Quand l’utilisateur demande de modifier un widget existant (couleurs, taille, texte, heure, " +
                 "tâches, blocs…), réponds avec un nouveau bloc ```widget complet du même widget : garde " +
                 "EXACTEMENT le même name que le widget d’origine, même si son apparence ou son titre " +
