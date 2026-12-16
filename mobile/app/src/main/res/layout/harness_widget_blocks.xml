@@ -165,6 +165,34 @@
             </ViewFlipper>
         </FrameLayout>
 
+        <FrameLayout
+            android:id="@+id/harness_widget_anim_2"
+            android:layout_width="match_parent"
+            android:layout_height="52dp"
+            android:layout_marginBottom="4dp">
+
+            <ImageView
+                android:id="@+id/harness_widget_anim_2_still"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:scaleType="fitXY"
+                android:contentDescription="@string/widget_animation" />
+
+            <ViewFlipper
+                android:id="@+id/harness_widget_anim_2_flip"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:autoStart="true"
+                android:flipInterval="110"
+                android:inAnimation="@anim/harness_widget_fade_in"
+                android:outAnimation="@anim/harness_widget_fade_out">
+
+                <FrameLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent" />
+            </ViewFlipper>
+        </FrameLayout>
+
         <LinearLayout
             android:id="@+id/harness_widget_todo"
             android:layout_width="match_parent"

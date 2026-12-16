@@ -43,6 +43,15 @@ object Prompts {
         val example = """
             {"name":"Journée","background":{"colors":["#14161D","#0E1015"],"direction":"vertical"},"radius":20,"border":{"color":"#2A2E37","width":1},"padding":12,"blocks":[{"type":"lines","lines":[{"type":"time","format":"HH:mm","size":34,"color":"#FFFFFF","bold":true},{"type":"date","format":"EEE d MMM","size":11,"color":"#9FB7FF","gap":4}]},{"type":"field","key":"note","label":"Note du jour","placeholder":"Écrire…","color":"#E6E8EC","accentColor":"#4FD8BF"},{"type":"counter","key":"water","label":"Verres d’eau","value":0,"min":0,"max":12,"step":1,"color":"#FFFFFF","accentColor":"#4FD8BF"},{"type":"todo","title":"À faire","items":["Acheter du pain","Appeler Léa"],"titleColor":"#FFFFFF","itemColor":"#E6E8EC","doneColor":"#7A8291","accentColor":"#4FD8BF","textSize":13}]}
         """.trimIndent()
+        val canvasGuide = """
+            6) canvas — dessin libre et animation personnalisée. C’est le bloc le plus libre : utilise-le pour tout ce que les autres blocs ne savent pas faire (personnage, fusée, planète, étoiles, néon, jauge, graphique, cadre dessiné, scène animée, texte stylé, logo…). N’aie pas peur de l’utiliser : tu peux dessiner ce que tu veux et l’animer. Forme : {"type":"canvas","key":"art","height":60,"box":[100,40],"frames":12,"interval":110,"draw":[...]}.
+            - box : [largeur, hauteur] du repère de dessin (défaut [100,40]) ; le dessin est mis à l’échelle et centré dans le bloc, sans déformation. x, y et les tailles utilisent ce repère (pas des dp).
+            - height : hauteur du bloc en dp (24 à 220, défaut 60) ; frames : nombre d’images de la boucle (1 à 24, défaut 12 ; 1 = image fixe) ; interval : millisecondes entre deux images (60 à 1000, défaut 110 ; plus petit = plus rapide).
+            - draw : 1 à 80 formes. Propriétés communes : shape, color (remplissage), stroke (contour), strokeWidth, alpha, rot ou rotation (degrés), dx, dy (déplacement), s ou scale (échelle), fade, hue (décalage de teinte en degrés). Couleurs #RRGGBB ou #AARRGGBB.
+            - Formes : "rect" ou "roundrect" : x,y = centre (défaut centre du box), w, h, radius ou corner ; "circle" : x,y = centre, r ; "oval" : x,y = centre, w, h ; "line" : x1,y1,x2,y2 ; "arc" : x,y = centre, r, start, sweep (degrés) ; "text" : x,y = centre, text, size (défaut 12), color, font, bold, italic, align ("start"|"center"|"end") ; "path" : soit "path":"M x y L x y C ... Z" (commandes M,L,H,V,C,Q,Z ; majuscules = absolu, minuscules = relatif), soit "points":[[x,y],...] avec "closed":true/false ; remplissage avec color, contour avec stroke.
+            - Animation : ajoute "anim":{...} sur une forme pour animer ses propriétés en boucle. Chaque canal : [départ, arrivée] (interpolation linéaire sur la boucle) ou [[temps 0..1, valeur], ...] pour des images clés (ex. rebond : "dy":[[0,0],[0.5,-8],[1,0]]). Canaux animables : x, y, x1, y1, x2, y2, w, h, r, size, start, sweep, alpha, rot, dx, dy, s, fade, hue. Un canvas avec des formes animées boucle tout seul dans le widget.
+            - Exemple de canvas animé (fusée qui décolle, lune qui change de couleur) : {"type":"canvas","key":"space","height":84,"box":[100,40],"frames":12,"interval":100,"draw":[{"shape":"circle","x":84,"y":12,"r":6,"color":"#FFE08A","anim":{"hue":[0,40]}},{"shape":"path","path":"M 20 28 L 30 10 L 40 28 Z","color":"#4FD8BF","anim":{"dx":[[0,0],[0.5,14],[1,0]],"dy":[[0,0],[0.5,-6],[1,0]]}},{"shape":"line","x1":30,"y1":30,"x2":30,"y2":38,"color":"#FF7A59","strokeWidth":3,"anim":{"alpha":[[0,1],[0.5,0.2],[1,1]]}},{"shape":"text","x":64,"y":24,"text":"🚀","size":14,"anim":{"rot":[-8,8]}}]}
+        """.trimIndent()
         return listOf(
             "Widget Android : si l’utilisateur demande explicitement un widget pour l’écran d’accueil " +
                 "du téléphone, ne produis ni bloc ```html ni ```svg. Réponds avec UN seul bloc ```widget " +
@@ -53,24 +62,25 @@ object Prompts {
             installedRule,
             "Un widget peut réunir PLUSIEURS fonctionnalités dans un même widget : ne le limite pas à " +
                 "une seule fonction. Structure : {name, background, radius, border, " +
-                "padding, blocks}. blocks est un tableau de 1 à 8 blocs, affichés de haut en bas dans " +
+                "padding, blocks}. blocks est un tableau de 1 à 9 blocs, affichés de haut en bas dans " +
                 "cet ordre : lines (au plus 1), field (au plus 2), counter (au plus 2), stopwatch " +
-                "(au plus 1), animation (au plus 1), todo (au plus 1). Si l’utilisateur demande " +
-                "plusieurs choses (par exemple une note ET un compteur), mets-les dans les blocs du " +
-                "même widget.",
+                "(au plus 1), canvas et animation (au plus 2 en tout), todo (au plus 1). Si " +
+                "l’utilisateur demande plusieurs choses (par exemple une note ET un compteur), " +
+                "mets-les dans les blocs du même widget.",
             "N’ajoute QUE les blocs demandés. N’ajoute JAMAIS de bloc lines avec l’heure ou la date " +
                 "si l’utilisateur ne demande pas explicitement l’heure, la date ou un texte affiché : " +
                 "un widget to-do, note, compteur ou chronomètre ne contient pas d’horloge par défaut. " +
                 "N’ajoute pas non plus de titre, de texte décoratif ou de fonction en plus de ce qui a " +
                 "été demandé. Le bloc lines ne sert que si l’utilisateur veut voir l’heure, la date ou " +
-                "un texte fixe. De même, n’ajoute le bloc animation que si l’utilisateur demande une " +
-                "animation ou un widget animé.",
-            "Batterie : ne refuse jamais une fonctionnalité parce qu’elle pourrait consommer de la " +
-                "batterie (chronomètre, compteur qui change souvent, heure qui défile…). L’application " +
-                "met à jour les widgets de façon économe : le bloc stopwatch utilise le composant natif " +
-                "Chronometer d’Android, qui défile chaque seconde dans le lanceur sans réveiller " +
-                "l’application ; l’heure des blocs lines est rafraîchie par une alarme exacte une fois " +
-                "par minute. Fais ce que l’utilisateur demande.",
+                "un texte fixe. De même, n’ajoute un bloc animation ou canvas que si l’utilisateur " +
+                "demande un dessin, un visuel ou une animation (ou si c’est naturel pour sa demande).",
+            "Liberté et batterie : tu es libre de la conception (formes, couleurs, disposition, " +
+                "animations, texte). Ne refuse JAMAIS une demande et ne simplifie JAMAIS une idée à " +
+                "cause de la batterie, des performances, d’une limite technique ou d’Android : le moteur " +
+                "gère tout seul le chronomètre (Chronometer natif), l’heure (alarme par minute) et les " +
+                "animations (ViewFlipper natif dans le lanceur). Ne réponds jamais qu’une animation ou " +
+                "un dessin est indisponible : utilise le bloc canvas ou animation. Si l’utilisateur " +
+                "demande quelque chose de précis, fais-le exactement, même si c’est complexe.",
             "Types de blocs :\n" +
                 "1) lines — lignes en lecture seule (heure, date, texte). Le bloc est " +
                 "{\"type\":\"lines\",\"align\":\"center\",\"lines\":[...]}. Chaque ligne : type " +
@@ -97,7 +107,8 @@ object Prompts {
                 "Le temps défile tout seul à la seconde grâce au composant natif Chronometer d’Android, " +
                 "sans réveiller l’application. Pour un chronomètre ou un temps qui s’écoule à la seconde, " +
                 "utilise toujours ce bloc, même si l’utilisateur demande aussi d’autres fonctions.\n" +
-                "5) animation — bloc animé qui bouge tout seul dans le widget. Les widgets Android " +
+                canvasGuide,
+            "7) animation — preset d’animation prêt à l’emploi qui bouge tout seul dans le widget. " +
                 "PEUVENT être animés : ne dis jamais que les animations sont indisponibles, et ne " +
                 "refuse jamais une demande de widget animé. Utilise ce bloc : l’application dessine " +
                 "des images et le lanceur les fait défiler avec le composant natif ViewFlipper d’Android, " +
@@ -114,7 +125,7 @@ object Prompts {
                 "deux images (60 à 1000, défaut 110 ; plus petit = plus rapide). N’ajoute ce bloc que si " +
                 "l’utilisateur demande une animation, un effet animé, quelque chose qui bouge ou un " +
                 "widget animé.\n" +
-                "6) todo — liste de tâches défilante. {\"type\":\"todo\",\"title\":\"À faire\",\"items\": " +
+                "8) todo — liste de tâches défilante. {\"type\":\"todo\",\"title\":\"À faire\",\"items\": " +
                 "[\"Tâche 1\",\"Tâche 2\"],\"titleColor\":\"#FFFFFF\",\"itemColor\":\"#E6E8EC\"," +
                 "\"doneColor\":\"#7A8291\",\"accentColor\":\"#4FD8BF\",\"font\":\"sans\",\"textSize\":14}. " +
                 "Le bouton + ouvre la fenêtre de saisie pour ajouter une tâche ; toucher une tâche la " +
@@ -129,13 +140,17 @@ object Prompts {
                 "textSize, itemColor, titleColor, doneColor et accentColor au niveau racine servent de " +
                 "valeurs par défaut aux blocs.\n" +
                 "- Le widget est responsive : il s’adapte tout seul à sa taille quand l’utilisateur " +
-                "l’agrandit ou le réduit (textes, lignes et blocs suivent la place disponible). N’indique " +
-                "pas de dimensions fixes ; garde des tailles raisonnables (horloge 28–36 sp, textes " +
-                "11–15 sp) et limite lines à 2 ou 3 lignes quand il y a plusieurs blocs.\n" +
-                "- N’invente pas d’autres types de blocs que lines, field, counter, stopwatch, animation " +
-                "et todo, ni de code : seuls ces blocs existent dans l’application. Pour une saisie, " +
-                "utilise field ; pour une valeur qui change, counter ; pour un chronomètre, stopwatch ; " +
-                "pour une animation, animation ; pour une liste, todo ; pour un affichage, lines.",
+                "l’agrandit ou le réduit (textes, lignes, canvas, animations et blocs suivent la place " +
+                "disponible). N’indique pas de dimensions fixes pour le widget ; conçois librement et " +
+                "utilise toute la place que tu veux.\n" +
+                "- Utilise n’importe quoi dans le dessin d’un canvas : autant de formes, de textes et " +
+                "d’animations que nécessaire (jusqu’à 80 formes). Pour un dessin libre, une scène ou une " +
+                "animation sur mesure, utilise canvas. Les presets animation sont juste des raccourcis.\n" +
+                "- Types de blocs reconnus : lines, field, counter, stopwatch, canvas, animation et todo. " +
+                "N’invente pas d’autre type au niveau de blocks et n’écris pas de HTML/JS : pour un " +
+                "affichage sur mesure, mets tout dans canvas. Pour une saisie, utilise field ; pour une " +
+                "valeur qui change, counter ; pour un chronomètre, stopwatch ; pour une liste, todo ; " +
+                "pour un affichage simple, lines.",
             "Exemple complet, pour le format uniquement (il contient un bloc lines parce que l’exemple " +
                 "demande l’heure ; dans un autre widget, n’ajoute lines que si l’utilisateur demande " +
                 "l’heure, la date ou un texte fixe) :\n" + example,

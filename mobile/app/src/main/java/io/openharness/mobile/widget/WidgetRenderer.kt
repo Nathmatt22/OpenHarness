@@ -235,6 +235,35 @@ object WidgetRenderer {
         }
     }
 
+    /** True when a canvas block has several frames and at least one animated shape. */
+    fun canvasIsAnimated(block: WidgetBlock.Canvas): Boolean =
+        block.frames > 1 && block.shapes.any { it.anims.isNotEmpty() }
+
+    /**
+     * Pre-rendered frames of a canvas block. A canvas without animation gives
+     * a single still frame.
+     */
+    fun renderCanvasFrames(
+        context: Context,
+        block: WidgetBlock.Canvas,
+        widthDp: Float,
+        heightDp: Float
+    ): List<Bitmap> {
+        val density = context.resources.displayMetrics.density
+        val renderDensity = min(density, 420f / max(1f, widthDp))
+        val width = max(1, (widthDp * renderDensity).toInt())
+        val height = max(1, (heightDp * renderDensity).toInt())
+        val count = if (canvasIsAnimated(block)) block.frames else 1
+        return (0 until count).map { index ->
+            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            drawCanvasFrame(
+                Canvas(bitmap), 0f, 0f, width.toFloat(), height.toFloat(),
+                block, if (count <= 1) 0f else index / count.toFloat()
+            )
+            bitmap
+        }
+    }
+
     /** One still frame, used on Android 7–11 where the widget cannot flip. */
     fun renderAnimationStill(
         context: Context,
@@ -353,6 +382,11 @@ object WidgetRenderer {
                 is WidgetBlock.Animation -> {
                     val h = block.height * density
                     drawAnimationFrame(canvas, left, y, availWidth, h, density, block, 0.25f)
+                    y += h
+                }
+                is WidgetBlock.Canvas -> {
+                    val h = block.height * density
+                    drawCanvasFrame(canvas, left, y, availWidth, h, block, 0.25f)
                     y += h
                 }
                 is WidgetBlock.Todo -> {
@@ -714,6 +748,306 @@ object WidgetRenderer {
                 }
             }
         }
+    }
+
+    private fun drawCanvasFrame(
+        canvas: Canvas,
+        left: Float,
+        top: Float,
+        width: Float,
+        height: Float,
+        block: WidgetBlock.Canvas,
+        phase: Float
+    ) {
+        if (width <= 2f || height <= 2f) return
+        val boxW = block.boxWidth.coerceAtLeast(1f)
+        val boxH = block.boxHeight.coerceAtLeast(1f)
+        val fit = min(width / boxW, height / boxH)
+        canvas.save()
+        canvas.translate(left + (width - boxW * fit) / 2f, top + (height - boxH * fit) / 2f)
+        canvas.scale(fit, fit)
+        for (shape in block.shapes) drawCanvasShape(canvas, shape, boxW, boxH, phase)
+        canvas.restore()
+    }
+
+    private fun sampleKeyframes(stops: List<Pair<Float, Float>>, phase: Float): Float {
+        if (stops.isEmpty()) return 0f
+        if (stops.size == 1) return stops[0].second
+        if (phase <= stops.first().first) return stops.first().second
+        for (i in 1 until stops.size) {
+            val t1 = stops[i].first
+            if (phase <= t1) {
+                val (t0, v0) = stops[i - 1]
+                val v1 = stops[i].second
+                val span = t1 - t0
+                return if (span <= 0f) v1 else v0 + (v1 - v0) * ((phase - t0) / span)
+            }
+        }
+        return stops.last().second
+    }
+
+    private fun shiftColor(color: Int, hueDegrees: Float, alpha: Float): Int {
+        val a = (Color.alpha(color) * alpha).toInt().coerceIn(0, 255)
+        if (hueDegrees == 0f) {
+            return Color.argb(a, Color.red(color), Color.green(color), Color.blue(color))
+        }
+        val hsv = FloatArray(3)
+        Color.RGBToHSV(Color.red(color), Color.green(color), Color.blue(color), hsv)
+        hsv[0] = (hsv[0] + hueDegrees) % 360f
+        return Color.HSVToColor(a, hsv)
+    }
+
+    private fun drawCanvasShape(
+        canvas: Canvas,
+        shape: CanvasShape,
+        boxW: Float,
+        boxH: Float,
+        phase: Float
+    ) {
+        val v = shape.values.toMutableMap()
+        for ((key, stops) in shape.anims) {
+            v[key] = sampleKeyframes(stops, phase)
+        }
+        val dx = v["dx"] ?: 0f
+        val dy = v["dy"] ?: 0f
+        val rotation = v["rot"] ?: v["rotation"] ?: 0f
+        val scaleValue = (v["s"] ?: v["scale"] ?: 1f).coerceAtLeast(0.01f)
+        val fade = (v["fade"] ?: 1f).coerceIn(0f, 1f)
+        val hue = v["hue"] ?: 0f
+        val alpha = ((v["alpha"] ?: 1f).coerceIn(0f, 1f)) * fade
+
+        val pivotX = when (shape.shape) {
+            "line" -> ((v["x1"] ?: 0f) + (v["x2"] ?: 0f)) / 2f
+            "path" -> v["x"] ?: (boxW / 2f)
+            "rect", "roundrect", "oval" -> v["x"] ?: (boxW / 2f)
+            else -> v["x"] ?: (boxW / 2f)
+        }
+        val pivotY = when (shape.shape) {
+            "line" -> ((v["y1"] ?: 0f) + (v["y2"] ?: 0f)) / 2f
+            "path" -> v["y"] ?: (boxH / 2f)
+            else -> v["y"] ?: (boxH / 2f)
+        }
+
+        canvas.save()
+        canvas.translate(pivotX + dx, pivotY + dy)
+        if (rotation != 0f) canvas.rotate(rotation)
+        if (scaleValue != 1f) canvas.scale(scaleValue, scaleValue)
+        canvas.translate(-pivotX, -pivotY)
+
+        val fillColor = shape.color?.let { shiftColor(it, hue, alpha) }
+        val strokeColor = (shape.stroke ?: if (shape.shape == "line" || shape.shape == "arc") shape.color else null)
+            ?.let { shiftColor(it, hue, alpha) }
+        val strokeWidth = (v["strokeWidth"] ?: shape.strokeWidth).coerceAtLeast(0f)
+        val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+
+        when (shape.shape) {
+            "circle" -> {
+                val x = v["x"] ?: (boxW / 2f)
+                val y = v["y"] ?: (boxH / 2f)
+                val r = (v["r"] ?: 10f).coerceAtLeast(0f)
+                if (fillColor != null) {
+                    fillPaint.color = fillColor
+                    canvas.drawCircle(x, y, r, fillPaint)
+                }
+                if (strokeColor != null && strokeWidth > 0f) {
+                    strokePaint.color = strokeColor
+                    strokePaint.strokeWidth = strokeWidth
+                    canvas.drawCircle(x, y, r, strokePaint)
+                }
+            }
+            "oval" -> {
+                val x = v["x"] ?: (boxW / 2f)
+                val y = v["y"] ?: (boxH / 2f)
+                val w = (v["w"] ?: 20f).coerceAtLeast(0f)
+                val h = (v["h"] ?: 12f).coerceAtLeast(0f)
+                val rect = RectF(x - w / 2f, y - h / 2f, x + w / 2f, y + h / 2f)
+                if (fillColor != null) {
+                    fillPaint.color = fillColor
+                    canvas.drawOval(rect, fillPaint)
+                }
+                if (strokeColor != null && strokeWidth > 0f) {
+                    strokePaint.color = strokeColor
+                    strokePaint.strokeWidth = strokeWidth
+                    canvas.drawOval(rect, strokePaint)
+                }
+            }
+            "line" -> {
+                val x1 = v["x1"] ?: 0f
+                val y1 = v["y1"] ?: 0f
+                val x2 = v["x2"] ?: boxW
+                val y2 = v["y2"] ?: 0f
+                val lineColor = strokeColor ?: fillColor
+                if (lineColor != null) {
+                    strokePaint.color = lineColor
+                    strokePaint.strokeWidth = max(0.5f, strokeWidth)
+                    canvas.drawLine(x1, y1, x2, y2, strokePaint)
+                }
+            }
+            "arc" -> {
+                val x = v["x"] ?: (boxW / 2f)
+                val y = v["y"] ?: (boxH / 2f)
+                val r = (v["r"] ?: 10f).coerceAtLeast(0f)
+                val start = v["start"] ?: 0f
+                val sweep = v["sweep"] ?: 90f
+                val arcColor = strokeColor ?: fillColor
+                if (arcColor != null) {
+                    strokePaint.color = arcColor
+                    strokePaint.strokeWidth = max(0.5f, strokeWidth)
+                    val rect = RectF(x - r, y - r, x + r, y + r)
+                    canvas.drawArc(rect, start, sweep, false, strokePaint)
+                }
+            }
+            "text" -> {
+                val text = shape.text
+                if (text.isNotEmpty()) {
+                    val x = v["x"] ?: (boxW / 2f)
+                    val y = v["y"] ?: (boxH / 2f)
+                    val size = (v["size"] ?: 12f).coerceAtLeast(0.5f)
+                    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = fillColor ?: Color.WHITE
+                        textSize = size
+                        typeface = Typeface.create(
+                            family(shape.font),
+                            (if (shape.bold) Typeface.BOLD else 0) or
+                                (if (shape.italic) Typeface.ITALIC else 0)
+                        )
+                        textAlign = when (shape.align) {
+                            "start" -> Paint.Align.LEFT
+                            "end" -> Paint.Align.RIGHT
+                            else -> Paint.Align.CENTER
+                        }
+                    }
+                    val fm = paint.fontMetrics
+                    val baseline = y - (fm.ascent + fm.descent) / 2f
+                    canvas.drawText(text, x, baseline, paint)
+                }
+            }
+            "path" -> {
+                val path = buildCanvasPath(shape)
+                if (path != null) {
+                    if (fillColor != null && shape.closed) {
+                        fillPaint.color = fillColor
+                        canvas.drawPath(path, fillPaint)
+                    }
+                    val outline = strokeColor ?: if (!shape.closed) fillColor else null
+                    if (outline != null && strokeWidth > 0f) {
+                        strokePaint.color = outline
+                        strokePaint.strokeWidth = strokeWidth
+                        canvas.drawPath(path, strokePaint)
+                    }
+                }
+            }
+            else -> {
+                val x = v["x"] ?: (boxW / 2f)
+                val y = v["y"] ?: (boxH / 2f)
+                val w = (v["w"] ?: v["width"] ?: 20f).coerceAtLeast(0f)
+                val h = (v["h"] ?: v["height"] ?: 12f).coerceAtLeast(0f)
+                val rect = RectF(x - w / 2f, y - h / 2f, x + w / 2f, y + h / 2f)
+                val radius = (v["radius"] ?: v["corner"]
+                    ?: if (shape.shape == "roundrect") min(w, h) * 0.2f else 0f).coerceAtLeast(0f)
+                val r = min(radius, min(w, h) / 2f)
+                if (fillColor != null) {
+                    fillPaint.color = fillColor
+                    canvas.drawRoundRect(rect, r, r, fillPaint)
+                }
+                if (strokeColor != null && strokeWidth > 0f) {
+                    strokePaint.color = strokeColor
+                    strokePaint.strokeWidth = strokeWidth
+                    canvas.drawRoundRect(rect, r, r, strokePaint)
+                }
+            }
+        }
+        canvas.restore()
+    }
+
+    private fun buildCanvasPath(shape: CanvasShape): Path? {
+        if (shape.points.isNotEmpty()) {
+            val path = Path()
+            shape.points.forEachIndexed { index, (x, y) ->
+                if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            }
+            if (shape.closed) path.close()
+            return path
+        }
+        if (shape.pathData.isBlank()) return null
+        val tokens = Regex("[a-zA-Z]|[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?")
+            .findAll(shape.pathData).map { it.value }.toList()
+        val path = Path()
+        var i = 0
+        var cmd = 'M'
+        var cx = 0f
+        var cy = 0f
+        var sx = 0f
+        var sy = 0f
+        fun isCommand(token: String?): Boolean = token != null && token.length == 1 && token[0].isLetter()
+        fun num(): Float = tokens.getOrNull(i++)?.toFloatOrNull() ?: 0f
+        while (i < tokens.size) {
+            val token = tokens[i]
+            if (isCommand(token)) {
+                cmd = token[0]
+                i++
+                if (cmd == 'Z' || cmd == 'z') {
+                    path.close()
+                    cx = sx
+                    cy = sy
+                    continue
+                }
+            }
+            if (i >= tokens.size || isCommand(tokens.getOrNull(i))) continue
+            when (cmd) {
+                'M' -> {
+                    cx = num(); cy = num(); path.moveTo(cx, cy); sx = cx; sy = cy; cmd = 'L'
+                }
+                'm' -> {
+                    cx += num(); cy += num(); path.moveTo(cx, cy); sx = cx; sy = cy; cmd = 'l'
+                }
+                'L' -> {
+                    cx = num(); cy = num(); path.lineTo(cx, cy)
+                }
+                'l' -> {
+                    cx += num(); cy += num(); path.lineTo(cx, cy)
+                }
+                'H' -> {
+                    cx = num(); path.lineTo(cx, cy)
+                }
+                'h' -> {
+                    cx += num(); path.lineTo(cx, cy)
+                }
+                'V' -> {
+                    cy = num(); path.lineTo(cx, cy)
+                }
+                'v' -> {
+                    cy += num(); path.lineTo(cx, cy)
+                }
+                'C' -> {
+                    val x1 = num(); val y1 = num(); val x2 = num(); val y2 = num()
+                    val x = num(); val y = num()
+                    path.cubicTo(x1, y1, x2, y2, x, y); cx = x; cy = y
+                }
+                'c' -> {
+                    val x1 = cx + num(); val y1 = cy + num(); val x2 = cx + num(); val y2 = cy + num()
+                    val x = cx + num(); val y = cy + num()
+                    path.cubicTo(x1, y1, x2, y2, x, y); cx = x; cy = y
+                }
+                'Q' -> {
+                    val x1 = num(); val y1 = num(); val x = num(); val y = num()
+                    path.quadTo(x1, y1, x, y); cx = x; cy = y
+                }
+                'q' -> {
+                    val x1 = cx + num(); val y1 = cy + num(); val x = cx + num(); val y = cy + num()
+                    path.quadTo(x1, y1, x, y); cx = x; cy = y
+                }
+                else -> {
+                    i++
+                }
+            }
+        }
+        return path
     }
 
     private fun drawAnimText(
