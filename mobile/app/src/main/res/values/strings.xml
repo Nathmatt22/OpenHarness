@@ -14,4 +14,8 @@
     <string name="widget_todo_hint">Add a task…</string>
     <string name="widget_todo_save">Add</string>
     <string name="widget_todo_cancel">Cancel</string>
+    <string name="widget_field_title">Edit field</string>
+    <string name="widget_field_save">Save</string>
+    <string name="widget_counter_minus">Decrease</string>
+    <string name="widget_counter_plus">Increase</string>
 </resources>

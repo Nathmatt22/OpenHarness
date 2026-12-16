@@ -12,7 +12,7 @@ import io.openharness.mobile.R
 /** Extra set by a list item click; read by HarnessWidgetProvider. */
 const val EXTRA_TODO_POSITION = "io.openharness.mobile.widget.POSITION"
 
-/** Feeds the scrollable task list of a "todo" widget. */
+/** Feeds the scrollable task list of a widget's Todo block. */
 class HarnessWidgetService : RemoteViewsService() {
     override fun onGetViewFactory(intent: Intent): RemoteViewsFactory =
         TodoViewsFactory(applicationContext, intent)
@@ -25,14 +25,15 @@ class TodoViewsFactory(private val context: Context, intent: Intent) :
         AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID
     )
     private var items: List<TodoItem> = emptyList()
-    private var spec: WidgetSpec? = null
+    private var style: WidgetBlock.Todo? = null
 
     override fun onCreate() {}
 
     override fun onDataSetChanged() {
         val installed = WidgetStore.widgetFor(context, appWidgetId)
-        spec = installed?.let { WidgetSpec.parse(it.spec) }
-        items = WidgetStore.todos(context, appWidgetId, spec?.todoItems.orEmpty())
+        val spec = installed?.let { WidgetSpec.parse(it.spec) }
+        style = spec?.blocks?.filterIsInstance<WidgetBlock.Todo>()?.firstOrNull()
+        items = WidgetStore.todos(context, appWidgetId, style?.items.orEmpty())
     }
 
     override fun onDestroy() {}
@@ -41,7 +42,7 @@ class TodoViewsFactory(private val context: Context, intent: Intent) :
 
     override fun getViewAt(position: Int): RemoteViews? {
         val item = items.getOrNull(position) ?: return null
-        val style = spec ?: return null
+        val todo = style ?: return null
         val views = RemoteViews(context.packageName, R.layout.harness_widget_item)
         views.setTextViewText(
             R.id.harness_widget_item_text,
@@ -49,10 +50,10 @@ class TodoViewsFactory(private val context: Context, intent: Intent) :
         )
         views.setTextColor(
             R.id.harness_widget_item_text,
-            if (item.done) style.doneColor else style.itemColor
+            if (item.done) todo.doneColor else todo.itemColor
         )
         views.setTextViewTextSize(
-            R.id.harness_widget_item_text, TypedValue.COMPLEX_UNIT_SP, style.textSize
+            R.id.harness_widget_item_text, TypedValue.COMPLEX_UNIT_SP, todo.textSize
         )
         views.setInt(
             R.id.harness_widget_item_text, "setPaintFlags",

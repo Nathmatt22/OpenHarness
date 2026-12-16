@@ -23,6 +23,7 @@ object WidgetStore {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     private fun todoKey(appWidgetId: Int) = "todo_$appWidgetId"
+    private fun valuesKey(appWidgetId: Int) = "values_$appWidgetId"
 
     fun installed(context: Context): List<InstalledWidget> = runCatching {
         val array = JSONArray(prefs(context).getString(KEY_WIDGETS, "[]") ?: "[]")
@@ -91,6 +92,7 @@ object WidgetStore {
         // A different design starts from its own initial data.
         if (current[appWidgetId] != null && current[appWidgetId] != widgetId) {
             edit.remove(todoKey(appWidgetId))
+            edit.remove(valuesKey(appWidgetId))
         }
         val o = JSONObject()
         current.forEach { (id, value) -> o.put(id.toString(), value) }
@@ -106,7 +108,10 @@ object WidgetStore {
             if (id.toString() !in ids) o.put(id.toString(), value)
         }
         val edit = prefs(context).edit()
-        appWidgetIds.forEach { edit.remove(todoKey(it)) }
+        appWidgetIds.forEach {
+            edit.remove(todoKey(it))
+            edit.remove(valuesKey(it))
+        }
         edit.putString(KEY_BINDINGS, o.toString()).apply()
     }
 
@@ -153,5 +158,60 @@ object WidgetStore {
         val result = list.toList()
         saveTodos(context, appWidgetId, result)
         return result
+    }
+
+    // ── field and counter values, one value per widget instance and key ─────
+
+    private fun values(context: Context, appWidgetId: Int): JSONObject = runCatching {
+        JSONObject(prefs(context).getString(valuesKey(appWidgetId), "{}") ?: "{}")
+    }.getOrDefault(JSONObject())
+
+    private fun saveValues(context: Context, appWidgetId: Int, values: JSONObject) {
+        prefs(context).edit().putString(valuesKey(appWidgetId), values.toString()).apply()
+    }
+
+    /** Current text of a Field block, or its initial value before the first edit. */
+    fun fieldValue(context: Context, appWidgetId: Int, key: String, fallback: String): String {
+        val values = values(context, appWidgetId)
+        val k = "f:$key"
+        return if (values.has(k)) values.optString(k, "") else fallback
+    }
+
+    fun setFieldValue(context: Context, appWidgetId: Int, key: String, value: String) {
+        val values = values(context, appWidgetId)
+        values.put("f:$key", value.trim().take(240))
+        saveValues(context, appWidgetId, values)
+    }
+
+    /** Current number of a Counter block, clamped to its min/max range. */
+    fun counterValue(
+        context: Context,
+        appWidgetId: Int,
+        key: String,
+        fallback: Int,
+        min: Int,
+        max: Int
+    ): Int {
+        val values = values(context, appWidgetId)
+        val k = "c:$key"
+        val raw = if (values.has(k)) values.optInt(k, fallback) else fallback
+        return raw.coerceIn(min, max)
+    }
+
+    /** Adds delta to a Counter block and returns the new value. */
+    fun bumpCounter(
+        context: Context,
+        appWidgetId: Int,
+        key: String,
+        delta: Int,
+        fallback: Int,
+        min: Int,
+        max: Int
+    ): Int {
+        val next = (counterValue(context, appWidgetId, key, fallback, min, max) + delta).coerceIn(min, max)
+        val values = values(context, appWidgetId)
+        values.put("c:$key", next)
+        saveValues(context, appWidgetId, values)
+        return next
     }
 }
