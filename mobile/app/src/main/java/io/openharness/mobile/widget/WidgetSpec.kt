@@ -75,6 +75,19 @@ sealed class WidgetBlock {
         val font: String,
         val textSize: Float
     ) : WidgetBlock()
+
+    /**
+     * Stopwatch drawn by Android's native Chronometer: the launcher ticks it
+     * every second by itself, so the app is not woken up during the run.
+     */
+    data class Stopwatch(
+        val key: String,
+        val label: String,
+        val color: Int,
+        val accentColor: Int,
+        val font: String,
+        val textSize: Float
+    ) : WidgetBlock()
 }
 
 /**
@@ -220,16 +233,25 @@ data class WidgetSpec(
                         textSize = o.optDouble("textSize", d.textSize.toDouble()).toFloat().coerceIn(10f, 28f)
                     )
                 }
+                "stopwatch", "chronometer", "chrono" -> WidgetBlock.Stopwatch(
+                    key = cleanKey(o.optString("key", ""), "stopwatch"),
+                    label = o.optString("label", "").trim().take(40),
+                    color = parseColor(o.optString("color", ""), d.itemColor),
+                    accentColor = parseColor(o.optString("accentColor", ""), d.accentColor),
+                    font = parseFont(o.optString("font", d.font)),
+                    textSize = o.optDouble("textSize", d.textSize.toDouble()).toFloat().coerceIn(10f, 28f)
+                )
                 else -> null
             }
         }
 
-        /** Keeps at most 1 lines, 2 fields, 2 counters and 1 todo, in display order. */
+        /** Keeps at most 1 lines, 2 fields, 2 counters, 1 stopwatch and 1 todo, in display order. */
         private fun limitBlocks(blocks: List<WidgetBlock>): List<WidgetBlock> {
             var lines = 0
             var todo = 0
             var field = 0
             var counter = 0
+            var stopwatch = 0
             val used = mutableSetOf<String>()
             val kept = blocks.mapNotNull { block ->
                 when (block) {
@@ -259,6 +281,18 @@ data class WidgetSpec(
                             block.copy(key = key)
                         }
                     }
+                    is WidgetBlock.Stopwatch -> {
+                        if (stopwatch >= 1) null else {
+                            stopwatch++
+                            var key = block.key
+                            var suffix = 1
+                            while (!used.add("w:$key")) {
+                                suffix++
+                                key = "${block.key}_$suffix"
+                            }
+                            block.copy(key = key)
+                        }
+                    }
                 }
             }
             return kept.sortedBy { block ->
@@ -266,7 +300,8 @@ data class WidgetSpec(
                     is WidgetBlock.Lines -> 0
                     is WidgetBlock.Field -> 1
                     is WidgetBlock.Counter -> 2
-                    is WidgetBlock.Todo -> 3
+                    is WidgetBlock.Stopwatch -> 3
+                    is WidgetBlock.Todo -> 4
                 }
             }
         }

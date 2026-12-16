@@ -105,6 +105,39 @@
         </LinearLayout>
 
         <LinearLayout
+            android:id="@+id/harness_widget_stopwatch"
+            android:layout_width="match_parent"
+            android:layout_height="34dp"
+            android:layout_marginBottom="4dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <ImageView
+                android:id="@+id/harness_widget_stopwatch_toggle"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:scaleType="fitXY"
+                android:contentDescription="@string/widget_stopwatch_toggle" />
+
+            <Chronometer
+                android:id="@+id/harness_widget_stopwatch_time"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:contentDescription="@string/widget_stopwatch_time" />
+
+            <ImageView
+                android:id="@+id/harness_widget_stopwatch_reset"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:scaleType="fitXY"
+                android:contentDescription="@string/widget_stopwatch_reset" />
+        </LinearLayout>
+
+        <LinearLayout
             android:id="@+id/harness_widget_todo"
             android:layout_width="match_parent"
             android:layout_height="0dp"

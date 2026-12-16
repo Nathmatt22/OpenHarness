@@ -52,8 +52,10 @@ class TodoViewsFactory(private val context: Context, intent: Intent) :
             R.id.harness_widget_item_text,
             if (item.done) todo.doneColor else todo.itemColor
         )
+        val scale = HarnessWidgetProvider.layoutScale(context, appWidgetId)
         views.setTextViewTextSize(
-            R.id.harness_widget_item_text, TypedValue.COMPLEX_UNIT_SP, todo.textSize
+            R.id.harness_widget_item_text, TypedValue.COMPLEX_UNIT_SP,
+            (todo.textSize * scale).coerceIn(10f, 32f)
         )
         views.setInt(
             R.id.harness_widget_item_text, "setPaintFlags",

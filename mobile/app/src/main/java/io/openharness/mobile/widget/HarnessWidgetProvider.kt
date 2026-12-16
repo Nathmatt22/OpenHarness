@@ -21,6 +21,8 @@ const val EXTRA_INPUT_KIND = "io.openharness.mobile.widget.INPUT_KIND"
 const val EXTRA_INPUT_KEY = "io.openharness.mobile.widget.INPUT_KEY"
 const val EXTRA_COUNTER_KEY = "io.openharness.mobile.widget.COUNTER_KEY"
 const val EXTRA_COUNTER_DELTA = "io.openharness.mobile.widget.COUNTER_DELTA"
+const val EXTRA_STOPWATCH_KEY = "io.openharness.mobile.widget.STOPWATCH_KEY"
+const val EXTRA_STOPWATCH_ACTION = "io.openharness.mobile.widget.STOPWATCH_ACTION"
 
 /**
  * The single OpenHarness widget provider. Android requires providers to be
@@ -64,6 +66,7 @@ class HarnessWidgetProvider : AppWidgetProvider() {
             Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> refreshAll(context)
             ACTION_TOGGLE_TODO -> toggleTodo(context, intent)
             ACTION_COUNTER -> bumpCounter(context, intent)
+            ACTION_STOPWATCH -> stopwatchAction(context, intent)
         }
     }
 
@@ -71,6 +74,9 @@ class HarnessWidgetProvider : AppWidgetProvider() {
         private const val ACTION_REFRESH = "io.openharness.mobile.widget.REFRESH"
         private const val ACTION_TOGGLE_TODO = "io.openharness.mobile.widget.TOGGLE_TODO"
         private const val ACTION_COUNTER = "io.openharness.mobile.widget.COUNTER"
+        private const val ACTION_STOPWATCH = "io.openharness.mobile.widget.STOPWATCH"
+        private const val STOPWATCH_TOGGLE = "toggle"
+        private const val STOPWATCH_RESET = "reset"
         private const val ALARM_REQUEST = 4812
         private const val MAX_FIELDS = 2
         private const val MAX_COUNTERS = 2
@@ -102,15 +108,37 @@ class HarnessWidgetProvider : AppWidgetProvider() {
             )
         )
 
+        /**
+         * Current widget size in dp. In portrait the width is the minimum
+         * width and the height is the maximum height Android reports, so the
+         * design fills the widget after any resize on the home screen.
+         */
+        fun widgetSizeDp(context: Context, appWidgetId: Int): Pair<Int, Int> {
+            val options = AppWidgetManager.getInstance(context).getAppWidgetOptions(appWidgetId)
+            val width = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0)
+                .let { if (it <= 0) 250 else it.coerceIn(80, 640) }
+            val maxHeight = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0)
+            val minHeight = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0)
+            val height = (if (maxHeight > 0) maxHeight else minHeight)
+                .let { if (it <= 0) 110 else it.coerceIn(40, 640) }
+            return width to height
+        }
+
+        /**
+         * Text and row scale for a resized widget (Android 12+ can change row
+         * heights; older versions keep fixed rows and only grow the lines).
+         */
+        fun layoutScale(context: Context, appWidgetId: Int): Float {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return 1f
+            val (_, height) = widgetSizeDp(context, appWidgetId)
+            return (height / 120f).coerceIn(0.85f, 1.75f)
+        }
+
         /** Redraws one widget from its bound design, or shows a placeholder. */
         fun updateWidget(context: Context, manager: AppWidgetManager, appWidgetId: Int) {
             val installed = WidgetStore.widgetFor(context, appWidgetId)
             val spec = installed?.let { WidgetSpec.parse(it.spec) } ?: placeholderSpec(context)
-            val options = manager.getAppWidgetOptions(appWidgetId)
-            val widthDp = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0)
-                .let { if (it <= 0) 250 else it.coerceIn(80, 640) }
-            val heightDp = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0)
-                .let { if (it <= 0) 110 else it.coerceIn(40, 640) }
+            val (widthDp, heightDp) = widgetSizeDp(context, appWidgetId)
 
             val interactive = spec.blocks.any { it !is WidgetBlock.Lines }
             if (!interactive) {
@@ -129,7 +157,10 @@ class HarnessWidgetProvider : AppWidgetProvider() {
                 return
             }
 
-            manager.updateAppWidget(appWidgetId, blocksViews(context, spec, appWidgetId, widthDp, heightDp))
+            manager.updateAppWidget(
+                appWidgetId,
+                blocksViews(context, spec, appWidgetId, widthDp, heightDp, layoutScale(context, appWidgetId))
+            )
             if (spec.blocks.any { it is WidgetBlock.Todo }) {
                 manager.notifyAppWidgetViewDataChanged(appWidgetId, R.id.harness_widget_list)
             }
@@ -141,7 +172,8 @@ class HarnessWidgetProvider : AppWidgetProvider() {
             spec: WidgetSpec,
             appWidgetId: Int,
             widthDp: Int,
-            heightDp: Int
+            heightDp: Int,
+            scale: Float
         ): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.harness_widget_blocks)
             views.setImageViewBitmap(
@@ -156,19 +188,35 @@ class HarnessWidgetProvider : AppWidgetProvider() {
             val lines = spec.blocks.filterIsInstance<WidgetBlock.Lines>().firstOrNull()
             if (lines != null && lines.lines.isNotEmpty()) {
                 views.setViewVisibility(R.id.harness_widget_lines, View.VISIBLE)
-                val height = WidgetRenderer.linesHeightDp(lines.lines)
+                val scaled = lines.lines.map {
+                    it.copy(size = it.size * scale, gap = it.gap * scale)
+                }
+                val height = WidgetRenderer.linesHeightDp(scaled)
                 views.setImageViewBitmap(
                     R.id.harness_widget_lines,
-                    WidgetRenderer.renderLines(context, lines.lines, lines.align, innerWidth, height)
+                    WidgetRenderer.renderLines(context, scaled, lines.align, innerWidth, height)
                 )
             } else {
                 views.setViewVisibility(R.id.harness_widget_lines, View.GONE)
             }
 
-            bindFields(context, views, spec, appWidgetId, innerWidth)
-            bindCounters(context, views, spec, appWidgetId, innerWidth)
-            bindTodo(context, views, spec, appWidgetId, innerWidth)
+            bindFields(context, views, spec, appWidgetId, innerWidth, scale)
+            bindCounters(context, views, spec, appWidgetId, innerWidth, scale)
+            bindStopwatch(context, views, spec, appWidgetId, scale)
+            bindTodo(context, views, spec, appWidgetId, innerWidth, scale)
             return views
+        }
+
+        private fun resizeHeight(views: RemoteViews, viewId: Int, heightDp: Float) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                views.setViewLayoutHeight(viewId, heightDp, TypedValue.COMPLEX_UNIT_DIP)
+            }
+        }
+
+        private fun resizeWidth(views: RemoteViews, viewId: Int, widthDp: Float) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                views.setViewLayoutWidth(viewId, widthDp, TypedValue.COMPLEX_UNIT_DIP)
+            }
         }
 
         private fun bindFields(
@@ -176,9 +224,11 @@ class HarnessWidgetProvider : AppWidgetProvider() {
             views: RemoteViews,
             spec: WidgetSpec,
             appWidgetId: Int,
-            innerWidth: Float
+            innerWidth: Float,
+            scale: Float
         ) {
             val fields = spec.blocks.filterIsInstance<WidgetBlock.Field>().take(MAX_FIELDS)
+            val height = 40f * scale
             fieldSlots.forEachIndexed { index, slotId ->
                 val block = fields.getOrNull(index)
                 if (block == null) {
@@ -186,10 +236,14 @@ class HarnessWidgetProvider : AppWidgetProvider() {
                     return@forEachIndexed
                 }
                 views.setViewVisibility(slotId, View.VISIBLE)
+                resizeHeight(views, slotId, height)
                 val value = WidgetStore.fieldValue(context, appWidgetId, block.key, block.value)
                 views.setImageViewBitmap(
                     slotId,
-                    WidgetRenderer.renderField(context, innerWidth, 40f, block, value)
+                    WidgetRenderer.renderField(
+                        context, innerWidth, height,
+                        block.copy(textSize = block.textSize * scale), value
+                    )
                 )
                 val edit = Intent(context, WidgetInputActivity::class.java)
                     .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
@@ -211,9 +265,11 @@ class HarnessWidgetProvider : AppWidgetProvider() {
             views: RemoteViews,
             spec: WidgetSpec,
             appWidgetId: Int,
-            innerWidth: Float
+            innerWidth: Float,
+            scale: Float
         ) {
             val counters = spec.blocks.filterIsInstance<WidgetBlock.Counter>().take(MAX_COUNTERS)
+            val rowSize = 30f * scale
             counterSlots.forEachIndexed { index, slots ->
                 val block = counters.getOrNull(index)
                 if (block == null) {
@@ -221,14 +277,23 @@ class HarnessWidgetProvider : AppWidgetProvider() {
                     return@forEachIndexed
                 }
                 views.setViewVisibility(slots.container, View.VISIBLE)
+                resizeHeight(views, slots.container, rowSize)
+                resizeWidth(views, slots.minus, rowSize)
+                resizeHeight(views, slots.minus, rowSize)
+                resizeWidth(views, slots.plus, rowSize)
+                resizeHeight(views, slots.plus, rowSize)
+                resizeHeight(views, slots.value, rowSize)
                 val value = WidgetStore.counterValue(
                     context, appWidgetId, block.key, block.number, block.min, block.max
                 )
-                views.setImageViewBitmap(slots.minus, WidgetRenderer.renderButton(context, block.accentColor, "−", 30f))
-                views.setImageViewBitmap(slots.plus, WidgetRenderer.renderButton(context, block.accentColor, "+", 30f))
+                views.setImageViewBitmap(slots.minus, WidgetRenderer.renderButton(context, block.accentColor, "−", rowSize))
+                views.setImageViewBitmap(slots.plus, WidgetRenderer.renderButton(context, block.accentColor, "+", rowSize))
                 views.setImageViewBitmap(
                     slots.value,
-                    WidgetRenderer.renderCounter(context, (innerWidth - 64f).coerceAtLeast(36f), 30f, block, value)
+                    WidgetRenderer.renderCounter(
+                        context, (innerWidth - 2f * rowSize - 4f).coerceAtLeast(36f), rowSize,
+                        block.copy(textSize = block.textSize * scale), value
+                    )
                 )
                 views.setOnClickPendingIntent(
                     slots.minus,
@@ -264,7 +329,8 @@ class HarnessWidgetProvider : AppWidgetProvider() {
             views: RemoteViews,
             spec: WidgetSpec,
             appWidgetId: Int,
-            innerWidth: Float
+            innerWidth: Float,
+            scale: Float
         ) {
             val todo = spec.blocks.filterIsInstance<WidgetBlock.Todo>().firstOrNull()
             if (todo == null) {
@@ -275,18 +341,23 @@ class HarnessWidgetProvider : AppWidgetProvider() {
             // Make sure the initial tasks exist before the adapter reads them.
             WidgetStore.todos(context, appWidgetId, todo.items)
 
-            val titleWidth = (innerWidth - 34f).coerceAtLeast(30f)
+            val titleHeight = 28f * scale
+            val buttonSize = 28f * scale
+            val titleWidth = (innerWidth - buttonSize - 6f).coerceAtLeast(30f)
+            resizeHeight(views, R.id.harness_widget_title, titleHeight)
+            resizeWidth(views, R.id.harness_widget_add, buttonSize)
+            resizeHeight(views, R.id.harness_widget_add, buttonSize)
             views.setImageViewBitmap(
                 R.id.harness_widget_title,
                 WidgetRenderer.renderLabel(
                     context, todo.title.ifBlank { spec.name }, todo.titleColor, todo.font,
-                    bold = true, sizeSp = todo.textSize + 2f,
-                    widthDp = titleWidth, heightDp = 28f
+                    bold = true, sizeSp = (todo.textSize + 2f) * scale,
+                    widthDp = titleWidth, heightDp = titleHeight
                 )
             )
             views.setImageViewBitmap(
                 R.id.harness_widget_add,
-                WidgetRenderer.renderButton(context, todo.accentColor, "+", 28f)
+                WidgetRenderer.renderButton(context, todo.accentColor, "+", buttonSize)
             )
 
             val adapter = Intent(context, HarnessWidgetService::class.java).apply {
@@ -320,6 +391,92 @@ class HarnessWidgetProvider : AppWidgetProvider() {
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
             )
+        }
+
+        /**
+         * Stopwatch block: Android's Chronometer ticks in the launcher on its
+         * own, so only start/pause/reset touch the app. The base is computed
+         * from the stored wall-clock start so it stays right after a redraw.
+         */
+        private fun bindStopwatch(
+            context: Context,
+            views: RemoteViews,
+            spec: WidgetSpec,
+            appWidgetId: Int,
+            scale: Float
+        ) {
+            val watch = spec.blocks.filterIsInstance<WidgetBlock.Stopwatch>().firstOrNull()
+            if (watch == null) {
+                views.setViewVisibility(R.id.harness_widget_stopwatch, View.GONE)
+                return
+            }
+            views.setViewVisibility(R.id.harness_widget_stopwatch, View.VISIBLE)
+            val rowSize = 34f * scale
+            val buttonSize = 32f * scale
+            resizeHeight(views, R.id.harness_widget_stopwatch, rowSize)
+            resizeWidth(views, R.id.harness_widget_stopwatch_toggle, buttonSize)
+            resizeHeight(views, R.id.harness_widget_stopwatch_toggle, buttonSize)
+            resizeWidth(views, R.id.harness_widget_stopwatch_reset, buttonSize)
+            resizeHeight(views, R.id.harness_widget_stopwatch_reset, buttonSize)
+
+            val state = WidgetStore.stopwatchState(context, appWidgetId, watch.key)
+            val elapsed = state.currentElapsed()
+            val base = android.os.SystemClock.elapsedRealtime() - elapsed
+            val format = if (watch.label.isBlank()) null else watch.label.replace("%", "%%") + "  %s"
+            views.setChronometer(R.id.harness_widget_stopwatch_time, base, format, state.running)
+            views.setTextColor(R.id.harness_widget_stopwatch_time, watch.color)
+            views.setTextViewTextSize(
+                R.id.harness_widget_stopwatch_time, TypedValue.COMPLEX_UNIT_SP,
+                (watch.textSize + 4f) * scale
+            )
+            views.setImageViewBitmap(
+                R.id.harness_widget_stopwatch_toggle,
+                WidgetRenderer.renderButton(context, watch.accentColor, if (state.running) "II" else "▶", buttonSize)
+            )
+            views.setImageViewBitmap(
+                R.id.harness_widget_stopwatch_reset,
+                WidgetRenderer.renderButton(context, watch.accentColor, "↺", buttonSize)
+            )
+            views.setOnClickPendingIntent(
+                R.id.harness_widget_stopwatch_toggle,
+                stopwatchPending(context, appWidgetId, watch.key, STOPWATCH_TOGGLE, 60)
+            )
+            views.setOnClickPendingIntent(
+                R.id.harness_widget_stopwatch_reset,
+                stopwatchPending(context, appWidgetId, watch.key, STOPWATCH_RESET, 61)
+            )
+        }
+
+        private fun stopwatchPending(
+            context: Context,
+            appWidgetId: Int,
+            key: String,
+            action: String,
+            offset: Int
+        ): PendingIntent {
+            val intent = Intent(context, HarnessWidgetProvider::class.java)
+                .setAction(ACTION_STOPWATCH)
+                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+                .putExtra(EXTRA_STOPWATCH_KEY, key)
+                .putExtra(EXTRA_STOPWATCH_ACTION, action)
+            return PendingIntent.getBroadcast(
+                context, appWidgetId * 100 + offset, intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+        }
+
+        private fun stopwatchAction(context: Context, intent: Intent) {
+            val appWidgetId = intent.getIntExtra(
+                AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID
+            )
+            val key = intent.getStringExtra(EXTRA_STOPWATCH_KEY) ?: return
+            val action = intent.getStringExtra(EXTRA_STOPWATCH_ACTION) ?: return
+            if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) return
+            val spec = WidgetStore.widgetFor(context, appWidgetId)?.let { WidgetSpec.parse(it.spec) } ?: return
+            val watch = spec.blocks.filterIsInstance<WidgetBlock.Stopwatch>().firstOrNull { it.key == key } ?: return
+            if (action == STOPWATCH_RESET) WidgetStore.resetStopwatch(context, appWidgetId, watch.key)
+            else WidgetStore.toggleStopwatch(context, appWidgetId, watch.key)
+            updateWidget(context, AppWidgetManager.getInstance(context), appWidgetId)
         }
 
         private fun toggleTodo(context: Context, intent: Intent) {

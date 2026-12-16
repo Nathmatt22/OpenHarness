@@ -214,4 +214,47 @@ object WidgetStore {
         saveValues(context, appWidgetId, values)
         return next
     }
+
+    // ── stopwatch state, kept with wall-clock times so it survives a reboot ──
+
+    /** Elapsed time when paused, or [startedAt] (wall clock) when running. */
+    data class StopwatchState(val elapsedMs: Long, val startedAt: Long) {
+        val running: Boolean get() = startedAt > 0L
+        fun currentElapsed(now: Long = System.currentTimeMillis()): Long =
+            if (running) elapsedMs + (now - startedAt).coerceAtLeast(0L) else elapsedMs
+    }
+
+    fun stopwatchState(context: Context, appWidgetId: Int, key: String): StopwatchState {
+        val values = values(context, appWidgetId)
+        return StopwatchState(
+            elapsedMs = values.optLong("swe:$key", 0L).coerceAtLeast(0L),
+            startedAt = values.optLong("sws:$key", 0L)
+        )
+    }
+
+    /** Starts a paused stopwatch, or pauses a running one. */
+    fun toggleStopwatch(context: Context, appWidgetId: Int, key: String): StopwatchState {
+        val now = System.currentTimeMillis()
+        val values = values(context, appWidgetId)
+        val elapsed = values.optLong("swe:$key", 0L).coerceAtLeast(0L)
+        val startedAt = values.optLong("sws:$key", 0L)
+        val next = if (startedAt > 0L) {
+            values.put("swe:$key", elapsed + (now - startedAt).coerceAtLeast(0L))
+            values.put("sws:$key", 0L)
+            StopwatchState(elapsed + (now - startedAt).coerceAtLeast(0L), 0L)
+        } else {
+            values.put("sws:$key", now)
+            StopwatchState(elapsed, now)
+        }
+        saveValues(context, appWidgetId, values)
+        return next
+    }
+
+    fun resetStopwatch(context: Context, appWidgetId: Int, key: String): StopwatchState {
+        val values = values(context, appWidgetId)
+        values.put("swe:$key", 0L)
+        values.put("sws:$key", 0L)
+        saveValues(context, appWidgetId, values)
+        return StopwatchState(0L, 0L)
+    }
 }

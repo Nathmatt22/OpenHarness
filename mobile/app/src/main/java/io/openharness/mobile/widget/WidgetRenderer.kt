@@ -268,7 +268,7 @@ object WidgetRenderer {
         if (single is WidgetBlock.Lines) {
             drawRows(
                 canvas, buildRows(single.lines, now), single.align, single.valign,
-                left, top, availWidth, availHeight, density
+                left, top, availWidth, availHeight, density, maxScale = 2.2f
             )
             return
         }
@@ -295,6 +295,11 @@ object WidgetRenderer {
                     drawCounterRow(canvas, left, y, availWidth, h, density, block, block.number)
                     y += h
                 }
+                is WidgetBlock.Stopwatch -> {
+                    val h = 34f * density
+                    drawStopwatchSample(canvas, left, y, availWidth, h, density, block)
+                    y += h
+                }
                 is WidgetBlock.Todo -> {
                     val remaining = max(1f, top + availHeight - y)
                     drawTodoSample(canvas, left, y, availWidth, remaining, density, spec, block)
@@ -313,7 +318,8 @@ object WidgetRenderer {
         top: Float,
         width: Float,
         height: Float,
-        density: Float
+        density: Float,
+        maxScale: Float = 1f
     ) {
         if (rows.isEmpty()) return
         val availableWidth = max(1f, width)
@@ -348,9 +354,9 @@ object WidgetRenderer {
             baseTotal += fm.descent - fm.ascent
             baseWidth = max(baseWidth, paint.measureText(row.text))
         }
-        val fitHeight = if (baseTotal > availableHeight) availableHeight / baseTotal else 1f
-        val fitWidth = if (baseWidth > availableWidth) availableWidth / baseWidth else 1f
-        val scale = min(fitHeight, fitWidth).coerceIn(0.35f, 1f)
+        val fitHeight = availableHeight / baseTotal
+        val fitWidth = if (baseWidth > availableWidth) availableWidth / baseWidth else maxScale
+        val scale = min(fitHeight, fitWidth).coerceIn(0.35f, maxScale)
 
         val paints = rows.map { paintFor(it.line, scale) }
         val heights = paints.map { it.fontMetrics.let { fm -> fm.descent - fm.ascent } }
@@ -476,6 +482,30 @@ object WidgetRenderer {
             x += labelWidth + gap
         }
         canvas.drawText(numberShown, x, baseline, valuePaint)
+    }
+
+    private fun drawStopwatchSample(
+        canvas: Canvas,
+        left: Float,
+        top: Float,
+        width: Float,
+        height: Float,
+        density: Float,
+        block: WidgetBlock.Stopwatch
+    ) {
+        val radius = min(height / 2f, 15f * density)
+        val centerY = top + height / 2f
+        drawRoundButton(canvas, left + radius + 2f * density, centerY, radius, block.accentColor, "▶")
+        drawRoundButton(canvas, left + width - radius - 2f * density, centerY, radius, block.accentColor, "↺")
+        val textLeft = left + 2f * radius + 9f * density
+        val textRight = left + width - 2f * radius - 9f * density
+        val textWidth = max(1f, textRight - textLeft)
+        val paint = textPaint(block.font, block.textSize + 4f, block.color, true, false, density)
+        paint.textAlign = Paint.Align.CENTER
+        val text = (if (block.label.isNotBlank()) block.label + "  " else "") + "00:00"
+        val fm = paint.fontMetrics
+        val baseline = centerY - (fm.ascent + fm.descent) / 2f
+        canvas.drawText(ellipsize(text, paint, textWidth), textLeft + textWidth / 2f, baseline, paint)
     }
 
     private fun drawTodoSample(

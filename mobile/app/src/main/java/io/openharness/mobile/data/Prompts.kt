@@ -54,9 +54,15 @@ object Prompts {
             "Un widget peut réunir PLUSIEURS fonctionnalités dans un même widget : ne le limite pas à " +
                 "une seule horloge ou une seule to-do. Structure : {name, background, radius, border, " +
                 "padding, blocks}. blocks est un tableau de 1 à 6 blocs, affichés de haut en bas dans " +
-                "cet ordre : lines (au plus 1), field (au plus 2), counter (au plus 2), todo (au plus 1). " +
-                "Demande plusieurs choses (horloge, note, compteur, tâches…) : mets-les dans les blocs " +
-                "du même widget.",
+                "cet ordre : lines (au plus 1), field (au plus 2), counter (au plus 2), stopwatch " +
+                "(au plus 1), todo (au plus 1). Demande plusieurs choses (horloge, note, compteur, " +
+                "chronomètre, tâches…) : mets-les dans les blocs du même widget.",
+            "Batterie : ne refuse jamais une fonctionnalité parce qu’elle pourrait consommer de la " +
+                "batterie (chronomètre, compteur qui change souvent, heure qui défile…). L’application " +
+                "met à jour les widgets de façon économe : le bloc stopwatch utilise le composant natif " +
+                "Chronometer d’Android, qui défile chaque seconde dans le lanceur sans réveiller " +
+                "l’application ; l’heure des blocs lines est rafraîchie par une alarme exacte une fois " +
+                "par minute. Fais ce que l’utilisateur demande.",
             "Types de blocs :\n" +
                 "1) lines — lignes en lecture seule (heure, date, texte). Le bloc est " +
                 "{\"type\":\"lines\",\"align\":\"center\",\"lines\":[...]}. Chaque ligne : type " +
@@ -77,7 +83,13 @@ object Prompts {
                 "\"color\":\"#FFFFFF\",\"accentColor\":\"#4FD8BF\",\"font\":\"sans\",\"textSize\":14}. " +
                 "Chaque appui sur − ou + change le nombre (step, borné par min et max), enregistré dans " +
                 "le widget ; unit est affiché après le nombre (ex. \"%\", \"ml\").\n" +
-                "4) todo — liste de tâches défilante. {\"type\":\"todo\",\"title\":\"À faire\",\"items\": " +
+                "4) stopwatch — chronomètre avec boutons ▶/II (démarrer ou mettre en pause) et ↺ (remise " +
+                "à zéro). {\"type\":\"stopwatch\",\"key\":\"chrono\",\"label\":\"Chrono\"," +
+                "\"color\":\"#FFFFFF\",\"accentColor\":\"#4FD8BF\",\"font\":\"sans\",\"textSize\":14}. " +
+                "Le temps défile tout seul à la seconde grâce au composant natif Chronometer d’Android, " +
+                "sans réveiller l’application. Pour un chronomètre ou un temps qui s’écoule à la seconde, " +
+                "utilise toujours ce bloc, même si l’utilisateur demande aussi d’autres fonctions.\n" +
+                "5) todo — liste de tâches défilante. {\"type\":\"todo\",\"title\":\"À faire\",\"items\": " +
                 "[\"Tâche 1\",\"Tâche 2\"],\"titleColor\":\"#FFFFFF\",\"itemColor\":\"#E6E8EC\"," +
                 "\"doneColor\":\"#7A8291\",\"accentColor\":\"#4FD8BF\",\"font\":\"sans\",\"textSize\":14}. " +
                 "Le bouton + ouvre la fenêtre de saisie pour ajouter une tâche ; toucher une tâche la " +
@@ -91,12 +103,14 @@ object Prompts {
                 "- align (\"start\"|\"center\"|\"end\"), valign (\"top\"|\"center\"|\"bottom\"), font, " +
                 "textSize, itemColor, titleColor, doneColor et accentColor au niveau racine servent de " +
                 "valeurs par défaut aux blocs.\n" +
-                "- Le widget fait environ 250×110 dp et peut être redimensionné : reste lisible et " +
-                "compact. Plusieurs blocs : réduis les tailles (horloge 28–34 sp, textes 11–14 sp) et " +
-                "limite lines à 2 ou 3 lignes.\n" +
-                "- N’invente pas d’autres types de blocs que lines, field, counter et todo, ni de code : " +
-                "seuls ces blocs existent dans l’application. Pour une saisie, utilise field ; pour une " +
-                "valeur qui change, counter ; pour une liste, todo ; pour un affichage, lines.",
+                "- Le widget est responsive : il s’adapte tout seul à sa taille quand l’utilisateur " +
+                "l’agrandit ou le réduit (textes, lignes et blocs suivent la place disponible). N’indique " +
+                "pas de dimensions fixes ; garde des tailles raisonnables (horloge 28–36 sp, textes " +
+                "11–15 sp) et limite lines à 2 ou 3 lignes quand il y a plusieurs blocs.\n" +
+                "- N’invente pas d’autres types de blocs que lines, field, counter, stopwatch et todo, ni " +
+                "de code : seuls ces blocs existent dans l’application. Pour une saisie, utilise field ; " +
+                "pour une valeur qui change, counter ; pour un chronomètre, stopwatch ; pour une liste, " +
+                "todo ; pour un affichage, lines.",
             "Exemple complet (horloge + champ de texte + compteur + to-do dans un seul widget) :\n" + example,
             "Quand l’utilisateur demande de modifier un widget existant (couleurs, taille, texte, heure, " +
                 "tâches, blocs…), réponds avec un nouveau bloc ```widget complet du même widget : garde " +
