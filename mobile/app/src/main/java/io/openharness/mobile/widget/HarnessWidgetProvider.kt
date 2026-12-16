@@ -130,8 +130,34 @@ class HarnessWidgetProvider : AppWidgetProvider() {
          */
         fun layoutScale(context: Context, appWidgetId: Int): Float {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return 1f
+            val spec = WidgetStore.widgetFor(context, appWidgetId)
+                ?.let { WidgetSpec.parse(it.spec) } ?: return 1f
             val (_, height) = widgetSizeDp(context, appWidgetId)
-            return (height / 120f).coerceIn(0.85f, 1.75f)
+            return fitScale(spec, height)
+        }
+
+        /**
+         * Scale that makes every block fit the height available inside the
+         * widget. Below 1 everything shrinks (small widget, many blocks) so
+         * nothing is cut at the bottom; above 1 it grows on larger widgets,
+         * leaving the extra room to the todo list when there is one.
+         */
+        private fun fitScale(spec: WidgetSpec, heightDp: Int): Float {
+            val lines = spec.blocks.filterIsInstance<WidgetBlock.Lines>().firstOrNull()
+            val linesBase = if (lines != null && lines.lines.isNotEmpty()) {
+                WidgetRenderer.linesHeightDp(lines.lines) + 4f
+            } else 0f
+            val fields = spec.blocks.count { it is WidgetBlock.Field }
+            val counters = spec.blocks.count { it is WidgetBlock.Counter }
+            val stopwatch = spec.blocks.count { it is WidgetBlock.Stopwatch }
+            val hasTodo = spec.blocks.any { it is WidgetBlock.Todo }
+            val above = linesBase + fields * 44f + counters * 34f + stopwatch * 38f
+            // A small slack absorbs the bottom margin and launcher rounding.
+            val need = above + (if (hasTodo) 56f else 4f) + 4f
+            if (need <= 0f) return 1f
+            val available = (heightDp - 2f * spec.padding).coerceAtLeast(16f)
+            val ratio = available / need
+            return if (hasTodo) ratio.coerceIn(0.45f, 1.25f) else ratio.coerceIn(0.45f, 1.9f)
         }
 
         /** Redraws one widget from its bound design, or shows a placeholder. */
@@ -159,7 +185,7 @@ class HarnessWidgetProvider : AppWidgetProvider() {
 
             manager.updateAppWidget(
                 appWidgetId,
-                blocksViews(context, spec, appWidgetId, widthDp, heightDp, layoutScale(context, appWidgetId))
+                blocksViews(context, spec, appWidgetId, widthDp, heightDp, fitScale(spec, heightDp))
             )
             if (spec.blocks.any { it is WidgetBlock.Todo }) {
                 manager.notifyAppWidgetViewDataChanged(appWidgetId, R.id.harness_widget_list)
@@ -192,6 +218,7 @@ class HarnessWidgetProvider : AppWidgetProvider() {
                     it.copy(size = it.size * scale, gap = it.gap * scale)
                 }
                 val height = WidgetRenderer.linesHeightDp(scaled)
+                resizeHeight(views, R.id.harness_widget_lines, height)
                 views.setImageViewBitmap(
                     R.id.harness_widget_lines,
                     WidgetRenderer.renderLines(context, scaled, lines.align, innerWidth, height)
