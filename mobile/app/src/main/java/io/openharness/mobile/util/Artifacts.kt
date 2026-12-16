@@ -1,6 +1,8 @@
 package io.openharness.mobile.util
 
-/** One piece of an answer: plain text, or a previewable HTML/SVG artifact. */
+import org.json.JSONObject
+
+/** One piece of an answer: plain text, a previewable HTML/SVG artifact, or a home-screen widget. */
 sealed class MessagePart {
     data class Text(val value: String) : MessagePart()
 
@@ -9,6 +11,15 @@ sealed class MessagePart {
         val lang: String,
         val title: String,
         val code: String,
+        /** Still streaming (unterminated fence): the card is shown, preview disabled. */
+        val open: Boolean
+    ) : MessagePart()
+
+    /** JSON description of a home-screen widget (```widget block). */
+    data class Widget(
+        val index: Int,
+        val title: String,
+        val spec: String,
         /** Still streaming (unterminated fence): the card is shown, preview disabled. */
         val open: Boolean
     ) : MessagePart()
@@ -21,6 +32,7 @@ sealed class MessagePart {
  */
 object Artifacts {
     private val artifactLangs = setOf("html", "htm", "svg")
+    private val widgetLang = "widget"
     private val fenceLine = Regex("^\\s*```([^\\s`]*)\\s*$")
     private val closingFence = Regex("^\\s*```\\s*$")
 
@@ -67,6 +79,18 @@ object Artifacts {
                     )
                 )
                 cursor = if (closed) end + 1 else end
+            } else if (lang == widgetLang) {
+                flush()
+                count += 1
+                parts.add(
+                    MessagePart.Widget(
+                        index = count,
+                        title = widgetTitle(body),
+                        spec = body,
+                        open = !closed
+                    )
+                )
+                cursor = if (closed) end + 1 else end
             } else {
                 val last = if (closed) end else lines.size - 1
                 for (i in cursor..last) buffer.add(lines[i])
@@ -76,6 +100,11 @@ object Artifacts {
         flush()
         return parts
     }
+
+    /** Title from the widget JSON's `name` field. */
+    fun widgetTitle(spec: String): String = runCatching {
+        JSONObject(spec.trim()).optString("name").trim().take(80)
+    }.getOrDefault("")
 
     /** Title from `<!-- title: … -->`, <title> or the first <h1>. */
     fun title(code: String): String {

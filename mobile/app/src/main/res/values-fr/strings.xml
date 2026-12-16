@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_provider_label">OpenHarness</string>
+    <string name="widget_description">Widgets créés par votre agent</string>
+    <string name="widget_placeholder">Ouvrez OpenHarness pour choisir un widget</string>
+    <string name="widget_picker_title">Choisir un widget</string>
+    <string name="widget_picker_empty">Aucun widget pour l’instant. Demandez un widget à l’agent dans l’application OpenHarness.</string>
+    <string name="widget_picker_cancel">Annuler</string>
+</resources>

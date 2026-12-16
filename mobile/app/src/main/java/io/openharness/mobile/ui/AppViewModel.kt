@@ -3,6 +3,7 @@ package io.openharness.mobile.ui
 import android.app.Application
 import android.content.Context
 import android.net.Uri
+import android.os.Build
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.openharness.mobile.BuildConfig
@@ -699,9 +700,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             } catch (_: Throwable) {
                 emptyList()
             }
-            val system = listOf(agent.instructions, Prompts.responseStyle, Integrations.promptSection(tools))
-                .filter { it.isNotBlank() }
-                .joinToString("\n\n")
+            val widgetRule = Prompts.widgetGuide(
+                androidVersion = Build.VERSION.RELEASE ?: "",
+                sdkInt = Build.VERSION.SDK_INT,
+                locale = java.util.Locale.getDefault().toLanguageTag(),
+                is24Hour = android.text.format.DateFormat.is24HourFormat(context)
+            )
+            val system = listOf(
+                agent.instructions, Prompts.responseStyle, widgetRule, Integrations.promptSection(tools)
+            ).filter { it.isNotBlank() }.joinToString("\n\n")
             val history = db.messages(convId).map { WireMessage(it.role, it.content, it.attachments) }
             val messages = mutableListOf(WireMessage("system", system))
             messages += history

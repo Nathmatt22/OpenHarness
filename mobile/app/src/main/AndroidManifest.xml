@@ -28,6 +28,30 @@
             </intent-filter>
         </activity>
 
+        <!-- The one OpenHarness home-screen widget entry; the configure activity
+             lets the user pick which agent-generated widget it shows. -->
+        <receiver
+            android:name=".widget.HarnessWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_provider_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/harness_widget_info" />
+        </receiver>
+
+        <activity
+            android:name=".widget.HarnessWidgetConfigureActivity"
+            android:exported="true"
+            android:label="@string/widget_picker_title"
+            android:theme="@style/Theme.OpenHarness"
+            android:excludeFromRecents="true"
+            android:taskAffinity="" />
+
         <!-- Shares the downloaded APK with the installer without exposing it. -->
         <provider
             android:name="androidx.core.content.FileProvider"

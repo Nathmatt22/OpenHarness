@@ -2,4 +2,10 @@
 <resources>
     <string name="app_name">OpenHarness</string>
     <string name="brand_tagline">One Platform. Multiple AI Agents.</string>
+    <string name="widget_provider_label">OpenHarness</string>
+    <string name="widget_description">Widgets made by your agent</string>
+    <string name="widget_placeholder">Open OpenHarness to choose a widget</string>
+    <string name="widget_picker_title">Choose a widget</string>
+    <string name="widget_picker_empty">No widgets yet. Ask the agent for a widget in the OpenHarness app.</string>
+    <string name="widget_picker_cancel">Cancel</string>
 </resources>

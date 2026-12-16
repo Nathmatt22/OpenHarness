@@ -80,6 +80,7 @@ fun MessageContent(
                     lineHeight = lineHeight
                 )
                 is MessagePart.Artifact -> ArtifactInline(part, tokens, t) { onOpenArtifact(part) }
+                is MessagePart.Widget -> WidgetInline(part, tokens, t)
             }
         }
     }
