@@ -85,7 +85,7 @@ class HarnessWidgetConfigureActivity : ComponentActivity() {
                 val spec = remember(widget.spec) { WidgetSpec.parse(widget.spec) }
                 if (spec != null) {
                     val preview = remember(widget.spec) {
-                        WidgetRenderer.render(context, spec, 300f, 130f)
+                        WidgetRenderer.renderPreview(context, spec, 300f, 130f)
                     }
                     Column(
                         Modifier
@@ -124,8 +124,7 @@ class HarnessWidgetConfigureActivity : ComponentActivity() {
 
     private fun choose(widget: InstalledWidget) {
         WidgetStore.bind(this, appWidgetId, widget.id)
-        HarnessWidgetProvider.updateWidget(this, AppWidgetManager.getInstance(this), appWidgetId)
-        HarnessWidgetProvider.schedule(this)
+        HarnessWidgetProvider.refreshAll(this)
         val result = Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
         setResult(RESULT_OK, result)
         finish()

@@ -38,14 +38,21 @@ object Prompts {
             "Appareil : Android $androidVersion (API $sdkInt), langue $locale, heure affichée au format " +
                 "$hour. L’application dessine le widget et rafraîchit l’heure chaque minute : n’utilise " +
                 "pas de secondes.",
-            "Schéma du JSON (seuls name et lines sont obligatoires) :\n" +
-                "{\"name\":\"Nom court\",\"background\":{\"colors\":[\"#0B1026\",\"#1B2A5E\"]," +
-                "\"direction\":\"vertical\"},\"radius\":20,\"border\":{\"color\":\"#4FF5FF\",\"width\":2}," +
-                "\"padding\":12,\"align\":\"center\",\"valign\":\"center\",\"lines\":[" +
+            "Deux sortes de widgets :\n" +
+                "1) Affichage (kind absent ou \"display\", seuls name et lines sont obligatoires) : " +
+                "{\"kind\":\"display\",\"name\":\"Nom court\",\"background\":{\"colors\":[\"#0B1026\"," +
+                "\"#1B2A5E\"],\"direction\":\"vertical\"},\"radius\":20,\"border\":{\"color\":\"#4FF5FF\"," +
+                "\"width\":2},\"padding\":12,\"align\":\"center\",\"valign\":\"center\",\"lines\":[" +
                 "{\"type\":\"time\",\"format\":\"HH:mm\",\"size\":42,\"color\":\"#FFFFFF\",\"font\":\"sans\"," +
                 "\"bold\":true,\"glow\":\"#4FF5FF\"},{\"type\":\"date\",\"format\":\"EEE d MMM\"," +
-                "\"size\":12,\"color\":\"#9FB7FF\",\"gap\":6}]}",
-            "Règles :\n" +
+                "\"size\":12,\"color\":\"#9FB7FF\",\"gap\":6}]}\n" +
+                "2) Liste de tâches interactive (kind \"todo\", lines inutile) : " +
+                "{\"kind\":\"todo\",\"name\":\"Ma to-do\",\"title\":\"À faire\"," +
+                "\"items\":[\"Acheter du pain\",\"Appeler Léa\"],\"background\":{\"colors\":[\"#14161D\"," +
+                "\"#0E1015\"],\"direction\":\"vertical\"},\"radius\":20,\"border\":{\"color\":\"#2A2E37\"," +
+                "\"width\":1},\"titleColor\":\"#FFFFFF\",\"itemColor\":\"#E6E8EC\"," +
+                "\"doneColor\":\"#7A8291\",\"accentColor\":\"#4FD8BF\",\"font\":\"sans\",\"textSize\":14}",
+            "Règles pour display :\n" +
                 "- background : une couleur \"#RRGGBB\", ou {\"colors\":[1 à 3 couleurs]," +
                 "\"direction\":\"vertical\"|\"horizontal\"|\"diagonal\"}.\n" +
                 "- radius : coins arrondis en dp (999 = cercle ou pilule) ; padding : marge intérieure en dp ; " +
@@ -60,6 +67,14 @@ object Prompts {
                 "letterSpacing en em (ex. 0.1) ; gap en dp au-dessus de la ligne.\n" +
                 "- Le widget s’affiche dans environ 250×110 dp et peut être redimensionné : garde le rendu " +
                 "lisible, ne dépasse pas 6 lignes.",
+            "Règles pour todo (widget interactif) :\n" +
+                "- L’utilisateur ajoute une tâche avec le bouton + (une petite fenêtre de saisie s’ouvre) et " +
+                "touche une tâche pour la cocher ou la décocher ; la liste défile.\n" +
+                "- items : 0 à 20 tâches initiales courtes (chaque tâche est un texte). title : en-tête court.\n" +
+                "- titleColor, itemColor, doneColor (tâches cochées), accentColor (bouton +), font et textSize " +
+                "(10 à 28 sp) règlent le style ; background, radius et border fonctionnent comme pour display.\n" +
+                "- N’invente pas d’autres genres de widgets interactifs (curseur, saisie directe, etc.) : " +
+                "propose un widget todo ou un widget display.",
             "Quand l’utilisateur demande de modifier le style, réponds avec un nouveau bloc ```widget " +
                 "complet. Un court texte autour du bloc suffit."
         ).joinToString("\n\n")

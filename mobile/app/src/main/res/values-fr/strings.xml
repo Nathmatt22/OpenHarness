@@ -6,4 +6,10 @@
     <string name="widget_picker_title">Choisir un widget</string>
     <string name="widget_picker_empty">Aucun widget pour l’instant. Demandez un widget à l’agent dans l’application OpenHarness.</string>
     <string name="widget_picker_cancel">Annuler</string>
+    <string name="widget_todo_add">Ajouter une tâche</string>
+    <string name="widget_todo_empty">Aucune tâche — appuyez sur +</string>
+    <string name="widget_todo_title">Nouvelle tâche</string>
+    <string name="widget_todo_hint">Ajouter une tâche…</string>
+    <string name="widget_todo_save">Ajouter</string>
+    <string name="widget_todo_cancel">Annuler</string>
 </resources>

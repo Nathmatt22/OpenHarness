@@ -8,4 +8,10 @@
     <string name="widget_picker_title">Choose a widget</string>
     <string name="widget_picker_empty">No widgets yet. Ask the agent for a widget in the OpenHarness app.</string>
     <string name="widget_picker_cancel">Cancel</string>
+    <string name="widget_todo_add">Add a task</string>
+    <string name="widget_todo_empty">No tasks — tap +</string>
+    <string name="widget_todo_title">New task</string>
+    <string name="widget_todo_hint">Add a task…</string>
+    <string name="widget_todo_save">Add</string>
+    <string name="widget_todo_cancel">Cancel</string>
 </resources>

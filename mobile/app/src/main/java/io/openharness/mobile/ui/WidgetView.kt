@@ -55,7 +55,7 @@ fun WidgetInline(part: MessagePart.Widget, tokens: Tokens, t: (String) -> String
         if (part.open) null else WidgetSpec.parse(part.spec)
     }
     val preview = remember(part.spec, spec) {
-        spec?.let { WidgetRenderer.render(context, it, 300f, 130f) }
+        spec?.let { WidgetRenderer.renderPreview(context, it, 300f, 130f) }
     }
     var installed by remember(part.spec) { mutableStateOf(false) }
 

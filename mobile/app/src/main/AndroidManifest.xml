@@ -6,8 +6,13 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- In-app updates: the downloaded release APK is handed to the system installer. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Clock widgets redraw on the exact minute boundary. -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <application
+        android:name=".HarnessApp"
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
@@ -38,6 +43,8 @@
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
                 <action android:name="android.intent.action.TIME_SET" />
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
@@ -51,6 +58,24 @@
             android:theme="@style/Theme.OpenHarness"
             android:excludeFromRecents="true"
             android:taskAffinity="" />
+
+        <!-- Data feed for the scrollable list of a "todo" widget. -->
+        <service
+            android:name=".widget.HarnessWidgetService"
+            android:exported="false"
+            android:permission="android.permission.BIND_REMOTEVIEWS">
+            <intent-filter>
+                <action android:name="android.widget.RemoteViewsService" />
+            </intent-filter>
+        </service>
+
+        <!-- Task input opened by the + button of a "todo" widget. -->
+        <activity
+            android:name=".widget.WidgetInputActivity"
+            android:exported="false"
+            android:label="@string/widget_todo_title"
+            android:theme="@style/Theme.OpenHarness"
+            android:windowSoftInputMode="adjustResize" />
 
         <!-- Shares the downloaded APK with the installer without exposing it. -->
         <provider
