@@ -35,6 +35,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.openharness.mobile.BuildConfig
 import io.openharness.mobile.data.Connection
 import io.openharness.mobile.data.SupabaseConfig
 import io.openharness.mobile.net.Feedback
@@ -180,7 +181,7 @@ private fun FeedbackCard(state: UiState, vm: AppViewModel) {
         )
         Spacer(Modifier.height(8.dp))
         Caption(
-            vm.t("feedback.techInfo") + " v${state.version} · $platform · $today",
+            vm.t("feedback.techInfo") + " v${BuildConfig.VERSION_NAME} · $platform · $today",
             tokens
         )
         Spacer(Modifier.height(10.dp))
@@ -205,7 +206,7 @@ private fun FeedbackCard(state: UiState, vm: AppViewModel) {
                 busy = true
                 resultOk = null
                 scope.launch {
-                    val result = Feedback.send(category, message, state.version, platform)
+                    val result = Feedback.send(category, message, BuildConfig.VERSION_NAME, platform)
                     if (result.ok) {
                         message = ""
                         resultOk = true
