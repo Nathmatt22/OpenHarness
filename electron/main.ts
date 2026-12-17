@@ -52,6 +52,7 @@ import { TOOL_RESULTS_PREFIX, stripActionLines, type StepKind } from '../shared/
 import { replaceArtifactCode } from '../shared/artifacts';
 import { EVENT_CHANNELS, INVOKE_CHANNELS } from '../shared/ipc-channels';
 import { buildStudyPrompt, normalizeStudyRequest, parseStudyResponse, type StudyKind } from '../shared/study';
+import { SUPABASE_CONFIG, supabaseConfigured } from '../shared/supabase-config';
 
 let win: BrowserWindow;
 const controllers = new Map<string, AbortController>();
@@ -1666,6 +1667,55 @@ app.whenReady().then(() => {
       // transparently retry on first MTOOL use.
     });
   }
+
+  /* ── in-app feedback (Supabase, INSERT via anon key) ───────────────── */
+  const feedbackPlatform = () => `${process.platform} ${process.arch}`;
+  register('feedback:config', () => ({
+    configured: supabaseConfigured(),
+    version: typeof app.getVersion === 'function' ? app.getVersion() : '0.0.0',
+    platform: feedbackPlatform()
+  }));
+
+  register('feedback:send', async (p: any) => {
+    const category = isString(p?.category) ? p.category : '';
+    if (category !== 'bug' && category !== 'suggestion') fail('FEEDBACK_CATEGORY_REQUIRED');
+    const message = isString(p?.message) ? p.message.trim() : '';
+    if (!message) fail('FEEDBACK_MESSAGE_REQUIRED');
+    if (message.length > 4000) fail('FEEDBACK_MESSAGE_TOO_LONG');
+    if (!supabaseConfigured()) fail('FEEDBACK_NOT_CONFIGURED');
+    const url = `${SUPABASE_CONFIG.url.trim().replace(/\/+$/, '')}/rest/v1/feedback`;
+    const anonKey = SUPABASE_CONFIG.anonKey.trim();
+    let response: Response;
+    try {
+      response = await fetch(url, {
+        method: 'POST',
+        headers: {
+          apikey: anonKey,
+          Authorization: `Bearer ${anonKey}`,
+          'Content-Type': 'application/json',
+          Prefer: 'return=minimal'
+        },
+        body: JSON.stringify({
+          category,
+          message,
+          app_version: typeof app.getVersion === 'function' ? app.getVersion() : '0.0.0',
+          platform: feedbackPlatform(),
+          created_at: new Date().toISOString()
+        }),
+        signal: AbortSignal.timeout(15000)
+      });
+    } catch (error) {
+      logError('feedback', 'send.failed', error);
+      fail('FEEDBACK_NETWORK');
+    }
+    if (!response.ok) {
+      const detail = await response.text().catch(() => '');
+      logError('feedback', 'send.http', new Error(`HTTP ${response.status}`), { status: response.status, detail: detail.slice(0, 500) });
+      fail(`FEEDBACK_HTTP_${response.status}`);
+    }
+    logEvent('feedback', 'sent', { category });
+    return true;
+  });
 
   register('settings:get', (p: any) => {
     const row = d.prepare('SELECT value FROM settings WHERE key=?').get(String(p?.key || '')) as any;

@@ -9,6 +9,8 @@ export const INVOKE_CHANNELS = [
   // application
   'app:init',
   'settings:get', 'settings:set',
+  // in-app feedback (Supabase)
+  'feedback:config', 'feedback:send',
   // connections
   'connection:save', 'connection:delete', 'connection:test',
   // conversations and folders

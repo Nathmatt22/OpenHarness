@@ -8,6 +8,7 @@ import { contextBridge, ipcRenderer } from 'electron';
 const invokeChannels = new Set<string>([
   'app:init',
   'settings:get', 'settings:set',
+  'feedback:config', 'feedback:send',
   'connection:save', 'connection:delete', 'connection:test',
   'conversation:create', 'conversation:list', 'conversation:messages',
   'conversation:delete', 'conversation:rename', 'conversation:move',

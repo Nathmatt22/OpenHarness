@@ -598,6 +598,26 @@ const fr: Dict = {
   'study.goal': 'Objectif',
   'study.planDone': 'Bravo, ton plan de révision est terminé !',
 
+  // Feedback
+  'feedback.title': 'Feedback',
+  'feedback.sub': 'Signaler un problème ou proposer une amélioration. Les informations techniques (version, plateforme, date) sont ajoutées automatiquement.',
+  'feedback.notConfigured': 'L’envoi de feedback n’est pas configuré dans cette version de l’app. Contactez l’éditeur ou renseignez l’URL et la clé anon Supabase dans shared/supabase-config.ts.',
+  'feedback.category': 'Catégorie (obligatoire)',
+  'feedback.categoryBug': 'Bug',
+  'feedback.categorySuggestion': 'Suggestion',
+  'feedback.message': 'Message (obligatoire)',
+  'feedback.messagePlaceholder': 'Décrivez le problème ou votre suggestion…',
+  'feedback.techInfo': 'Ajouté automatiquement :',
+  'feedback.techDate': 'date d’envoi',
+  'feedback.send': 'Envoyer le feedback',
+  'feedback.sending': 'Envoi…',
+  'feedback.sent': '✓ Merci, votre feedback a bien été envoyé.',
+  'feedback.errCategory': 'Choisissez une catégorie : Bug ou Suggestion.',
+  'feedback.errMessage': 'Écrivez un message.',
+  'feedback.errTooLong': 'Le message est trop long (4000 caractères maximum).',
+  'feedback.errNotConfigured': 'L’envoi de feedback n’est pas configuré dans cette version de l’app.',
+  'feedback.errSend': 'Échec de l’envoi. Vérifiez votre connexion Internet et réessayez.',
+
   // Misc
   'common.bespoke': 'PERSO'
 };
@@ -1193,6 +1213,26 @@ const en: Dict = {
   'study.day': 'Day {day}',
   'study.goal': 'Goal',
   'study.planDone': 'Great, your study plan is complete!',
+
+  // Feedback
+  'feedback.title': 'Feedback',
+  'feedback.sub': 'Report a problem or suggest an improvement. Technical details (version, platform, date) are added automatically.',
+  'feedback.notConfigured': 'Feedback sending is not configured in this build of the app. Contact the publisher or fill in the Supabase URL and anon key in shared/supabase-config.ts.',
+  'feedback.category': 'Category (required)',
+  'feedback.categoryBug': 'Bug',
+  'feedback.categorySuggestion': 'Suggestion',
+  'feedback.message': 'Message (required)',
+  'feedback.messagePlaceholder': 'Describe the problem or your suggestion…',
+  'feedback.techInfo': 'Added automatically:',
+  'feedback.techDate': 'send date',
+  'feedback.send': 'Send feedback',
+  'feedback.sending': 'Sending…',
+  'feedback.sent': '✓ Thank you, your feedback was sent.',
+  'feedback.errCategory': 'Choose a category: Bug or Suggestion.',
+  'feedback.errMessage': 'Write a message.',
+  'feedback.errTooLong': 'The message is too long (4000 characters maximum).',
+  'feedback.errNotConfigured': 'Feedback sending is not configured in this build of the app.',
+  'feedback.errSend': 'Sending failed. Check your Internet connection and try again.',
 
   'common.bespoke': 'CUSTOM'
 };

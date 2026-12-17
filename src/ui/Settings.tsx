@@ -50,6 +50,12 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
   // Agent browser: window state and “show while navigating” preference.
   const [browserInfo, setBrowserInfo] = useState<BrowserStatus | null>(null);
   const [usage, setUsage] = useState<UsageSummary | null>(null);
+  // In-app feedback: category + message, technical fields filled by the main process.
+  const [feedbackCfg, setFeedbackCfg] = useState<{ configured: boolean; version: string; platform: string } | null>(null);
+  const [feedbackCategory, setFeedbackCategory] = useState<'' | 'bug' | 'suggestion'>('');
+  const [feedbackMessage, setFeedbackMessage] = useState('');
+  const [feedbackBusy, setFeedbackBusy] = useState(false);
+  const [feedbackResult, setFeedbackResult] = useState<{ ok: boolean; text: string } | null>(null);
   const [browserHeaded, setBrowserHeaded] = useState(data?.settings?.['browser.headed'] !== '0');
   const [browserDomains, setBrowserDomains] = useState(data?.settings?.['browser.domains'] ?? '');
   const endpoints: Endpoints | undefined = data.endpoints;
@@ -83,6 +89,49 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
   }, []);
 
   useEffect(() => { setBrowserHeaded(data?.settings?.['browser.headed'] !== '0'); }, [data?.settings?.['browser.headed']]);
+
+  useEffect(() => {
+    void (async () => {
+      try { setFeedbackCfg(await api()('feedback:config')); } catch { /* no IPC (mobile companion) */ }
+    })();
+  }, []);
+
+  const feedbackErrorText = (err: unknown) => {
+    const raw = String(err instanceof Error ? err.message : err);
+    if (raw.includes('FEEDBACK_NOT_CONFIGURED')) return t('feedback.errNotConfigured');
+    if (raw.includes('FEEDBACK_CATEGORY_REQUIRED')) return t('feedback.errCategory');
+    if (raw.includes('FEEDBACK_MESSAGE_REQUIRED')) return t('feedback.errMessage');
+    if (raw.includes('FEEDBACK_MESSAGE_TOO_LONG')) return t('feedback.errTooLong');
+    if (raw.includes('FEEDBACK_NETWORK') || raw.includes('FEEDBACK_HTTP')) return t('feedback.errSend');
+    return raw;
+  };
+
+  const sendFeedback = async () => {
+    if (feedbackCategory !== 'bug' && feedbackCategory !== 'suggestion') {
+      setFeedbackResult({ ok: false, text: t('feedback.errCategory') });
+      return;
+    }
+    const message = feedbackMessage.trim();
+    if (!message) {
+      setFeedbackResult({ ok: false, text: t('feedback.errMessage') });
+      return;
+    }
+    if (feedbackCfg && !feedbackCfg.configured) {
+      setFeedbackResult({ ok: false, text: t('feedback.errNotConfigured') });
+      return;
+    }
+    setFeedbackBusy(true);
+    setFeedbackResult(null);
+    try {
+      await api()('feedback:send', { category: feedbackCategory, message });
+      setFeedbackMessage('');
+      setFeedbackResult({ ok: true, text: t('feedback.sent') });
+    } catch (err) {
+      setFeedbackResult({ ok: false, text: feedbackErrorText(err) });
+    } finally {
+      setFeedbackBusy(false);
+    }
+  };
 
   const refreshUsage = async () => {
     try { setUsage(await api()('usage:summary')); } catch { /* no IPC */ }
@@ -587,6 +636,7 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
             ['set-websearch', t('set.websearch')],
             ['set-browser', t('browser.settings')],
             ['set-logs', t('set.logs')],
+            ['set-feedback', t('feedback.title')],
             ['set-update', t('set.update')]
           ].map(([anchor, label]) => (
             <button
@@ -1223,6 +1273,57 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
               {debugExplain && <pre className="skill-preview log-preview">{debugExplain}</pre>}
               <pre className="skill-preview log-preview">{logTail || t('set.logsEmpty')}</pre>
               <p className="card-sub" style={{ marginTop: 8 }}>{t('set.logsHint')}</p>
+            </div>
+            <div className="card" id="set-feedback">
+              <h2>{t('feedback.title')}</h2>
+              <p className="card-sub">{t('feedback.sub')}</p>
+              {feedbackCfg && !feedbackCfg.configured && (
+                <div className="notice error" style={{ marginBottom: 10 }}>{t('feedback.notConfigured')}</div>
+              )}
+              <div className="form">
+                <div>
+                  <span className="field-label">{t('feedback.category')}</span>
+                  <div className="form-actions" role="group" aria-label={t('feedback.category')}>
+                    <button
+                      type="button"
+                      className={`btn ${feedbackCategory === 'bug' ? 'btn-primary' : ''}`}
+                      aria-pressed={feedbackCategory === 'bug'}
+                      onClick={() => { setFeedbackCategory('bug'); setFeedbackResult(null); }}
+                    >{t('feedback.categoryBug')}</button>
+                    <button
+                      type="button"
+                      className={`btn ${feedbackCategory === 'suggestion' ? 'btn-primary' : ''}`}
+                      aria-pressed={feedbackCategory === 'suggestion'}
+                      onClick={() => { setFeedbackCategory('suggestion'); setFeedbackResult(null); }}
+                    >{t('feedback.categorySuggestion')}</button>
+                  </div>
+                </div>
+                <label>{t('feedback.message')}
+                  <textarea
+                    className="field"
+                    rows={5}
+                    maxLength={4000}
+                    value={feedbackMessage}
+                    placeholder={t('feedback.messagePlaceholder')}
+                    onChange={(e) => { setFeedbackMessage(e.target.value); setFeedbackResult(null); }}
+                  />
+                </label>
+                <p className="card-sub" style={{ marginTop: 0 }}>
+                  {t('feedback.techInfo')}{' '}
+                  {`v${feedbackCfg?.version ?? data.version ?? '—'} · ${feedbackCfg?.platform ?? '—'} · ${new Date().toLocaleDateString(lang === 'fr' ? 'fr-FR' : 'en-US')}`}
+                </p>
+                <div className="form-actions">
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={!feedbackCategory || !feedbackMessage.trim() || feedbackBusy || feedbackCfg?.configured === false}
+                    onClick={() => { void sendFeedback(); }}
+                  >{feedbackBusy ? t('feedback.sending') : t('feedback.send')}</button>
+                </div>
+                {feedbackResult && (
+                  <div className={`notice ${feedbackResult.ok ? '' : 'error'}`}>{feedbackResult.text}</div>
+                )}
+              </div>
             </div>
             <div className="card" id="set-update">
               <h2>{t('set.update')}</h2>
