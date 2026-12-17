@@ -1,3 +1,6 @@
+import type { StudyKind, StudyMaterial } from '../../shared/study';
+export type { StudyKind, StudyMaterial } from '../../shared/study';
+
 export interface Agent { id: string; name: string; description: string; instructions: string; icon: string; tools: string; custom: number; }
 export interface Connection { id: string; name: string; type: string; base_url: string; model: string; created_at: string; }
 export interface Conversation { id: string; title: string; agent_id: string; connection_id: string | null; team_id?: string | null; folder_id?: string | null; project_path?: string | null; created_at: string; }
@@ -135,6 +138,7 @@ export interface Invoke {
   (channel: 'folders:delete', data: { id: string }): Promise<boolean>;
   (channel: 'conversation:messages', data: { id: string }): Promise<ChatMessage[]>;
   (channel: 'chat:send', data: { conversationId: string; agentId: string; content: string; attachments?: Attachment[]; think?: boolean }): Promise<{ content: string }>;
+  (channel: 'study:generate', data: { kind: StudyKind; topic: string; level?: string; count?: number; days?: number; notes?: string; attachments?: Attachment[]; connectionId?: string | null; lang?: 'fr' | 'en' }): Promise<{ material: StudyMaterial; model: string }>;
   (channel: 'chat:stop', data: { id: string }): Promise<boolean>;
   (channel: 'agent:save', data: { id?: string; name: string; description?: string; instructions: string }): Promise<{ id: string }>;
   (channel: 'agent:delete', data: { id: string }): Promise<boolean>;

@@ -51,6 +51,7 @@ import { searchProject } from './project-index';
 import { TOOL_RESULTS_PREFIX, stripActionLines, type StepKind } from '../shared/tool-results';
 import { replaceArtifactCode } from '../shared/artifacts';
 import { EVENT_CHANNELS, INVOKE_CHANNELS } from '../shared/ipc-channels';
+import { buildStudyPrompt, normalizeStudyRequest, parseStudyResponse, type StudyKind } from '../shared/study';
 
 let win: BrowserWindow;
 const controllers = new Map<string, AbortController>();
@@ -2178,6 +2179,46 @@ app.whenReady().then(() => {
   });
 
   register('chat:stop', (p: any) => { controllers.get(p.id)?.abort(); return true; });
+
+  /** Study workspace: generate a revision sheet, quiz, flashcards or plan. */
+  register('study:generate', async (p: any) => {
+    const kinds: StudyKind[] = ['sheet', 'quiz', 'flashcards', 'plan'];
+    if (!kinds.includes(p?.kind)) fail('Type d’étude inconnu.');
+    if (!isString(p?.topic) || !p.topic.trim()) fail('Indique le sujet à réviser.');
+    if (p.topic.length > 600) fail('Sujet trop long (600 caractères maximum).');
+    const request = normalizeStudyRequest({
+      kind: p.kind, topic: p.topic, level: p.level, count: p.count, days: p.days,
+      notes: p.notes, lang: p.lang === 'en' ? 'en' : 'fr'
+    });
+    const requestedConnection = isString(p?.connectionId) ? p.connectionId : '';
+    const connectionId = (requestedConnection && connectionRow(requestedConnection) ? requestedConnection : '') || firstConnectionId();
+    if (!connectionId) fail('Aucune connexion API configurée — ouvrez Paramètres pour en ajouter une.');
+    const provider = providerFor(connectionId);
+    const attachments = cleanAttachments(p?.attachments);
+    const prompt = buildStudyPrompt(request);
+    const user = attachments.length
+      ? `${prompt.user}\n\nDes fichiers sont joints : appuie-toi dessus en priorité.`
+      : prompt.user;
+    let raw = '';
+    try {
+      for await (const chunk of streamChat(provider, [
+        { role: 'system', content: prompt.system },
+        { role: 'user', content: user, attachments }
+      ], new AbortController().signal, undefined, {
+        // A full quiz/sheet is one JSON document: keep enough room to finish it.
+        maxTokens: Math.max(8192, maxTokensSetting() || 8192), cache: provider.type === 'claude'
+      })) raw += chunk;
+      const material = parseStudyResponse(request.kind, raw);
+      logEvent('study', 'generate', {
+        kind: request.kind, topic: request.topic, level: request.level,
+        count: request.count, days: request.days, model: provider.model
+      });
+      return { material, model: provider.model };
+    } catch (error) {
+      logError('study', 'generate.failed', error, { kind: request.kind, model: provider.model });
+      throw error;
+    }
+  });
 
   /** Conversations whose last turn was interrupted (app closed mid-run). */
   register('chat:interrupted', () => d.prepare(

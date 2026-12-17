@@ -60,6 +60,7 @@ import io.openharness.mobile.ui.HarnessIcons
 import io.openharness.mobile.ui.RemoteScreen
 import io.openharness.mobile.ui.Screen
 import io.openharness.mobile.ui.SettingsScreen
+import io.openharness.mobile.ui.StudyScreen
 import io.openharness.mobile.ui.TeamScreen
 import io.openharness.mobile.ui.theme.HarnessTheme
 import io.openharness.mobile.ui.theme.LocalTokens
@@ -147,6 +148,7 @@ private fun HarnessApp(vm: AppViewModel = viewModel()) {
                 Box(Modifier.fillMaxWidth().weight(1f)) {
                     when (state.screen) {
                         Screen.CHAT -> ChatScreen(state, vm)
+                        Screen.STUDY -> StudyScreen(state, vm)
                         Screen.TEAM -> TeamScreen(state, vm)
                         Screen.REMOTE -> RemoteScreen(state, vm)
                         Screen.SETTINGS -> SettingsScreen(
@@ -174,12 +176,14 @@ private fun Topbar(state: io.openharness.mobile.ui.UiState, vm: AppViewModel, on
     val connection = state.data.connections.firstOrNull()
     val title = when (state.screen) {
         Screen.SETTINGS -> vm.t("top.settings")
+        Screen.STUDY -> vm.t("study.pageTitle")
         Screen.TEAM -> vm.t("top.team")
         Screen.REMOTE -> vm.t("top.remote")
         else -> if (state.teamMode) vm.t("tchat.title") else agent?.name ?: "OpenHarness"
     }
     val subtitle = when (state.screen) {
         Screen.SETTINGS -> vm.t("set.lede")
+        Screen.STUDY -> vm.t("study.topSub")
         Screen.TEAM -> vm.t("team.eyebrow")
         Screen.REMOTE -> vm.t("top.remote")
         else -> connection?.let { "${it.name} · ${it.model}" } ?: vm.t("top.noConnectionApi")
@@ -277,6 +281,9 @@ private fun Sidebar(state: io.openharness.mobile.ui.UiState, vm: AppViewModel, c
 
         SideNavItem(vm.t("side.chat"), "chat", soloActive, tokens) {
             vm.go(Screen.CHAT); close()
+        }
+        SideNavItem(vm.t("side.study"), "study", state.screen == Screen.STUDY, tokens) {
+            vm.go(Screen.STUDY); close()
         }
         SideNavItem(vm.t("side.team"), "workflow", state.screen == Screen.TEAM, tokens) {
             vm.go(Screen.TEAM); close()

@@ -699,6 +699,7 @@ private fun TopbarIcon(name: String, tint: Color, description: String, onClick: 
 
 private fun screenTitle(state: UiState, vm: AppViewModel): String = when (state.screen) {
     Screen.SETTINGS -> vm.t("top.settings")
+    Screen.STUDY -> vm.t("study.pageTitle")
     Screen.TEAM -> vm.t("top.team")
     Screen.REMOTE -> vm.t("top.remote")
     else -> vm.t("side.newChat")
@@ -784,6 +785,9 @@ private fun SidebarModes(state: UiState, vm: AppViewModel, tokens: Tokens, close
     Spacer(Modifier.height(6.dp))
     SidebarModeRow("chat", vm.t("side.solo"), state.screen == Screen.CHAT, tokens) {
         vm.go(Screen.CHAT); close()
+    }
+    SidebarModeRow("study", vm.t("side.study"), state.screen == Screen.STUDY, tokens) {
+        vm.go(Screen.STUDY); close()
     }
     SidebarModeRow("users", vm.t("side.team"), state.screen == Screen.TEAM, tokens) {
         vm.go(Screen.TEAM); close()

@@ -1,5 +1,6 @@
 package io.openharness.mobile.ui
 
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -53,30 +54,53 @@ fun AttachButton(
     vm: AppViewModel,
     tokens: Tokens,
     size: Dp = 30.dp,
-    shape: Shape = RoundedCornerShape(9.dp)
+    shape: Shape = RoundedCornerShape(9.dp),
+    label: String? = null,
+    onPicked: ((List<Uri>) -> Unit)? = null
 ) {
     var open by remember { mutableStateOf(false) }
+    val handle: (List<Uri>) -> Unit = onPicked ?: { uris -> vm.addAttachments(uris) }
     val photos = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
-        vm.addAttachments(uris)
+        handle(uris)
     }
     val documents = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        vm.addAttachments(uris)
+        handle(uris)
     }
     Box {
-        Box(
-            modifier = Modifier
-                .size(size)
-                .clip(shape)
-                .background(tokens.surface2)
-                .clickable { open = true },
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                HarnessIcons.of("attach"),
-                contentDescription = vm.t("chat.attach"),
-                tint = tokens.text2,
-                modifier = Modifier.size(size * 0.55f)
-            )
+        if (label != null) {
+            Row(
+                modifier = Modifier
+                    .clip(shape)
+                    .background(tokens.surface2)
+                    .clickable { open = true }
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    HarnessIcons.of("attach"),
+                    contentDescription = vm.t("chat.attach"),
+                    tint = tokens.text2,
+                    modifier = Modifier.size(15.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(label, color = tokens.text2, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+            }
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(size)
+                    .clip(shape)
+                    .background(tokens.surface2)
+                    .clickable { open = true },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    HarnessIcons.of("attach"),
+                    contentDescription = vm.t("chat.attach"),
+                    tint = tokens.text2,
+                    modifier = Modifier.size(size * 0.55f)
+                )
+            }
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             DropdownMenuItem(
@@ -94,13 +118,27 @@ fun AttachButton(
 /** Cards above the input: each pending file can be removed before sending. */
 @Composable
 fun PendingAttachments(state: UiState, vm: AppViewModel, tokens: Tokens) {
-    if (state.attachments.isEmpty()) return
+    AttachmentChips(
+        state.attachments, tokens,
+        contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 2.dp)
+    ) { index -> vm.removeAttachment(index) }
+}
+
+/** Removable file chips, shared by the chat composer and the study form. */
+@Composable
+fun AttachmentChips(
+    files: List<Attachment>,
+    tokens: Tokens,
+    contentPadding: PaddingValues = PaddingValues(top = 2.dp, bottom = 2.dp),
+    onRemove: (Int) -> Unit
+) {
+    if (files.isEmpty()) return
     LazyRow(
         modifier = Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 2.dp),
+        contentPadding = contentPadding,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        itemsIndexed(state.attachments) { index, file ->
+        itemsIndexed(files) { index, file ->
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
@@ -127,7 +165,7 @@ fun PendingAttachments(state: UiState, vm: AppViewModel, tokens: Tokens) {
                     Modifier
                         .size(20.dp)
                         .clip(CircleShape)
-                        .clickable { vm.removeAttachment(index) },
+                        .clickable { onRemove(index) },
                     contentAlignment = Alignment.Center
                 ) {
                     Text("×", color = tokens.text3, fontSize = 13.sp)

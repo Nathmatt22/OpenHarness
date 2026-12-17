@@ -27,6 +27,8 @@ export const INVOKE_CHANNELS = [
   // chat turns and attachments
   'link:open', 'files:pick', 'edits:list', 'edits:undo',
   'chat:send', 'chat:stop',
+  // study workspace (revision sheets, quizzes, flashcards, plans)
+  'study:generate',
   // artifacts (interactive HTML previews)
   'artifact:open', 'artifact:save',
   // agents and teams

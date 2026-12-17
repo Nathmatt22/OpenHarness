@@ -4,6 +4,7 @@ import { GlobalContextMenu } from './ContextMenu';
 import { SettingsPage } from './Settings';
 import { AgentsPage } from './AgentsPage';
 import { AutomationsPage } from './Automations';
+import { StudyPage } from './StudyPage';
 import { PapIcon } from './icons';
 import { TeamView } from './TeamView';
 import { TeamChatView } from './TeamChatView';
@@ -306,6 +307,8 @@ export default function App() {
     : t('side.notConnected');
   const nav: Nav = page === 'automations'
     ? 'automations'
+    : page === 'study'
+    ? 'study'
     : page === 'agents'
     ? 'agents'
     : page === 'settings'
@@ -319,6 +322,8 @@ export default function App() {
     ? [t('set.title'), t('set.lede')]
     : page === 'agents'
       ? [t('agents.title'), t('agents.sub')]
+    : page === 'study'
+      ? [t('study.pageTitle'), t('study.pageSub')]
     : page === 'automations'
       ? [t('auto.pageTitle'), t('auto.pageSub')]
       : page === 'team'
@@ -352,6 +357,7 @@ export default function App() {
         onTeams={() => { void leaveIncognito(); setMode('team'); setPage('team'); setSidebarOpen(false); }}
         onAgents={() => { void leaveIncognito(); setPage('agents'); setSidebarOpen(false); }}
         onAutomations={() => { void leaveIncognito(); setPage('automations'); setSidebarOpen(false); }}
+        onStudy={() => { void leaveIncognito(); setPage('study'); setSidebarOpen(false); }}
         onSettings={() => goSettings('set-connections')}
         incognito={incognito}
         onIncognito={() => { void startIncognito(); }}
@@ -397,6 +403,10 @@ export default function App() {
 
         {page === 'automations' && (
           <AutomationsPage agents={data.agents} connections={data.connections} t={t} />
+        )}
+
+        {page === 'study' && (
+          <StudyPage connections={data.connections} lang={lang} t={t} onSettings={() => goSettings('set-connections')} />
         )}
 
         {page === 'team' && (

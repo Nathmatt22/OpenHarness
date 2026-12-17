@@ -116,12 +116,17 @@ object Providers {
         return out
     }
 
-    private fun body(provider: ProviderInput, messages: List<WireMessage>, stream: Boolean): String {
+    private fun body(
+        provider: ProviderInput,
+        messages: List<WireMessage>,
+        stream: Boolean,
+        maxTokens: Int = 4096
+    ): String {
         val root = JSONObject()
         root.put("model", provider.model)
         root.put("stream", stream)
         if (provider.type == "claude") {
-            root.put("max_tokens", 4096)
+            root.put("max_tokens", maxTokens)
             messages.firstOrNull { it.role == "system" }?.let { root.put("system", it.content) }
             val arr = JSONArray()
             messages.filter { it.role != "system" }.forEach {
@@ -142,11 +147,16 @@ object Providers {
         return root.toString()
     }
 
-    private fun build(provider: ProviderInput, messages: List<WireMessage>, stream: Boolean): Request {
+    private fun build(
+        provider: ProviderInput,
+        messages: List<WireMessage>,
+        stream: Boolean,
+        maxTokens: Int = 4096
+    ): Request {
         if (provider.model.isBlank()) fail("Model ID requis.")
         val builder = Request.Builder()
             .url(endpointFor(provider))
-            .post(body(provider, messages, stream).toRequestBody(json))
+            .post(body(provider, messages, stream, maxTokens).toRequestBody(json))
         headers(provider, stream).forEach { (k, v) -> builder.header(k, v) }
         return builder.build()
     }
@@ -252,10 +262,10 @@ object Providers {
         return score
     }
 
-    /** Non-streaming completion, used by the background 24/7 watch worker. */
-    suspend fun complete(provider: ProviderInput, messages: List<WireMessage>): String =
+    /** Non-streaming completion, used by the 24/7 watch worker and the study workspace. */
+    suspend fun complete(provider: ProviderInput, messages: List<WireMessage>, maxTokens: Int = 4096): String =
         withContext(Dispatchers.IO) {
-            val request = build(provider, messages, false)
+            val request = build(provider, messages, false, maxTokens)
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
                     fail("${response.code} — ${response.body?.string()?.take(400) ?: "réponse illisible"}")

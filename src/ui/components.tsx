@@ -12,7 +12,7 @@ import type { Activity } from './hooks';
 import type { TFunction } from './i18n';
 
 export type Space = 'solo' | 'team' | 'teamchat';
-export type Nav = 'chat' | 'team' | 'agents' | 'automations' | 'connections' | '';
+export type Nav = 'chat' | 'team' | 'agents' | 'automations' | 'study' | 'connections' | '';
 
 /** Per-agent identity colours (letter avatars), as in the reference design. */
 const AGENT_COLORS = ['#4fd8bf', '#5b8cf0', '#9d7bf0', '#e05fb0', '#ef6b6b', '#e8934a', '#b8c94a', '#5ec46a', '#4fbf9f'];
@@ -36,7 +36,7 @@ export function AgentAvatar({ name, index, size = 28 }: { name: string; index?: 
   );
 }
 
-export function Sidebar({ data, nav, connectionLabel, connected, light, open, onClose, onNewChat, onOpenConversation, onDeleteConversation, onRenameConversation, onMoveConversation, onCreateFolder, onRenameFolder, onDeleteFolder, onChat, onTeams, onAgents, onAutomations, onSettings, incognito, onIncognito, onThemeToggle, t } : {
+export function Sidebar({ data, nav, connectionLabel, connected, light, open, onClose, onNewChat, onOpenConversation, onDeleteConversation, onRenameConversation, onMoveConversation, onCreateFolder, onRenameFolder, onDeleteFolder, onChat, onTeams, onAgents, onAutomations, onStudy, onSettings, incognito, onIncognito, onThemeToggle, t } : {
   data: any; nav: Nav; connectionLabel: string; connected: boolean; light: boolean;
   open?: boolean; onClose?: () => void; onNewChat: () => void;
   onOpenConversation: (id: string) => void; onDeleteConversation: (id: string) => void;
@@ -45,7 +45,7 @@ export function Sidebar({ data, nav, connectionLabel, connected, light, open, on
   onCreateFolder: (name: string, conversationId?: string) => Promise<void>;
   onRenameFolder: (id: string, name: string) => Promise<void>;
   onDeleteFolder: (id: string) => Promise<void>;
-  onChat: () => void; onTeams: () => void; onAgents: () => void; onAutomations: () => void; onSettings: () => void;
+  onChat: () => void; onTeams: () => void; onAgents: () => void; onAutomations: () => void; onStudy: () => void; onSettings: () => void;
   incognito?: boolean; onIncognito: () => void;
   onThemeToggle: () => void; t: TFunction;
 }) {
@@ -173,6 +173,7 @@ export function Sidebar({ data, nav, connectionLabel, connected, light, open, on
 
       <nav className="side-nav">
         <NavItem icon="chat" label={t('side.chat')} active={nav === 'chat'} onClick={onChat} />
+        <NavItem icon="study" label={t('side.study')} active={nav === 'study'} onClick={onStudy} />
         <NavItem icon="users" label={t('side.team')} active={nav === 'team'} onClick={onTeams} />
         <NavItem icon="sparkles" label={t('side.agents')} active={nav === 'agents'} onClick={onAgents} />
         <NavItem icon="clock" label={t('side.automations')} active={nav === 'automations'} onClick={onAutomations} />

@@ -18,6 +18,10 @@ import io.openharness.mobile.data.Integration
 import io.openharness.mobile.data.Prompts
 import io.openharness.mobile.data.ProviderInput
 import io.openharness.mobile.data.SecretStore
+import io.openharness.mobile.data.Study
+import io.openharness.mobile.data.StudyItem
+import io.openharness.mobile.data.StudyKind
+import io.openharness.mobile.data.StudyParseException
 import io.openharness.mobile.data.Team
 import io.openharness.mobile.data.VeilleScheduler
 import io.openharness.mobile.net.IntegrationTarget
@@ -54,7 +58,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
-enum class Screen { CHAT, TEAM, REMOTE, SETTINGS }
+enum class Screen { CHAT, STUDY, TEAM, REMOTE, SETTINGS }
 
 /** State of the LAN remote-control server (another device drives the chat). */
 data class RemoteState(
@@ -120,6 +124,15 @@ data class PeerState(
     )
 }
 
+/** Study workspace: generated material, local history and staged files. */
+data class StudyState(
+    val attachments: List<Attachment> = emptyList(),
+    val busy: Boolean = false,
+    val error: String = "",
+    val current: StudyItem? = null,
+    val history: List<StudyItem> = emptyList()
+)
+
 data class UiState(
     val data: AppData = AppData(),
     val screen: Screen = Screen.CHAT,
@@ -149,6 +162,8 @@ data class UiState(
     val modelsLoading: Boolean = false,
     // remote control from another device
     val remote: RemoteState = RemoteState(),
+    // revision sheets, quizzes, flashcards and study plans
+    val study: StudyState = StudyState(),
     // this device driving another one, from inside the app
     val peer: PeerState = PeerState(),
     // in-app update
@@ -192,6 +207,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val themeKey = "ui.theme"
     private val amoledKey = "ui.amoled"
     private val peerKey = "remote.address"
+    private val studyHistoryKey = "study.history.v1"
 
     init {
         viewModelScope.launch { load() }
@@ -200,6 +216,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ── app:init ────────────────────────────────────────────────────────────
     private suspend fun load() {
         val data = db.appData()
+        val savedStudy = Study.decodeHistory(data.settings[studyHistoryKey])
         val stored = data.settings[langKey]
         val lang = when (stored) {
             "en" -> Lang.EN
@@ -221,6 +238,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 autoModel = data.settings[autoKey] == "1",
                 manualModel = data.settings[modelKey].orEmpty(),
                 peer = it.peer.copy(address = data.settings[peerKey].orEmpty()),
+                study = it.study.copy(history = savedStudy),
                 agentId = it.agentId.ifEmpty { data.agents.firstOrNull()?.id ?: "" },
                 selectedTeamId = it.selectedTeamId.ifEmpty { data.teams.firstOrNull()?.id ?: "" }
             )
@@ -330,6 +348,144 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun clearAttachments() = _state.update { it.copy(attachments = emptyList()) }
+
+    // ── study workspace ─────────────────────────────────────────────────────
+    /** Reads picked files for the study form (same limits as chat attachments). */
+    fun addStudyAttachments(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val room = AttachmentReader.MAX_FILES - _state.value.study.attachments.size
+            if (room <= 0) {
+                _state.update { it.copy(study = it.study.copy(error = t("chat.attachmentLimit"))) }
+                return@launch
+            }
+            val added = mutableListOf<Attachment>()
+            val problems = mutableListOf<String>()
+            for (uri in uris.take(room)) {
+                try {
+                    added += AttachmentReader.read(context, uri)
+                } catch (e: AttachmentException) {
+                    problems += when (e.reason) {
+                        AttachmentException.Reason.TOO_LARGE ->
+                            t("chat.attachmentTooLarge", mapOf("name" to e.fileName))
+                        AttachmentException.Reason.UNSUPPORTED ->
+                            t("chat.attachmentUnsupported", mapOf("name" to e.fileName))
+                        AttachmentException.Reason.UNREADABLE ->
+                            t("chat.attachmentUnreadable", mapOf("name" to e.fileName))
+                    }
+                } catch (_: Throwable) {
+                    problems += t("chat.attachmentUnreadable")
+                }
+            }
+            val notice = problems.firstOrNull()
+                ?: if (uris.size > room) t("chat.attachmentLimit") else ""
+            _state.update {
+                it.copy(
+                    study = it.study.copy(
+                        attachments = if (added.isNotEmpty()) it.study.attachments + added else it.study.attachments,
+                        error = notice
+                    )
+                )
+            }
+        }
+    }
+
+    fun removeStudyAttachment(index: Int) = _state.update {
+        it.copy(study = it.study.copy(attachments = it.study.attachments.filterIndexed { i, _ -> i != index }))
+    }
+
+    fun clearStudyAttachments() = _state.update {
+        it.copy(study = it.study.copy(attachments = emptyList()))
+    }
+
+    fun openStudyItem(item: StudyItem) = _state.update {
+        it.copy(study = it.study.copy(current = item, error = "", attachments = emptyList()))
+    }
+
+    fun deleteStudyItem(id: String) = viewModelScope.launch {
+        val updated = _state.value.study.history.filterNot { it.id == id }
+        runCatching { db.setSetting(studyHistoryKey, Study.encodeHistory(updated)) }
+        _state.update { current ->
+            val cleared = current.study.current?.id == id
+            current.copy(
+                study = current.study.copy(
+                    history = updated,
+                    current = if (cleared) null else current.study.current
+                )
+            )
+        }
+    }
+
+    /**
+     * Real generation: the configured provider answers the strict JSON prompt,
+     * the answer is normalised by Study, then the material joins the local
+     * history (last 20, persisted in the settings table).
+     */
+    fun generateStudy(
+        kind: StudyKind,
+        topic: String,
+        level: String = "",
+        count: Int? = null,
+        days: Int? = null,
+        notes: String = "",
+        connectionId: String? = null
+    ) = viewModelScope.launch {
+        val s = _state.value
+        val cleanTopic = topic.trim().take(600)
+        if (cleanTopic.isEmpty() || s.study.busy) return@launch
+        val connection = connectionId?.let { id -> s.data.connections.firstOrNull { it.id == id } }
+            ?: s.data.connections.firstOrNull()
+        if (connection == null) {
+            _state.update { it.copy(study = it.study.copy(error = t("study.noConnection"))) }
+            return@launch
+        }
+        val files = s.study.attachments
+        _state.update { it.copy(study = it.study.copy(busy = true, error = "")) }
+        try {
+            val provider = providerForTurn(connection.id)
+            val langCode = if (s.lang == Lang.EN) "en" else "fr"
+            val prompt = Study.buildPrompt(
+                kind = kind,
+                topic = cleanTopic,
+                level = level,
+                count = count ?: 10,
+                days = days ?: 7,
+                notes = notes,
+                lang = langCode
+            )
+            val raw = Providers.complete(
+                provider,
+                listOf(
+                    WireMessage("system", prompt.system),
+                    WireMessage("user", prompt.user, files)
+                ),
+                maxTokens = 8192
+            )
+            val material = Study.parseResponse(kind, raw)
+            val item = StudyItem(
+                id = "${System.currentTimeMillis()}-${java.util.UUID.randomUUID().toString().take(6)}",
+                createdAt = java.time.Instant.now().toString(),
+                topic = cleanTopic,
+                level = level.trim().take(80),
+                model = provider.model,
+                material = material
+            )
+            val history = (listOf(item) + _state.value.study.history).take(Study.HISTORY_LIMIT)
+            runCatching { db.setSetting(studyHistoryKey, Study.encodeHistory(history)) }
+            _state.update {
+                it.copy(study = it.study.copy(busy = false, error = "", current = item, history = history))
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            val message = if (e is StudyParseException) {
+                t(e.messageKey)
+            } else {
+                e.message?.takeIf { it.isNotBlank() } ?: t("study.errorJson")
+            }
+            _state.update { it.copy(study = it.study.copy(busy = false, error = message)) }
+        }
+    }
 
     fun setLang(lang: Lang) = viewModelScope.launch {
         _state.update { it.copy(lang = lang) }

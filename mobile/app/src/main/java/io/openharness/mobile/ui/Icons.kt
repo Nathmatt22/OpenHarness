@@ -7,19 +7,27 @@ import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.Quiz
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Style
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -51,6 +59,14 @@ object HarnessIcons {
         "attach" -> Icons.Filled.AttachFile
         "image" -> Icons.Filled.Image
         "close" -> Icons.Filled.Close
+        "study" -> Icons.Filled.School
+        "quiz" -> Icons.Filled.Quiz
+        "cards" -> Icons.Filled.Style
+        "plan" -> Icons.Filled.CalendarMonth
+        "copy" -> Icons.Filled.ContentCopy
+        "share" -> Icons.Filled.Share
+        "delete" -> Icons.Filled.Delete
+        "refresh" -> Icons.Filled.Refresh
         else -> Icons.Filled.AutoAwesome
     }
 
