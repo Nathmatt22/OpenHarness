@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { PapIcon } from './icons';
 import { inline } from './markdown';
 import { api, type Attachment, type Connection, type StudyKind, type StudyMaterial } from './types';
-import { studyToMarkdown } from '../../shared/study';
+import { STUDY_LEVELS, normalizeStudyLevel, studyLevelKey, studyToMarkdown } from '../../shared/study';
 import type { Lang, TFunction } from './i18n';
 import './study.css';
 
@@ -25,14 +25,7 @@ const KINDS: { kind: StudyKind; icon: string; label: string; hint: string; actio
   { kind: 'plan', icon: 'plan', label: 'study.kindPlan', hint: 'study.kindPlanHint', action: 'study.generatePlan' }
 ];
 
-const LEVELS = [
-  { value: '', key: 'study.levelAny' },
-  { value: 'Collège', key: 'study.levelCollege' },
-  { value: 'Lycée', key: 'study.levelLycee' },
-  { value: 'Licence', key: 'study.levelLicence' },
-  { value: 'Master', key: 'study.levelMaster' },
-  { value: 'Concours ou examen', key: 'study.levelConcours' }
-];
+const LEVELS = STUDY_LEVELS;
 
 const EXAMPLES: { kind: StudyKind; label: string; topic: string; count?: number; days?: number }[] = [
   { kind: 'sheet', label: 'study.example1Label', topic: 'study.example1Topic' },
@@ -55,7 +48,9 @@ function loadHistory(): StudyItem[] {
   try {
     const raw = localStorage.getItem(HISTORY_KEY);
     const parsed: unknown = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed.filter(isStudyItem).slice(0, HISTORY_LIMIT) : [];
+    return Array.isArray(parsed)
+      ? parsed.filter(isStudyItem).map((item) => ({ ...item, level: normalizeStudyLevel(item.level) })).slice(0, HISTORY_LIMIT)
+      : [];
   } catch {
     return [];
   }
@@ -115,11 +110,18 @@ export function StudyPage({ connections, lang, t, onSettings }: {
     [connections, connectionId]
   );
   const activeKind = kindMeta(kind);
+  // Keep saved old levels (Collège/Lycée) readable in the dropdown.
+  const levelOptions = useMemo(() => {
+    if (!level || LEVELS.some((item) => item.value === level)) return LEVELS;
+    const key = studyLevelKey(level);
+    return key ? [...LEVELS, { value: level, key }] : [...LEVELS, { value: level, key: '' }];
+  }, [level]);
 
   const openItem = (item: StudyItem) => {
     setCurrent(item);
     setKind(item.material.kind);
     setTopic(item.topic || item.material.title);
+    setLevel(normalizeStudyLevel(item.level));
     setNotes('');
     setAttachments([]);
     setError('');
@@ -275,7 +277,7 @@ export function StudyPage({ connections, lang, t, onSettings }: {
               <label className="study-field">
                 {t('study.level')}
                 <select className="field" value={level} onChange={(e) => setLevel(e.target.value)}>
-                  {LEVELS.map((item) => <option key={item.key} value={item.value}>{t(item.key)}</option>)}
+                  {levelOptions.map((item) => <option key={item.value || 'any'} value={item.value}>{item.key ? t(item.key) : item.value}</option>)}
                 </select>
               </label>
               {kind === 'plan' ? (

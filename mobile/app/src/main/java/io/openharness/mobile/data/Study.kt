@@ -107,6 +107,33 @@ class StudyParseException(val messageKey: String) : Exception(messageKey)
 object Study {
     const val HISTORY_LIMIT = 20
 
+    /** Unaccented spellings and old broad levels mapped to a readable saved value. */
+    private val LEVEL_ALIASES = mapOf(
+        "6eme" to "6ème",
+        "5eme" to "5ème",
+        "4eme" to "4ème",
+        "3eme" to "3ème",
+        "1ere" to "1ère",
+        "collège" to "Collège",
+        "college" to "Collège",
+        "middle school" to "Collège",
+        "lycée" to "Lycée",
+        "lycee" to "Lycée",
+        "high school" to "Lycée"
+    )
+
+    /** Convert a saved level to its stable value; old lycée/collège values stay readable. */
+    fun normalizeLevel(raw: String): String {
+        val level = raw.trim().take(80)
+        if (level.isEmpty()) return ""
+        val lower = level.lowercase()
+        val canonical = listOf(
+            "6ème", "5ème", "4ème", "3ème", "2nde", "1ère", "Terminale",
+            "Licence", "Master", "Concours ou examen"
+        ).firstOrNull { it.lowercase() == lower }
+        return canonical ?: LEVEL_ALIASES[lower] ?: level
+    }
+
     private val studySystem = listOf(
         "Tu es un professeur particulier expérimenté. Tu crées des supports de révision exacts, clairs et adaptés au niveau demandé.",
         "Tu réponds UNIQUEMENT par un objet JSON valide : aucun texte avant ou après, aucune balise Markdown, aucun commentaire.",
@@ -613,7 +640,7 @@ object Study {
                     id = obj.optString("id").ifEmpty { "study-$index" },
                     createdAt = obj.optString("createdAt"),
                     topic = obj.optString("topic"),
-                    level = obj.optString("level"),
+                    level = normalizeLevel(obj.optString("level")),
                     model = obj.optString("model"),
                     material = material
                 )

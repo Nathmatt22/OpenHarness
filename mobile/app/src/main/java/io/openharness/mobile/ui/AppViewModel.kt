@@ -447,7 +447,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val prompt = Study.buildPrompt(
                 kind = kind,
                 topic = cleanTopic,
-                level = level,
+                level = Study.normalizeLevel(level),
                 count = count ?: 10,
                 days = days ?: 7,
                 notes = notes,
@@ -466,7 +466,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 id = "${System.currentTimeMillis()}-${java.util.UUID.randomUUID().toString().take(6)}",
                 createdAt = java.time.Instant.now().toString(),
                 topic = cleanTopic,
-                level = level.trim().take(80),
+                level = Study.normalizeLevel(level),
                 model = provider.model,
                 material = material
             )

@@ -78,12 +78,71 @@ export interface StudyRequest {
   lang?: StudyLang;
 }
 
+export interface StudyLevelOption {
+  value: string;
+  key: string;
+}
+
+/** Levels offered in the study form. Values stay in French so saved history keeps a stable key. */
+export const STUDY_LEVELS: StudyLevelOption[] = [
+  { value: '', key: 'study.levelAny' },
+  { value: '6ème', key: 'study.level6eme' },
+  { value: '5ème', key: 'study.level5eme' },
+  { value: '4ème', key: 'study.level4eme' },
+  { value: '3ème', key: 'study.level3eme' },
+  { value: '2nde', key: 'study.level2nde' },
+  { value: '1ère', key: 'study.level1ere' },
+  { value: 'Terminale', key: 'study.levelTerminale' },
+  { value: 'Licence', key: 'study.levelLicence' },
+  { value: 'Master', key: 'study.levelMaster' },
+  { value: 'Concours ou examen', key: 'study.levelConcours' }
+];
+
+/** Old broad levels kept readable in saved history. */
+const LEGACY_STUDY_LEVELS: Record<string, { value: string; key: string }> = {
+  'collège': { value: 'Collège', key: 'study.levelCollege' },
+  'college': { value: 'Collège', key: 'study.levelCollege' },
+  'middle school': { value: 'Collège', key: 'study.levelCollege' },
+  'lycée': { value: 'Lycée', key: 'study.levelLycee' },
+  'lycee': { value: 'Lycée', key: 'study.levelLycee' },
+  'high school': { value: 'Lycée', key: 'study.levelLycee' }
+};
+
+/** Unaccented spellings accepted for saved class levels. */
+const LEVEL_ALIASES: Record<string, string> = {
+  '6eme': '6ème', '5eme': '5ème', '4eme': '4ème', '3eme': '3ème', '1ere': '1ère'
+};
+
+/**
+ * Convert a saved level to its stable value. Canonical class values are kept,
+ * old lycée/collège values are mapped to their legacy value (readable in the UI)
+ * and unknown values are preserved as trimmed text.
+ */
+export function normalizeStudyLevel(value: unknown): string {
+  const level = String(value ?? '').trim().slice(0, 80);
+  if (!level) return '';
+  const lower = level.toLowerCase();
+  const canonical = STUDY_LEVELS.find((entry) => entry.value.toLowerCase() === lower);
+  if (canonical) return canonical.value;
+  return LEVEL_ALIASES[lower] ?? LEGACY_STUDY_LEVELS[lower]?.value ?? level;
+}
+
+/** Translation key for a saved level, including old lycée/collège values. */
+export function studyLevelKey(value: string): string | null {
+  const normalized = normalizeStudyLevel(value);
+  if (!normalized) return 'study.levelAny';
+  const canonical = STUDY_LEVELS.find((entry) => entry.value === normalized);
+  if (canonical) return canonical.key;
+  const legacy = Object.values(LEGACY_STUDY_LEVELS).find((entry) => entry.value === normalized);
+  return legacy?.key ?? null;
+}
+
 /** Clamp the user's request to the ranges the UI supports. */
 export function normalizeStudyRequest(input: Partial<StudyRequest>): StudyRequest {
   const kinds: StudyKind[] = ['sheet', 'quiz', 'flashcards', 'plan'];
   const kind = kinds.includes(input.kind as StudyKind) ? (input.kind as StudyKind) : 'sheet';
   const topic = String(input.topic ?? '').trim().slice(0, 600);
-  const level = String(input.level ?? '').trim().slice(0, 80);
+  const level = normalizeStudyLevel(input.level);
   const notes = String(input.notes ?? '').trim().slice(0, 30_000);
   const count = Math.min(20, Math.max(3, Math.round(Number(input.count) || 10)));
   const days = Math.min(30, Math.max(1, Math.round(Number(input.days) || 7)));

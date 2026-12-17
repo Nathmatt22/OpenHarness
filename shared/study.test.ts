@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  buildStudyPrompt, normalizeStudyRequest, parseStudyResponse, studyToMarkdown
+  STUDY_LEVELS, buildStudyPrompt, normalizeStudyRequest, normalizeStudyLevel, parseStudyResponse,
+  studyLevelKey, studyToMarkdown
 } from './study';
 
 describe('study workspace helpers', () => {
@@ -12,6 +13,22 @@ describe('study workspace helpers', () => {
     expect(prompt.system).toContain('JSON valide');
     expect(prompt.user).toContain('exactement 20 questions');
     expect(prompt.user).toContain('English');
+  });
+
+  it('offers school classes and migrates old levels without losing them', () => {
+    const values = STUDY_LEVELS.map((entry) => entry.value);
+    expect(values).toContain('6ème');
+    expect(values).toContain('Terminale');
+    expect(values).not.toContain('Collège');
+    expect(values).not.toContain('Lycée');
+    expect(normalizeStudyLevel('Collège')).toBe('Collège');
+    expect(normalizeStudyLevel('Lycée')).toBe('Lycée');
+    expect(normalizeStudyLevel('6eme')).toBe('6ème');
+    expect(normalizeStudyLevel('6ème')).toBe('6ème');
+    expect(normalizeStudyLevel(' 2nde ')).toBe('2nde');
+    expect(studyLevelKey('Lycée')).toBe('study.levelLycee');
+    expect(studyLevelKey('Terminale')).toBe('study.levelTerminale');
+    expect(normalizeStudyRequest({ topic: 'Maths', level: 'Collège' }).level).toBe('Collège');
   });
 
   it('parses a fenced quiz and resolves a letter answer', () => {

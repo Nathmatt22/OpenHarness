@@ -73,6 +73,27 @@ private data class StudyExample(
     val days: Int? = null
 )
 
+private val STUDY_LEVELS = listOf(
+    "" to "study.levelAny",
+    "6ème" to "study.level6eme",
+    "5ème" to "study.level5eme",
+    "4ème" to "study.level4eme",
+    "3ème" to "study.level3eme",
+    "2nde" to "study.level2nde",
+    "1ère" to "study.level1ere",
+    "Terminale" to "study.levelTerminale",
+    "Licence" to "study.levelLicence",
+    "Master" to "study.levelMaster",
+    "Concours ou examen" to "study.levelConcours"
+)
+
+/** Old broad levels kept readable when a saved history item uses them. */
+private fun legacyLevelKey(level: String): String? = when (level.lowercase()) {
+    "collège", "college", "middle school" -> "study.levelCollege"
+    "lycée", "lycee", "high school" -> "study.levelLycee"
+    else -> null
+}
+
 private val STUDY_EXAMPLES = listOf(
     StudyExample(StudyKind.SHEET, "study.example1Label", "study.example1Topic"),
     StudyExample(StudyKind.QUIZ, "study.example2Label", "study.example2Topic", count = 10),
@@ -156,14 +177,13 @@ fun StudyScreen(state: UiState, vm: AppViewModel) {
         }
     }
 
-    val levelOptions = listOf(
-        "" to vm.t("study.levelAny"),
-        "Collège" to vm.t("study.levelCollege"),
-        "Lycée" to vm.t("study.levelLycee"),
-        "Licence" to vm.t("study.levelLicence"),
-        "Master" to vm.t("study.levelMaster"),
-        "Concours ou examen" to vm.t("study.levelConcours")
-    )
+    val levelOptions = buildList {
+        STUDY_LEVELS.forEach { (value, key) -> add(value to vm.t(key)) }
+        if (level.isNotEmpty() && STUDY_LEVELS.none { it.first == level }) {
+            val key = legacyLevelKey(level)
+            add(level to if (key != null) vm.t(key) else level)
+        }
+    }
     val countOptions = remember { listOf(5, 10, 15, 20).map { it.toString() to it.toString() } }
     val dayOptions = listOf(3, 5, 7, 14, 21).map {
         it.toString() to vm.t("study.daysValue", mapOf("count" to it.toString()))
@@ -386,11 +406,11 @@ fun StudyScreen(state: UiState, vm: AppViewModel) {
                                 val quizTopic = item.topic.ifBlank { item.material.title }
                                 kind = StudyKind.QUIZ
                                 topic = quizTopic
-                                level = item.level
+                                level = Study.normalizeLevel(item.level)
                                 vm.generateStudy(
                                     kind = StudyKind.QUIZ,
                                     topic = quizTopic,
-                                    level = item.level,
+                                    level = Study.normalizeLevel(item.level),
                                     count = 10,
                                     notes = notes,
                                     connectionId = activeConnectionId
@@ -432,7 +452,7 @@ fun StudyScreen(state: UiState, vm: AppViewModel) {
                 StudyHistoryRow(item, active, lang, tokens, vm) {
                     kind = item.material.kind
                     topic = item.topic.ifBlank { item.material.title }
-                    level = item.level
+                    level = Study.normalizeLevel(item.level)
                     notes = ""
                     copiedId = null
                     vm.openStudyItem(item)
