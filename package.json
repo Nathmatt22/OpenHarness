@@ -1,6 +1,6 @@
 {
   "name": "openharness",
-  "version": "0.9.35",
+  "version": "0.9.36",
   "private": true,
   "description": "One Platform. Multiple AI Agents.",
   "main": "dist-electron/electron/main.js",
