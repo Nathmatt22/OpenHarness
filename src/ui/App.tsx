@@ -216,8 +216,8 @@ export default function App() {
   };
 
   /** Artifact panel: ask the agent to rewrite the page it just produced. */
-  const reviseArtifact = async (instruction: string) => {
-    await runTurn(t('artifact.revisePrompt', { instruction }), []);
+  const reviseArtifact = async (instruction: string, lang?: string) => {
+    await runTurn(t(lang === 'design' ? 'design.revisePrompt' : 'artifact.revisePrompt', { instruction }), []);
   };
 
   const stop = async () => {
@@ -474,7 +474,7 @@ export default function App() {
               onReloadMessages={async () => {
                 if (conversationId) setMessages(await api()('conversation:messages', { id: conversationId }));
               }}
-              onReviseArtifact={(instruction) => { void reviseArtifact(instruction); }}
+              onReviseArtifact={(instruction, lang) => { void reviseArtifact(instruction, lang); }}
               connections={data.connections}
               connectionId={currentConnection?.id ?? ''}
               onConnectionChange={setConnectionId}

@@ -9,10 +9,26 @@ package io.openharness.mobile.data
  */
 object Prompts {
     val responseStyle: String = listOf(
-        "Un artefact est un bloc ```html (ou ```svg) que l’application affiche avec un aperçu. " +
+        "Un artefact est un bloc ```html (ou ```svg, ou ```ohdesign pour un design vectoriel) que " +
+            "l’application affiche avec un aperçu. " +
             "Ne produis un artefact que si l’utilisateur demande explicitement une page, une interface, " +
             "un visuel ou un aperçu. Pour tout le reste — question, explication, calcul, texte, analyse, " +
-            "code à intégrer dans un projet — réponds normalement en texte, sans bloc ```html ni ```svg.",
+            "code à intégrer dans un projet — réponds normalement en texte, sans bloc ```html, ```svg ni ```ohdesign.",
+        "Quand l’utilisateur demande un logo, une illustration, une affiche, un motif ou tout design " +
+            "vectoriel (par exemple « fais un logo pour une marque de chaussettes »), réponds avec UN seul " +
+            "bloc ```ohdesign : du JSON OpenHarness Design, jamais une image aplatie ni un SVG monolithique. " +
+            "Chaque forme, tracé, texte et couleur est un élément séparé et modifiable.",
+        "Format ```ohdesign : {\"format\":\"openharness-design\",\"version\":1,\"title\":\"…\"," +
+            "\"canvas\":{\"width\":512,\"height\":512,\"background\":null},\"elements\":[…]}. " +
+            "background null = fond transparent. Chaque élément a un id unique et un type : " +
+            "\"rect\" (x, y = coin haut gauche, width, height), \"ellipse\" (x, y = centre, rx, ry), " +
+            "\"path\" (d en coordonnées locales, x, y = translation) ou \"text\" (x, y, text, fontSize, " +
+            "fontWeight, fontFamily, textAnchor start|middle|end). Champs communs : fill, stroke, " +
+            "strokeWidth, opacity, name. Exemple : {\"id\":\"fond\",\"type\":\"rect\",\"x\":0,\"y\":0," +
+            "\"width\":512,\"height\":512,\"fill\":\"#f4efe6\"} ; {\"id\":\"titre\",\"type\":\"text\"," +
+            "\"x\":256,\"y\":430,\"text\":\"CHAUSSETTES\",\"fontSize\":36,\"fontWeight\":700," +
+            "\"textAnchor\":\"middle\",\"fill\":\"#1f2937\"}. Utilise des couleurs hexadécimales, " +
+            "des ids lisibles et des formes simples bien séparées. Un court texte autour du bloc suffit.",
         "Quand l’utilisateur demande explicitement une interface, une page, un visuel ou un petit outil " +
             "(chronomètre, calculatrice, tableau de bord, jeu simple…), réponds avec UN seul bloc ```html " +
             "autonome : HTML, CSS et JavaScript dans le même fichier. N’utilise ni React, ni JSX/TSX, " +

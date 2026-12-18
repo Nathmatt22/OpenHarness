@@ -20,6 +20,10 @@ repository root.
   stays available for a computer.
 - **Automatic model mode**: asks the configured API for its model list and picks the strongest
   general-purpose chat model, falling back to the configured Model ID when the list is unavailable.
+- **AI vector designs**: ask for a logo or an illustration and the agent answers with a structured
+  `.ohdesign.json` document (```` ```ohdesign ```` block). In-app editor: select and drag elements,
+  change colour or text, delete, then export the project file, SVG or transparent PNG through the
+  Android share sheet. Same format as the desktop edition — see [docs/DESIGN.md](../docs/DESIGN.md).
 - **Material You by default**: Material 3 surfaces, pills, tonal cards and 28 dp dialogs across every
   screen, with dynamic wallpaper colours on Android 12+ and a Material 3 baseline palette otherwise.
   Three more interface themes come with dark and light variants: OpenHarness, **Claude**

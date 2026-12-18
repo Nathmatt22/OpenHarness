@@ -66,6 +66,7 @@ Renderer has `contextIsolation`, `sandbox`, and `nodeIntegration: false`; preloa
 - [docs/AGENTS.md](docs/AGENTS.md)
 - [docs/ORCHESTRATOR.md](docs/ORCHESTRATOR.md)
 - [docs/VME.md](docs/VME.md) — environnements virtuels d'équipe (PC virtuel)
+- [docs/DESIGN.md](docs/DESIGN.md) — design vectoriel généré par l'IA (format `.ohdesign.json`, éditeur, exports SVG/PNG)
 - [docs/AGENT.md](docs/AGENT.md) — agent de code : projet, outils, checkpoints, recherche web
 - [mobile/README.md](mobile/README.md) — édition Android native (Kotlin + Compose)
 

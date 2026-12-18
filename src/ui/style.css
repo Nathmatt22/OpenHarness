@@ -1539,3 +1539,93 @@ textarea.field { resize: vertical; min-height: 84px; line-height: 1.55; }
 .app.material .study-progress span { background: var(--accent); }
 .app.material .study-generate, .app.material .study-card-mark .btn { border-radius: 20px; }
 .app.material .usage-totals div { border-radius: 12px; }
+
+/* ── Vector design editor (```ohdesign artifacts) ───────────────────── */
+.artifact-design-error {
+  height: 100%; display: grid; place-items: center; padding: 24px;
+  background: var(--surface); color: var(--text-2);
+  font: 500 13px var(--font-sans); text-align: center;
+}
+.design-editor {
+  display: flex; height: 100%; min-height: 0;
+  background: var(--surface); color: var(--text);
+}
+.design-side {
+  width: 232px; flex-shrink: 0; min-height: 0; overflow: auto;
+  display: flex; flex-direction: column; gap: 8px;
+  padding: 12px; border-right: 1px solid var(--line);
+  background: var(--surface-2);
+}
+.design-export { display: flex; flex-wrap: wrap; gap: 6px; }
+.design-export .btn { padding: 5px 9px; font-size: 11.5px; }
+.design-section-title {
+  margin-top: 4px; color: var(--text-3);
+  font: 600 10.5px var(--font-sans); text-transform: uppercase; letter-spacing: .05em;
+}
+.design-layers { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+.design-layer {
+  width: 100%; display: flex; align-items: center; gap: 7px;
+  padding: 6px 8px; border: 1px solid transparent; border-radius: 8px;
+  background: transparent; color: var(--text); cursor: pointer;
+  font: 500 12px var(--font-sans); text-align: left;
+}
+.design-layer:hover { background: var(--surface-3, var(--surface)); }
+.design-layer.active { background: var(--surface); border-color: var(--accent); }
+.design-swatch {
+  width: 12px; height: 12px; flex-shrink: 0; border-radius: 3px;
+  border: 1px solid var(--line-strong); background-clip: padding-box;
+}
+.design-layer-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.design-layer-type { color: var(--text-3); font-size: 10px; flex-shrink: 0; }
+.design-empty { padding: 8px; color: var(--text-3); font: 400 12px var(--font-sans); }
+.design-inspector {
+  display: flex; flex-direction: column; gap: 6px;
+  padding-top: 8px; border-top: 1px solid var(--line);
+}
+.design-field {
+  display: flex; align-items: center; gap: 8px;
+  color: var(--text-2); font: 500 11.5px var(--font-sans);
+}
+.design-field > span { width: 74px; flex-shrink: 0; }
+.design-field input[type="text"],
+.design-field input[type="number"] {
+  flex: 1; min-width: 0; padding: 5px 7px; outline: none;
+  border: 1px solid var(--line-strong); border-radius: 8px;
+  background: var(--surface); color: var(--text); font: 500 12px var(--font-sans);
+}
+.design-field input[type="text"]:focus,
+.design-field input[type="number"]:focus { border-color: var(--accent); }
+.design-field input[type="color"] {
+  width: 42px; height: 26px; padding: 0; border: 1px solid var(--line-strong);
+  border-radius: 8px; background: var(--surface); cursor: pointer;
+}
+.design-delete { margin-top: 4px; color: var(--danger); }
+.design-stage {
+  flex: 1; min-width: 0; min-height: 0; padding: 20px;
+  display: grid; place-items: center; overflow: auto;
+  background-color: #fff;
+  background-image:
+    linear-gradient(45deg, #ececec 25%, transparent 25%),
+    linear-gradient(-45deg, #ececec 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #ececec 75%),
+    linear-gradient(-45deg, transparent 75%, #ececec 75%);
+  background-size: 16px 16px;
+  background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+}
+.design-canvas {
+  width: 100%; max-width: 100%; max-height: 100%;
+  max-height: min(100%, 70vh); touch-action: none; user-select: none;
+  cursor: default;
+}
+.design-canvas svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.design-canvas svg [data-oh-el] { cursor: move; }
+.design-canvas svg [data-oh-el]:hover { filter: drop-shadow(0 0 1px var(--accent)); }
+.design-canvas svg [data-oh-selected="1"] { outline: 2px dashed var(--accent); outline-offset: 3px; }
+.app.material .design-side { background: var(--surface-2); }
+.app.material .design-layer { border-radius: 16px; }
+.app.material .design-field input[type="text"],
+.app.material .design-field input[type="number"] { border-radius: 12px; }
+@media (max-width: 720px) {
+  .design-editor { flex-direction: column-reverse; }
+  .design-side { width: 100%; max-height: 46%; border-right: 0; border-top: 1px solid var(--line); }
+}

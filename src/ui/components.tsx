@@ -393,7 +393,7 @@ export function ChatView({ agent, agents, onAgent, messages, streaming, busy, er
   /** Reload the persisted messages after an artifact edit. */
   onReloadMessages?: () => Promise<void>;
   /** Ask the agent for a revised artifact page. */
-  onReviseArtifact?: (instruction: string) => void;
+  onReviseArtifact?: (instruction: string, lang?: string) => void;
   connections: Connection[]; connectionId: string; onConnectionChange: (id: string) => void; hasConnections: boolean;
   activity?: { agentId?: string; activity: Activity };
   steps?: AgentStep[];
@@ -712,7 +712,7 @@ export function ChatView({ agent, agents, onAgent, messages, streaming, busy, er
             await api()('artifact:save', { messageId: artifact.messageId, index: artifact.part.index, code });
             await onReloadMessages?.();
           } : undefined}
-          onRegenerate={onReviseArtifact ? (instruction) => { setArtifact(null); onReviseArtifact(instruction); } : undefined}
+          onRegenerate={onReviseArtifact ? (instruction, lang) => { setArtifact(null); onReviseArtifact(instruction, lang); } : undefined}
           t={t}
         />
       )}

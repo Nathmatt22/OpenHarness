@@ -7,7 +7,9 @@
  * edited artifact is persisted by rewriting that one fence (replaceArtifactCode).
  */
 
-export type ArtifactLanguage = 'html' | 'svg';
+import { designFileBase, designPreviewDocument, designTitle, tryParseDesign } from './design';
+
+export type ArtifactLanguage = 'html' | 'svg' | 'design';
 
 /** Plain Markdown between two artifacts, rendered as usual. */
 export interface MessageTextPart { type: 'text'; value: string; }
@@ -28,7 +30,13 @@ export interface MessageArtifactPart {
 
 export type MessagePart = MessageTextPart | MessageArtifactPart;
 
-const ARTIFACT_LANGS = new Set(['html', 'htm', 'svg']);
+const ARTIFACT_LANGS = new Set(['html', 'htm', 'svg', 'ohdesign']);
+
+function artifactLang(lang: string): ArtifactLanguage {
+  if (lang === 'svg') return 'svg';
+  if (lang === 'ohdesign') return 'design';
+  return 'html';
+}
 
 /** Language of a fence line, '' for a bare ``` fence, null when it is not one. */
 function fenceLang(line: string): string | null {
@@ -93,8 +101,8 @@ export function extractArtifacts(source: string, idPrefix = 'artifact'): Message
         type: 'artifact',
         id: `${idPrefix}:${count}`,
         index: count,
-        lang: lang === 'svg' ? 'svg' : 'html',
-        title: artifactTitle(body),
+        lang: artifactLang(lang),
+        title: lang === 'ohdesign' ? designTitle(body) : artifactTitle(body),
         code: body,
         open: !closed
       });
@@ -145,6 +153,14 @@ export function replaceArtifactCode(source: string, index: number, code: string)
 /** Document handed to the sandboxed iframe (SVG gets a minimal centred host page). */
 export function artifactDocument(part: Pick<MessageArtifactPart, 'lang' | 'code'>): string {
   if (part.lang === 'html') return part.code;
+  if (part.lang === 'design') {
+    const parsed = tryParseDesign(part.code);
+    if (parsed.ok) return designPreviewDocument(parsed.project);
+    return '<!doctype html><html><head><meta charset="utf-8"><style>'
+      + 'html,body{margin:0;height:100%;display:grid;place-items:center;background:#fff;'
+      + 'font:13px sans-serif;color:#555;padding:16px;text-align:center}</style></head><body>'
+      + escapePreviewError(parsed.error) + '</body></html>';
+  }
   return '<!doctype html><html><head><meta charset="utf-8">'
     + '<style>html,body{margin:0;height:100%;display:grid;place-items:center;background:#fff}'
     + 'svg{max-width:100%;max-height:100%}</style></head><body>'
@@ -154,10 +170,15 @@ export function artifactDocument(part: Pick<MessageArtifactPart, 'lang' | 'code'
 
 /** File name for the download and "open in browser" actions. */
 export function artifactFileName(part: Pick<MessageArtifactPart, 'lang' | 'title'>): string {
+  if (part.lang === 'design') return `${designFileBase(part.title)}.ohdesign.json`;
   const base = part.title
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 48);
   return `${base || 'artifact'}.${part.lang === 'svg' ? 'svg' : 'html'}`;
+}
+
+function escapePreviewError(text: string): string {
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
