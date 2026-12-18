@@ -12,8 +12,8 @@ android {
         applicationId = "io.openharness.mobile"
         minSdk = 24 // Android 7.0 (Nougat); 7.1 is API 25 and is covered too.
         targetSdk = 34
-        versionCode = 49
-        versionName = "0.9.33"
+        versionCode = 51
+        versionName = "0.9.35"
     }
 
     // One key for every build, committed on purpose: the in-app updater replaces
@@ -99,4 +99,8 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
+
+    testImplementation("junit:junit:4.13.2")
+    // Real org.json in JVM tests (android.jar only ships stubs).
+    testImplementation("org.json:json:20240303")
 }

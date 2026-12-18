@@ -134,8 +134,8 @@ export function TeamChatView({ teams, agents, vmes, teamConversations, activeId,
   };
 
   /** Artifact panel: ask the team to rewrite the page it just produced. */
-  const reviseArtifact = async (instruction: string) => {
-    await runTurn(t('artifact.revisePrompt', { instruction }), []);
+  const reviseArtifact = async (instruction: string, lang?: string) => {
+    await runTurn(t(lang === 'design' ? 'design.revisePrompt' : 'artifact.revisePrompt', { instruction }), []);
   };
 
   const stop = () => onStop();
@@ -396,7 +396,7 @@ export function TeamChatView({ teams, agents, vmes, teamConversations, activeId,
             await api()('artifact:save', { messageId: artifact.messageId, index: artifact.part.index, code });
             setMessages(await api()('teamchat:messages', { id: activeId }));
           } : undefined}
-          onRegenerate={(instruction) => { setArtifact(null); void reviseArtifact(instruction); }}
+          onRegenerate={(instruction, lang) => { setArtifact(null); void reviseArtifact(instruction, lang); }}
           t={t}
         />
       )}

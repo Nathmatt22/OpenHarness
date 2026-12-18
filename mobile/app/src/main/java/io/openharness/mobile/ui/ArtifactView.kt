@@ -52,6 +52,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.openharness.mobile.ui.theme.Tokens
 import io.openharness.mobile.util.Artifacts
+import io.openharness.mobile.util.Design
 import io.openharness.mobile.util.MessagePart
 
 /**
@@ -251,8 +252,11 @@ fun ArtifactDialog(
     t: (String) -> String,
     onDismiss: () -> Unit
 ) {
+    val isDesign = part.lang == "design"
     var tab by remember(part.index) { mutableStateOf(0) }
     var copied by remember(part.index) { mutableStateOf(false) }
+    var designProject by remember(part.index) { mutableStateOf(if (isDesign) Design.tryParse(part.code) else null) }
+    var designError by remember(part.index) { mutableStateOf("") }
     val clipboard = LocalClipboardManager.current
     val webView = remember { mutableStateOf<WebView?>(null) }
 
@@ -297,8 +301,8 @@ fun ArtifactDialog(
                         .background(tokens.surface2)
                         .padding(2.dp)
                 ) {
-                    ArtifactTab(t("artifact.preview"), tab == 0, tokens) { tab = 0 }
-                    ArtifactTab(t("artifact.code"), tab == 1, tokens) { tab = 1 }
+                    ArtifactTab(if (isDesign) t("design.editor") else t("artifact.preview"), tab == 0, tokens) { tab = 0 }
+                    ArtifactTab(if (isDesign) t("design.source") else t("artifact.code"), tab == 1, tokens) { tab = 1 }
                 }
                 Spacer(Modifier.width(6.dp))
                 Box(
@@ -315,7 +319,43 @@ fun ArtifactDialog(
                 }
             }
 
-            Box(Modifier.fillMaxWidth().weight(1f).background(Color.White)) {
+            if (isDesign) {
+                Box(Modifier.fillMaxWidth().weight(1f).background(tokens.surface)) {
+                    if (tab == 0) {
+                        val current = designProject
+                        if (current != null) {
+                            DesignEditor(
+                                project = current,
+                                tokens = tokens,
+                                t = t,
+                                onChange = { next ->
+                                    designProject = next
+                                    designError = ""
+                                }
+                            )
+                        } else {
+                            Text(
+                                designError.ifEmpty { t("design.invalid") },
+                                color = tokens.text2, fontSize = 12.5.sp,
+                                modifier = Modifier.padding(20.dp)
+                            )
+                        }
+                    } else {
+                        Column(
+                            Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                                .padding(14.dp)
+                        ) {
+                            Text(
+                                designProject?.let { Design.serialize(it) } ?: part.code,
+                                color = tokens.text, fontSize = 12.sp, lineHeight = 17.sp,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        }
+                    }
+                }
+            } else Box(Modifier.fillMaxWidth().weight(1f).background(Color.White)) {
                 if (tab == 0) {
                     AndroidView(
                         modifier = Modifier.fillMaxSize(),
@@ -371,7 +411,7 @@ fun ArtifactDialog(
                     .padding(horizontal = 14.dp, vertical = 8.dp)
             ) {
                 Text(
-                    t("artifact.sandbox"),
+                    if (isDesign) t("design.note") else t("artifact.sandbox"),
                     color = tokens.text3, fontSize = 10.sp,
                     modifier = Modifier.weight(1f)
                 )
@@ -382,7 +422,10 @@ fun ArtifactDialog(
                         .background(tokens.surface)
                         .border(1.dp, tokens.line, RoundedCornerShape(7.dp))
                         .clickable {
-                            clipboard.setText(AnnotatedString(part.code))
+                            val source = if (isDesign) {
+                                designProject?.let { Design.serialize(it) } ?: part.code
+                            } else part.code
+                            clipboard.setText(AnnotatedString(source))
                             copied = true
                         }
                         .padding(horizontal = 10.dp, vertical = 5.dp)

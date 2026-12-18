@@ -31,7 +31,7 @@ sealed class MessagePart {
  * preview runs in an isolated WebView (see ui/ArtifactView.kt).
  */
 object Artifacts {
-    private val artifactLangs = setOf("html", "htm", "svg")
+    private val artifactLangs = setOf("html", "htm", "svg", "ohdesign")
     private val widgetLang = "widget"
     private val fenceLine = Regex("^\\s*```([^\\s`]*)\\s*$")
     private val closingFence = Regex("^\\s*```\\s*$")
@@ -72,8 +72,12 @@ object Artifacts {
                 parts.add(
                     MessagePart.Artifact(
                         index = count,
-                        lang = if (lang == "svg") "svg" else "html",
-                        title = title(body),
+                        lang = when (lang) {
+                            "svg" -> "svg"
+                            "ohdesign" -> "design"
+                            else -> "html"
+                        },
+                        title = if (lang == "ohdesign") Design.title(body) else title(body),
                         code = body,
                         open = !closed
                     )
@@ -124,9 +128,19 @@ object Artifacts {
         return ""
     }
 
-    /** Document loaded by the preview WebView (SVG gets a minimal host page). */
+    /** Document loaded by the preview WebView (SVG and designs get a minimal host page). */
     fun document(part: MessagePart.Artifact): String {
         if (part.lang == "html") return part.code
+        if (part.lang == "design") {
+            val project = Design.tryParse(part.code)
+            if (project != null) return Design.previewDocument(project)
+            val message = runCatching { Design.parse(part.code) }.exceptionOrNull()?.message
+                ?: "Design invalide."
+            return "<!doctype html><html><head><meta charset=\"utf-8\"><style>" +
+                "html,body{margin:0;height:100%;display:grid;place-items:center;background:#fff;" +
+                "font:13px sans-serif;color:#555;padding:16px;text-align:center}</style></head><body>" +
+                Design.escapeXml(message) + "</body></html>"
+        }
         return "<!doctype html><html><head><meta charset=\"utf-8\">"
             .plus("<style>html,body{margin:0;height:100%;display:grid;place-items:center;background:#fff}")
             .plus("svg{max-width:100%;max-height:100%}</style></head><body>")
