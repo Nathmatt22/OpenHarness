@@ -1378,3 +1378,164 @@ textarea.field { resize: vertical; min-height: 84px; line-height: 1.55; }
 
 /* Progressive rendering: rows outside the viewport are not laid out/painted. */
 .message-row { content-visibility: auto; contain-intrinsic-size: auto 120px; }
+
+/* ──────────────────────────────────────────────────────────────────────────
+   Material 3 / Material You identity
+   Same roles as the Android theme: primary / containers / tonal surfaces /
+   outlined fields, pills and 28 px dialogs, in dark and light.
+   ────────────────────────────────────────────────────────────────────────── */
+:root.material-root {
+  --font-sans: Roboto, 'Google Sans', 'Noto Sans', ui-sans-serif, -apple-system, 'Segoe UI', sans-serif;
+  --font-display: var(--font-sans);
+}
+:root.material-root:not(.light-root) {
+  color-scheme: dark;
+  --bg: #141218;
+  --surface: #211f26;
+  --surface-2: #2b2930;
+  --surface-3: #36343b;
+  --line: #49454f;
+  --line-strong: #938f99;
+  --text: #e6e1e5;
+  --text-2: #cac4d0;
+  --text-3: #938f99;
+  --accent: #d0bcff;
+  --accent-ink: #381e72;
+  --accent-soft: #d0bcff1f;
+  --nav-active: #4a4458;
+  --danger: #f2b8b5;
+  --ok: #6dd58c;
+  --warn: #f0c36b;
+  --shadow-1: 0 1px 3px #00000059, 0 8px 24px #0000004d;
+  --m3-primary-container: #4f378b;
+  --m3-on-primary-container: #eaddff;
+  --m3-secondary-container: #4a4458;
+  --m3-on-secondary-container: #e8def8;
+  --m3-tertiary-container: #633b48;
+  --m3-on-tertiary-container: #ffd8e4;
+  --m3-surface-container-lowest: #0f0d13;
+  --m3-surface-container-low: #1d1b20;
+}
+:root.material-root.light-root {
+  color-scheme: light;
+  --bg: #fef7ff;
+  --surface: #f3edf7;
+  --surface-2: #ece6f0;
+  --surface-3: #e6e0e9;
+  --line: #cac4d0;
+  --line-strong: #79747e;
+  --text: #1d1b20;
+  --text-2: #49454f;
+  --text-3: #79747e;
+  --accent: #6750a4;
+  --accent-ink: #ffffff;
+  --accent-soft: #6750a41f;
+  --nav-active: #e8def8;
+  --danger: #b3261e;
+  --ok: #146c2e;
+  --warn: #8a5300;
+  --shadow-1: 0 1px 3px #0000001f, 0 8px 24px #00000014;
+  --m3-primary-container: #eaddff;
+  --m3-on-primary-container: #21005d;
+  --m3-secondary-container: #e8def8;
+  --m3-on-secondary-container: #1d192b;
+  --m3-tertiary-container: #ffd8e4;
+  --m3-on-tertiary-container: #31111d;
+  --m3-surface-container-lowest: #ffffff;
+  --m3-surface-container-low: #f7f2fa;
+}
+/* AMOLED switch still wins on the Material You palette. */
+:root.material-root.amoled-root:not(.light-root) {
+  --bg: #000000;
+  --surface: #0e0d12;
+  --surface-2: #15141a;
+  --surface-3: #1c1a21;
+  --line: #2a2730;
+  --line-strong: #49454f;
+  --shadow-1: none;
+}
+:root.material-root.amoled-root.light-root {
+  --bg: #ffffff;
+  --surface: #ffffff;
+  --surface-2: #f3edf7;
+  --surface-3: #ece6f0;
+  --line: #d8d2dc;
+  --line-strong: #b0aab6;
+  --shadow-1: none;
+}
+
+.app.material { --radius-s: 8px; --radius-m: 16px; --radius-l: 28px; }
+.app.material .btn { border-radius: 20px; padding: 10px 20px; font-weight: 500; letter-spacing: .1px; }
+.app.material .btn-primary:hover { background: color-mix(in srgb, var(--accent) 90%, var(--text)); }
+.app.material .btn-ghost { border-color: var(--line-strong); color: var(--accent); }
+.app.material .btn-ghost:hover { background: var(--accent-soft); color: var(--accent); }
+.app.material .new-chat { height: 48px; border-radius: 24px; font-size: 14px; }
+.app.material .nav-item { border-radius: 24px; padding: 10px 16px; }
+.app.material .nav-item.active { background: var(--nav-active); color: var(--m3-on-secondary-container); }
+.app.material .nav-item.active .pi { color: var(--m3-on-secondary-container); }
+.app.material .history-item, .app.material .folder-head { border-radius: 12px; }
+.app.material .side-theme { border-radius: 12px; font-weight: 500; }
+.app.material .icon-btn { border-radius: 50%; width: 40px; height: 40px; }
+.app.material .page-head { padding: 20px 32px 18px; background: var(--bg); border-bottom-color: var(--line); }
+.app.material .page-head h1 { font-weight: 500; font-size: 24px; letter-spacing: 0; }
+.app.material .page-head p { color: var(--text-2); }
+.app.material .agent-pill { border-radius: 12px; border-color: var(--line); background: transparent; padding: 4px 12px 4px 5px; }
+.app.material .agent-pill.selected { background: var(--nav-active); border-color: transparent; color: var(--m3-on-secondary-container); }
+.app.material .message.user .message-text { background: var(--m3-primary-container); color: var(--m3-on-primary-container); border: 0; border-radius: 18px 18px 4px 18px; padding: 10px 14px; }
+.app.material .message-text.markdown blockquote { background: var(--surface-2); border-left-color: var(--accent); border-radius: 0 12px 12px 0; }
+.app.material .message-text.markdown pre { background: var(--surface-2); border-color: var(--line); border-radius: 12px; }
+.app.material .message-text.markdown code { border-radius: 6px; }
+.app.material .composer { background: var(--surface-2); border: 1px solid transparent; border-radius: 28px; }
+.app.material .composer:focus-within { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.app.material .composer-send { border-radius: 20px; height: 40px; padding: 0 22px; font-weight: 500; }
+.app.material .composer-attach { border-radius: 50%; border-color: transparent; }
+.app.material .select { border-radius: 8px; border-color: var(--line-strong); background-color: transparent; font-weight: 400; }
+.app.material .select.mini:hover { background-color: var(--surface-2); border-color: var(--line); }
+.app.material .lang-picker .select.mini { background-color: var(--surface-2); border-color: transparent; }
+.app.material .field {
+  background: var(--surface-2); border: 1px solid transparent;
+  border-bottom: 1px solid var(--line-strong); border-radius: 10px 10px 4px 4px;
+  padding: 11px 14px;
+}
+.app.material .field:focus { border-color: transparent; border-bottom-color: var(--accent); box-shadow: inset 0 -1px 0 var(--accent); }
+.app.material .card, .app.material .panel, .app.material .agent-card, .app.material .team-chat-side,
+.app.material .team-chat-main, .app.material .artifact-card, .app.material .artifact-inline,
+.app.material .activity-card, .app.material .study-hist, .app.material .study-section,
+.app.material .study-block, .app.material .study-quiz-q, .app.material .study-day {
+  background: var(--surface); border: 1px solid var(--line); box-shadow: none;
+}
+.app.material .card h2, .app.material .panel-head h2, .app.material .study-form h2,
+.app.material .study-result-title h2, .app.material .study-empty h2, .app.material .study-loading h2,
+.app.material .agents-empty h3, .app.material .thread-empty h2 { font-weight: 500; letter-spacing: 0; }
+.app.material .modal { background: var(--surface-2); border: 0; border-radius: 28px; padding: 24px; }
+.app.material .modal h3 { font-weight: 500; font-size: 18px; }
+.app.material .context-menu, .app.material .checkpoint-pop { border-radius: 16px; border: 0; background: var(--surface-2); box-shadow: var(--shadow-1); }
+.app.material .context-item { border-radius: 12px; }
+.app.material .artifact-panel { border-radius: 28px; border: 0; background: var(--surface); }
+.app.material .artifact-tabs { border-radius: 20px; background: var(--surface-3); }
+.app.material .artifact-tabs button { border-radius: 16px; }
+.app.material .artifact-tabs button.active { background: var(--surface); }
+.app.material .modal-option, .app.material .folder-chip, .app.material .status-chip, .app.material .cap-tag,
+.app.material .tchat-agent-chip, .app.material .activity-badge, .app.material .agent-icon-choice,
+.app.material .study-kind, .app.material .study-example, .app.material .study-option, .app.material .study-term,
+.app.material .study-formula, .app.material .study-feedback, .app.material .study-hist,
+.app.material .banner, .app.material .notice, .app.material .endpoint-hint, .app.material .skill-preview,
+.app.material .mission-ready, .app.material .workspace-box { border-radius: 12px; }
+.app.material .settings-nav-item { border-radius: 8px; }
+.app.material .project-btn, .app.material .composer-think { border-radius: 16px; }
+.app.material .switch { width: 52px; height: 32px; border: 2px solid var(--line-strong); background: var(--surface-3); }
+.app.material .switch::after {
+  top: 50%; left: 6px; width: 16px; height: 16px;
+  transform: translateY(-50%); background: var(--line-strong); box-shadow: none;
+}
+.app.material .switch:checked { background: var(--accent); border-color: var(--accent); }
+.app.material .switch:checked::after { width: 24px; height: 24px; left: 23px; background: var(--accent-ink); transform: translateY(-50%); }
+.app.material .study-kind.active, .app.material .study-option:hover:not(:disabled) { border-color: var(--accent); background: var(--accent-soft); }
+.app.material .study-kind.active { color: var(--text); }
+.app.material .study-empty { border-radius: 24px; background: var(--surface); border-color: var(--line); }
+.app.material .study-flashcard { border-radius: 24px; background: var(--surface); border-color: var(--line); }
+.app.material .study-remember, .app.material .study-quiz-done, .app.material .study-cards-done { border-radius: 16px; background: var(--accent-soft); }
+.app.material .study-progress { height: 4px; background: var(--surface-3); }
+.app.material .study-progress span { background: var(--accent); }
+.app.material .study-generate, .app.material .study-card-mark .btn { border-radius: 20px; }
+.app.material .usage-totals div { border-radius: 12px; }

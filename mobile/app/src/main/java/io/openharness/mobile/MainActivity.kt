@@ -31,6 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,7 +42,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -66,6 +69,7 @@ import io.openharness.mobile.ui.theme.HarnessTheme
 import io.openharness.mobile.ui.theme.LocalTokens
 import io.openharness.mobile.ui.theme.ThemeStyle
 import io.openharness.mobile.ui.theme.Tokens
+import androidx.core.view.WindowCompat
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -81,6 +85,17 @@ private fun HarnessApp(vm: AppViewModel = viewModel()) {
     val state by vm.state.collectAsState()
     HarnessTheme(light = state.light, style = state.theme, amoled = state.amoled) {
         val tokens = LocalTokens.current
+        // Material 3 system bars follow the active palette, dark or light.
+        val view = LocalView.current
+        SideEffect {
+            val window = (view.context as? android.app.Activity)?.window ?: return@SideEffect
+            window.statusBarColor = tokens.bg.toArgb()
+            window.navigationBarColor = tokens.bg.toArgb()
+            WindowCompat.getInsetsController(window, view).apply {
+                isAppearanceLightStatusBars = state.light
+                isAppearanceLightNavigationBars = state.light
+            }
+        }
         val drawer = rememberDrawerState(DrawerValue.Closed)
         val scope = rememberCoroutineScope()
         val appContext = LocalContext.current
@@ -204,7 +219,7 @@ private fun Topbar(state: io.openharness.mobile.ui.UiState, vm: AppViewModel, on
             Box(
                 Modifier
                     .size(40.dp)
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(if (tokens.material) CircleShape else RoundedCornerShape(10.dp))
                     .clickable { onMenu() },
                 contentAlignment = Alignment.Center
             ) {
@@ -228,7 +243,7 @@ private fun Topbar(state: io.openharness.mobile.ui.UiState, vm: AppViewModel, on
                 Box(
                     Modifier
                         .size(40.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(if (tokens.material) CircleShape else RoundedCornerShape(10.dp))
                         .clickable { vm.newChat() },
                     contentAlignment = Alignment.Center
                 ) {
@@ -241,7 +256,7 @@ private fun Topbar(state: io.openharness.mobile.ui.UiState, vm: AppViewModel, on
             Box(
                 Modifier
                     .size(40.dp)
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(if (tokens.material) CircleShape else RoundedCornerShape(10.dp))
                     .clickable { vm.go(Screen.SETTINGS) },
                 contentAlignment = Alignment.Center
             ) {
@@ -305,7 +320,7 @@ private fun Sidebar(state: io.openharness.mobile.ui.UiState, vm: AppViewModel, c
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(vertical = 1.dp)
-                    .clip(RoundedCornerShape(9.dp))
+                    .clip(RoundedCornerShape(if (tokens.material) 16.dp else 9.dp))
                     .background(if (active) tokens.surface2 else Color.Transparent)
                     .clickable { vm.selectAgent(agent.id); close() }
                     .padding(horizontal = 10.dp, vertical = 9.dp)
@@ -354,7 +369,7 @@ private fun Sidebar(state: io.openharness.mobile.ui.UiState, vm: AppViewModel, c
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(vertical = 1.dp)
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(if (tokens.material) 20.dp else 8.dp))
                     .background(if (active) tokens.surface2 else Color.Transparent)
                     .clickable { vm.openConversation(conversation.id) }
                     .padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp)
@@ -407,7 +422,7 @@ private fun Sidebar(state: io.openharness.mobile.ui.UiState, vm: AppViewModel, c
         Box(
             Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(8.dp))
+                .clip(RoundedCornerShape(if (tokens.material) 20.dp else 8.dp))
                 .clickable { vm.toggleTheme() }
                 .padding(horizontal = 10.dp, vertical = 8.dp)
         ) {
@@ -433,7 +448,7 @@ private fun SideNavItem(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 1.dp)
-            .clip(RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(if (tokens.material) 20.dp else 8.dp))
             .background(if (active) tokens.accentSoft else Color.Transparent)
             .clickable { onClick() }
             .padding(horizontal = 10.dp, vertical = 10.dp),

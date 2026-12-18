@@ -386,19 +386,24 @@ private fun ThemeCard(state: UiState, vm: AppViewModel) {
         SectionHeader(vm.t("set.theme"), tokens)
         Caption(vm.t("set.themeSub"), tokens)
         Spacer(Modifier.height(10.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ThemeStyle.values().forEach { style ->
-                val label = when (style) {
-                    ThemeStyle.HARNESS -> "OpenHarness"
-                    ThemeStyle.CLAUDE -> "Claude"
-                    ThemeStyle.GPT -> "GPT"
+        ThemeStyle.values().toList().chunked(2).forEachIndexed { index, rowStyles ->
+            if (index > 0) Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                rowStyles.forEach { style ->
+                    val label = when (style) {
+                        ThemeStyle.HARNESS -> "OpenHarness"
+                        ThemeStyle.CLAUDE -> "Claude"
+                        ThemeStyle.GPT -> "GPT"
+                        ThemeStyle.MATERIAL -> vm.t("set.themeMaterial")
+                    }
+                    HarnessButton(
+                        label, tokens,
+                        primary = state.theme == style,
+                        onClick = { vm.setTheme(style) },
+                        modifier = Modifier.weight(1f)
+                    )
                 }
-                HarnessButton(
-                    label, tokens,
-                    primary = state.theme == style,
-                    onClick = { vm.setTheme(style) },
-                    modifier = Modifier.weight(1f)
-                )
+                if (rowStyles.size == 1) Spacer(Modifier.weight(1f))
             }
         }
         Spacer(Modifier.height(8.dp))
@@ -1085,7 +1090,7 @@ fun Field(
             } else {
                 androidx.compose.ui.text.input.VisualTransformation.None
             },
-            shape = RoundedCornerShape(10.dp),
+            shape = RoundedCornerShape(if (tokens.material) 8.dp else 10.dp),
             modifier = Modifier.fillMaxWidth(),
             colors = OutlinedTextFieldDefaults.colors(
                 focusedContainerColor = tokens.surface2,

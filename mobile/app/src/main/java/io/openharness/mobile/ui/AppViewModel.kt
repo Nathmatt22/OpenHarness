@@ -150,7 +150,7 @@ data class UiState(
     val light: Boolean = false,
     val lang: Lang = Lang.FR,
     val drawerOpen: Boolean = false,
-    val theme: ThemeStyle = ThemeStyle.HARNESS,
+    val theme: ThemeStyle = ThemeStyle.MATERIAL,
     val amoled: Boolean = false,
     // automatic model mode: pick the strongest model the API serves
     val autoModel: Boolean = false,
@@ -226,7 +226,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val theme = when (data.settings[themeKey]) {
             "claude" -> ThemeStyle.CLAUDE
             "gpt" -> ThemeStyle.GPT
-            else -> ThemeStyle.HARNESS
+            "harness" -> ThemeStyle.HARNESS
+            else -> ThemeStyle.MATERIAL
         }
         _state.update {
             it.copy(
@@ -498,6 +499,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             ThemeStyle.CLAUDE -> "claude"
             ThemeStyle.GPT -> "gpt"
             ThemeStyle.HARNESS -> "harness"
+            ThemeStyle.MATERIAL -> "material"
         }
         db.setSetting(themeKey, stored)
     }

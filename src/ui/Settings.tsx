@@ -7,7 +7,7 @@ import type { Lang, TFunction } from './i18n';
 export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangChange, t, theme, onThemeChange, showUsage, onShowUsageChange, amoled, onAmoledChange, anchor }: {
   data: any; refresh: () => Promise<void>; notice: string; setNotice: (n: string) => void;
   lang: Lang; onLangChange: (l: Lang) => void; t: TFunction;
-  theme?: string; onThemeChange?: (theme: 'dark' | 'light' | 'claude-dark' | 'claude-light' | 'gpt-dark' | 'gpt-light') => void;
+  theme?: string; onThemeChange?: (theme: 'dark' | 'light' | 'claude-dark' | 'claude-light' | 'gpt-dark' | 'gpt-light' | 'material-dark' | 'material-light') => void;
   showUsage?: boolean; onShowUsageChange?: (next: boolean) => void;
   amoled?: boolean; onAmoledChange?: (next: boolean) => void;
   anchor?: string;
@@ -589,8 +589,10 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
             <select
               className="select mini"
               value={theme}
-              onChange={(e) => onThemeChange?.(e.target.value as 'dark' | 'light' | 'claude-dark' | 'claude-light' | 'gpt-dark' | 'gpt-light')}
+              onChange={(e) => onThemeChange?.(e.target.value as 'dark' | 'light' | 'claude-dark' | 'claude-light' | 'gpt-dark' | 'gpt-light' | 'material-dark' | 'material-light')}
             >
+              <option value="material-dark">{t('set.themeMaterialDark')}</option>
+              <option value="material-light">{t('set.themeMaterialLight')}</option>
               <option value="dark">{t('set.themeDefaultDark')}</option>
               <option value="light">{t('set.themeDefaultLight')}</option>
               <option value="claude-dark">{t('set.themeClaudeDark')}</option>

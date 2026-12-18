@@ -262,7 +262,7 @@ fun Pill(text: String, tokens: Tokens, icon: ImageVector? = null, ok: Boolean? =
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
-            .clip(RoundedCornerShape(99.dp))
+            .clip(RoundedCornerShape(if (tokens.material) 8.dp else 99.dp))
             .background(tokens.surface2)
             .padding(horizontal = 9.dp, vertical = 5.dp)
     ) {
@@ -293,33 +293,40 @@ fun HarnessButton(
     enabled: Boolean = true,
     modifier: Modifier = Modifier
 ) {
+    val tonal = tokens.material && !primary && tokens.secondaryContainer != Color.Unspecified
     val background = when {
         !enabled -> tokens.surface2
         primary -> tokens.accent
+        tonal -> tokens.secondaryContainer
         else -> tokens.surface
     }
-    val shape = RoundedCornerShape(10.dp)
+    val contentColor = when {
+        primary -> tokens.accentInk
+        tonal -> tokens.onSecondaryContainer
+        else -> tokens.text
+    }
+    val shape = RoundedCornerShape(if (tokens.material) 20.dp else 10.dp)
     Row(
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
             .clip(shape)
             .background(background)
-            .then(if (!primary && enabled) Modifier.border(1.dp, tokens.line, shape) else Modifier)
+            .then(if (!primary && !tonal && enabled) Modifier.border(1.dp, tokens.line, shape) else Modifier)
             .clickable(enabled = enabled) { onClick() }
-            .padding(horizontal = 14.dp, vertical = 11.dp)
+            .padding(horizontal = if (tokens.material) 18.dp else 14.dp, vertical = 11.dp)
     ) {
         if (icon != null) {
             Icon(
                 icon, contentDescription = null,
-                tint = if (primary) tokens.accentInk else tokens.text2,
+                tint = if (primary || tonal) contentColor else tokens.text2,
                 modifier = Modifier.size(15.dp)
             )
             Spacer(Modifier.width(7.dp))
         }
         Text(
             label,
-            color = if (primary) tokens.accentInk.copy(alpha = if (enabled) 1f else 0.5f) else tokens.text,
+            color = contentColor.copy(alpha = if (enabled) 1f else 0.5f),
             fontSize = 13.sp,
             fontWeight = if (primary) FontWeight.SemiBold else FontWeight.Medium
         )
@@ -328,12 +335,13 @@ fun HarnessButton(
 
 @Composable
 fun HarnessCard(tokens: Tokens, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val shape = RoundedCornerShape(16.dp)
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(shape)
             .background(tokens.surface)
-            .border(1.dp, tokens.line, RoundedCornerShape(16.dp))
+            .then(if (tokens.material) Modifier else Modifier.border(1.dp, tokens.line, shape))
             .padding(16.dp)
     ) { Column { content() } }
 }

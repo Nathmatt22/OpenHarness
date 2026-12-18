@@ -257,9 +257,9 @@ private fun MessageBubble(
             Box(
                 if (isUser) {
                     Modifier
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(tokens.surface)
-                        .border(1.dp, tokens.line, RoundedCornerShape(14.dp))
+                        .clip(RoundedCornerShape(if (tokens.material) 16.dp else 14.dp))
+                        .background(if (tokens.material) tokens.primaryContainer else tokens.surface)
+                        .border(1.dp, if (tokens.material) Color.Transparent else tokens.line, RoundedCornerShape(if (tokens.material) 16.dp else 14.dp))
                         .padding(horizontal = 13.dp, vertical = 9.dp)
                 } else {
                     Modifier.padding(end = 4.dp)
@@ -299,7 +299,7 @@ private fun MessageBubble(
 @Composable
 private fun Composer(state: UiState, vm: AppViewModel, agentName: String?) {
     val tokens = LocalTokens.current
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(if (tokens.material) 24.dp else 16.dp)
     val connection = state.data.connections.firstOrNull()
     val modelLabel = when {
         state.autoModel && state.autoPicked.isNotEmpty() -> state.autoPicked
@@ -317,8 +317,8 @@ private fun Composer(state: UiState, vm: AppViewModel, agentName: String?) {
             Modifier
                 .fillMaxWidth()
                 .clip(shape)
-                .background(tokens.surface)
-                .border(1.dp, tokens.lineStrong, shape)
+                .background(if (tokens.material) tokens.surface2 else tokens.surface)
+                .border(1.dp, if (tokens.material) tokens.line else tokens.lineStrong, shape)
         ) {
             PendingAttachments(state, vm, tokens)
             OutlinedTextField(
@@ -369,7 +369,7 @@ private fun Composer(state: UiState, vm: AppViewModel, agentName: String?) {
                 Box(
                     modifier = Modifier
                         .size(32.dp)
-                        .clip(RoundedCornerShape(9.dp))
+                        .clip(RoundedCornerShape(if (tokens.material) 16.dp else 9.dp))
                         .background(
                             when {
                                 state.busy -> tokens.danger

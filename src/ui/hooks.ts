@@ -5,8 +5,8 @@ import { makeT, type Lang, type TFunction } from './i18n';
 export type Page = 'chat' | 'team' | 'settings' | 'agents' | 'automations' | 'study';
 export type Mode = 'solo' | 'team';
 
-/** Theme identifiers: OpenHarness, Claude and GPT identities, dark and light. */
-export type ThemeId = 'dark' | 'light' | 'claude-dark' | 'claude-light' | 'gpt-dark' | 'gpt-light';
+/** Theme identifiers: OpenHarness, Claude, GPT and Material 3 identities, dark and light. */
+export type ThemeId = 'dark' | 'light' | 'claude-dark' | 'claude-light' | 'gpt-dark' | 'gpt-light' | 'material-dark' | 'material-light';
 
 const LANG_KEY = 'ui.language';
 const THEME_KEY = 'ui.theme';
@@ -54,13 +54,13 @@ export function useAppData() {
  * `claude-light` reproduce the Claude interface (colors, fonts, radii).
  * Persisted through the main-process settings store like the language.
  */
-const THEME_IDS: ThemeId[] = ['dark', 'light', 'claude-dark', 'claude-light', 'gpt-dark', 'gpt-light'];
+const THEME_IDS: ThemeId[] = ['dark', 'light', 'claude-dark', 'claude-light', 'gpt-dark', 'gpt-light', 'material-dark', 'material-light'];
 const isThemeId = (value: unknown): value is ThemeId => THEME_IDS.includes(value as ThemeId);
 
 export function useTheme(data: any) {
   const [theme, setThemeState] = useState<ThemeId>(() => {
     const stored = data?.settings?.[THEME_KEY];
-    return isThemeId(stored) ? stored : 'dark';
+    return isThemeId(stored) ? stored : 'material-dark';
   });
   // The settings store loads asynchronously: re-sync once it arrives.
   useEffect(() => {
@@ -68,25 +68,28 @@ export function useTheme(data: any) {
     if (isThemeId(stored)) setThemeState(stored);
   }, [data?.settings?.[THEME_KEY]]);
   useEffect(() => {
-    const light = theme === 'light' || theme === 'claude-light' || theme === 'gpt-light';
+    const light = theme === 'light' || theme === 'claude-light' || theme === 'gpt-light' || theme === 'material-light';
     const claude = theme === 'claude-dark' || theme === 'claude-light';
     const gpt = theme === 'gpt-dark' || theme === 'gpt-light';
+    const material = theme === 'material-dark' || theme === 'material-light';
     const root = document.documentElement;
     root.classList.toggle('light-root', light);
     root.classList.toggle('claude-root', claude);
     root.classList.toggle('gpt-root', gpt);
+    root.classList.toggle('material-root', material);
     const app = document.querySelector('.app');
     if (app) {
       app.classList.toggle('light', light);
       app.classList.toggle('claude', claude);
       app.classList.toggle('gpt', gpt);
+      app.classList.toggle('material', material);
     }
   }, [theme]);
   const setTheme = async (next: ThemeId) => {
     setThemeState(next);
     try { await api()('settings:set', { key: THEME_KEY, value: next }); } catch { /* keep in-memory value */ }
   };
-  return { theme, setTheme, light: theme === 'light' || theme === 'claude-light' || theme === 'gpt-light' };
+  return { theme, setTheme, light: theme === 'light' || theme === 'claude-light' || theme === 'gpt-light' || theme === 'material-light' };
 }
 
 /**

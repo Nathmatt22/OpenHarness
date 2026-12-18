@@ -20,10 +20,12 @@ repository root.
   stays available for a computer.
 - **Automatic model mode**: asks the configured API for its model list and picks the strongest
   general-purpose chat model, falling back to the configured Model ID when the list is unavailable.
-- **Three interface themes** with dark and light variants: OpenHarness, **Claude** (charcoal/oat,
-  terracotta accent, serif titles) and **GPT** (ChatGPT neutrals and green), plus an **AMOLED switch**
-  (absolute black or pure white surfaces) and animated thinking dots with rotating status lines while
-  a model is working — the same theme set as the desktop edition.
+- **Material You by default**: Material 3 surfaces, pills, tonal cards and 28 dp dialogs across every
+  screen, with dynamic wallpaper colours on Android 12+ and a Material 3 baseline palette otherwise.
+  Three more interface themes come with dark and light variants: OpenHarness, **Claude**
+  (charcoal/oat, terracotta accent, serif titles) and **GPT** (ChatGPT neutrals and green), plus an
+  **AMOLED switch** (absolute black or pure white surfaces) and animated thinking dots with rotating
+  status lines while a model is working — the same theme set as the desktop edition.
 - **Editable connections and teams**: reopen an existing API connection or team in its form and
   update it in place; a blank API key keeps the stored one.
 - **Integrations**: GitHub (personal access token), Stack Overflow, Gmail (IMAP/SMTP app password),

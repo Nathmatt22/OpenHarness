@@ -414,6 +414,8 @@ const fr: Dict = {
   // Themes
   'set.theme': 'Thème de l’interface',
   'set.themeSub': 'Appliqué immédiatement, mémorisé pour les prochaines sessions.',
+  'set.themeMaterialDark': 'Material You sombre',
+  'set.themeMaterialLight': 'Material You clair',
   'set.themeDefaultDark': 'OpenHarness sombre',
   'set.themeDefaultLight': 'OpenHarness clair',
   'set.themeClaudeDark': 'Claude sombre',
@@ -1038,6 +1040,8 @@ const en: Dict = {
   // Themes
   'set.theme': 'Interface theme',
   'set.themeSub': 'Applied immediately, remembered for future sessions.',
+  'set.themeMaterialDark': 'Material You dark',
+  'set.themeMaterialLight': 'Material You light',
   'set.themeDefaultDark': 'OpenHarness dark',
   'set.themeDefaultLight': 'OpenHarness light',
   'set.themeClaudeDark': 'Claude dark',
