@@ -54,7 +54,7 @@ fun ChatScreen(state: UiState, vm: AppViewModel) {
     when (state.theme) {
         ThemeStyle.CLAUDE -> ClaudeChat(state, vm)
         ThemeStyle.GPT -> GptChat(state, vm)
-        ThemeStyle.HARNESS -> HarnessChat(state, vm)
+        ThemeStyle.HARNESS, ThemeStyle.MATERIAL -> HarnessChat(state, vm)
     }
 }
 

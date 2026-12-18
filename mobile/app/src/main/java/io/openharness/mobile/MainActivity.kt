@@ -141,7 +141,7 @@ private fun HarnessApp(vm: AppViewModel = viewModel()) {
                     when (state.theme) {
                         ThemeStyle.CLAUDE -> ClaudeSidebar(state, vm, close)
                         ThemeStyle.GPT -> GptSidebar(state, vm, close)
-                        ThemeStyle.HARNESS -> Sidebar(state, vm, close)
+                        ThemeStyle.HARNESS, ThemeStyle.MATERIAL -> Sidebar(state, vm, close)
                     }
                 }
             }
@@ -158,7 +158,7 @@ private fun HarnessApp(vm: AppViewModel = viewModel()) {
                         onMenu = { scope.launch { drawer.open() } },
                         onNewChat = { vm.newChat() }
                     )
-                    ThemeStyle.HARNESS -> Topbar(state, vm, onMenu = { scope.launch { drawer.open() } })
+                    ThemeStyle.HARNESS, ThemeStyle.MATERIAL -> Topbar(state, vm, onMenu = { scope.launch { drawer.open() } })
                 }
                 Box(Modifier.fillMaxWidth().weight(1f)) {
                     when (state.screen) {
