@@ -1539,3 +1539,32 @@ textarea.field { resize: vertical; min-height: 84px; line-height: 1.55; }
 .app.material .study-progress span { background: var(--accent); }
 .app.material .study-generate, .app.material .study-card-mark .btn { border-radius: 20px; }
 .app.material .usage-totals div { border-radius: 12px; }
+
+/* Material You source colour picker (shown only while a Material theme is active). */
+.material-palette {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+  margin: -4px 0 18px; padding: 10px 14px;
+  background: var(--surface-2); border-radius: 16px;
+}
+.material-palette-label { font: 500 12px var(--font-sans); color: var(--text-2); margin-right: 4px; }
+.material-swatch {
+  width: 28px; height: 28px; padding: 0; border-radius: 50%;
+  border: 2px solid transparent; cursor: pointer;
+  transition: transform .12s ease, box-shadow .12s ease;
+}
+.material-swatch:hover { transform: scale(1.08); }
+.material-swatch.active { box-shadow: 0 0 0 2px var(--surface-2), 0 0 0 4px var(--accent); }
+.material-swatch-default { background: linear-gradient(135deg, #d0bcff 50%, #6750a4 50%); }
+.material-custom {
+  display: inline-flex; align-items: center; gap: 6px; cursor: pointer;
+  padding: 4px 12px 4px 4px; border-radius: 20px;
+  border: 1px solid var(--line-strong);
+  font: 500 12px var(--font-sans); color: var(--text-2);
+}
+.material-custom.active { border-color: var(--accent); color: var(--accent); }
+.material-custom input[type='color'] {
+  width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%;
+  background: transparent; cursor: pointer;
+}
+.material-custom input[type='color']::-webkit-color-swatch-wrapper { padding: 0; }
+.material-custom input[type='color']::-webkit-color-swatch { border: 0; border-radius: 50%; }

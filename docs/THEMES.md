@@ -25,6 +25,16 @@ défaut pour les nouvelles installations, et les réglages `ui.theme` existants
 restent reconnus (`harness`, `claude`, `gpt`, `material`). Le commutateur AMOLED
 s'applique aussi à Material You.
 
+Quand Material You est actif, la couleur d'accent se choisit dans **Paramètres →
+Couleur Material You** : couleurs sources proposées (violet, bleu, turquoise,
+vert, ambre, orange, rouge, rose), couleur libre sur desktop, ou **Fond
+d'écran** sur Android (couleurs dynamiques Android 12+). Le choix est mémorisé
+dans `ui.materialColor` (`#rrggbb`, vide = palette par défaut / fond d'écran).
+Desktop : palette calculée en OKLCH dans `src/ui/material-color.ts` et appliquée
+en variables CSS ; Android : même recette dans `ui/theme/Theme.kt`.
+Un Material You sans couleur enregistrée garde exactement la palette
+précédente.
+
 ## Le thème Claude
 
 La reproduction suit les couleurs de claude.ai :

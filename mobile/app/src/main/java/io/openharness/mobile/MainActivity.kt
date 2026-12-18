@@ -83,7 +83,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun HarnessApp(vm: AppViewModel = viewModel()) {
     val state by vm.state.collectAsState()
-    HarnessTheme(light = state.light, style = state.theme, amoled = state.amoled) {
+    HarnessTheme(light = state.light, style = state.theme, amoled = state.amoled, materialColor = state.materialColor) {
         val tokens = LocalTokens.current
         // Material 3 system bars follow the active palette, dark or light.
         val view = LocalView.current

@@ -152,6 +152,8 @@ data class UiState(
     val drawerOpen: Boolean = false,
     val theme: ThemeStyle = ThemeStyle.MATERIAL,
     val amoled: Boolean = false,
+    /** Material You source colour (`#rrggbb`), empty = wallpaper / default palette. */
+    val materialColor: String = "",
     // automatic model mode: pick the strongest model the API serves
     val autoModel: Boolean = false,
     val autoPicked: String = "",
@@ -182,6 +184,17 @@ data class UiState(
     val ready: Boolean = false
 )
 
+/** Accepts `#rgb` / `#rrggbb` (shared `ui.materialColor` setting), returns lowercase `#rrggbb` or empty. */
+internal fun normalizeMaterialColor(value: String?): String {
+    val raw = value?.trim()?.removePrefix("#")?.lowercase() ?: return ""
+    val full = when (raw.length) {
+        3 -> raw.map { "$it$it" }.joinToString("")
+        6 -> raw
+        else -> return ""
+    }
+    return if (Regex("^[0-9a-f]{6}$").matches(full)) "#$full" else ""
+}
+
 class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private val db = HarnessDb(app)
@@ -206,6 +219,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val modelKey = "chat.model"
     private val themeKey = "ui.theme"
     private val amoledKey = "ui.amoled"
+    private val materialColorKey = "ui.materialColor"
     private val peerKey = "remote.address"
     private val studyHistoryKey = "study.history.v1"
 
@@ -236,6 +250,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 lang = lang,
                 theme = theme,
                 amoled = data.settings[amoledKey] == "1",
+                materialColor = normalizeMaterialColor(data.settings[materialColorKey]),
                 autoModel = data.settings[autoKey] == "1",
                 manualModel = data.settings[modelKey].orEmpty(),
                 peer = it.peer.copy(address = data.settings[peerKey].orEmpty()),
@@ -508,6 +523,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun setAmoled(enabled: Boolean) = viewModelScope.launch {
         _state.update { it.copy(amoled = enabled) }
         db.setSetting(amoledKey, if (enabled) "1" else "0")
+    }
+
+    /** Material You source colour (`ui.materialColor`, shared with desktop). Empty = wallpaper. */
+    fun setMaterialColor(hex: String) = viewModelScope.launch {
+        val clean = normalizeMaterialColor(hex)
+        _state.update { it.copy(materialColor = clean) }
+        db.setSetting(materialColorKey, clean)
     }
 
     // ── connections ─────────────────────────────────────────────────────────

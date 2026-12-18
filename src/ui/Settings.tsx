@@ -2,14 +2,16 @@ import { useEffect, useRef, useState } from 'react';
 import { PapIcon } from './icons';
 import { Agent, Connection, DebugLogInfo, DesktopUpdate, Endpoints, Team, Vme, McpStatus, SkillInfo, SearchConfig, BrowserStatus, UsageSummary, api } from './types';
 import { parseFolderFlags, encodeFolderFlags } from '../../shared/workspace-flags';
+import { MATERIAL_SEEDS } from './material-color';
 import type { Lang, TFunction } from './i18n';
 
-export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangChange, t, theme, onThemeChange, showUsage, onShowUsageChange, amoled, onAmoledChange, anchor }: {
+export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangChange, t, theme, onThemeChange, showUsage, onShowUsageChange, amoled, onAmoledChange, materialColor, onMaterialColorChange, anchor }: {
   data: any; refresh: () => Promise<void>; notice: string; setNotice: (n: string) => void;
   lang: Lang; onLangChange: (l: Lang) => void; t: TFunction;
   theme?: string; onThemeChange?: (theme: 'dark' | 'light' | 'claude-dark' | 'claude-light' | 'gpt-dark' | 'gpt-light' | 'material-dark' | 'material-light') => void;
   showUsage?: boolean; onShowUsageChange?: (next: boolean) => void;
   amoled?: boolean; onAmoledChange?: (next: boolean) => void;
+  materialColor?: string; onMaterialColorChange?: (next: string) => void;
   anchor?: string;
 }) {
   const [testing, setTesting] = useState('');
@@ -622,6 +624,44 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
             <span className="card-sub" style={{ fontSize: 10.5 }}>{t('set.languageInstall')}</span>
           </div>
         </div>
+        {theme?.startsWith('material') && (
+          <div className="material-palette" title={t('set.materialColorSub')}>
+            <span className="material-palette-label">{t('set.materialColor')}</span>
+            <button
+              type="button"
+              className={`material-swatch material-swatch-default ${!materialColor ? 'active' : ''}`}
+              title={t('set.materialColorDefault')}
+              aria-label={t('set.materialColorDefault')}
+              onClick={() => onMaterialColorChange?.('')}
+            />
+            {MATERIAL_SEEDS.map((seed) => {
+              const active = materialColor?.toLowerCase() === seed.hex;
+              return (
+                <button
+                  key={seed.id}
+                  type="button"
+                  className={`material-swatch ${active ? 'active' : ''}`}
+                  style={{ background: seed.hex }}
+                  title={t(`set.materialColor_${seed.id}`)}
+                  aria-label={t(`set.materialColor_${seed.id}`)}
+                  onClick={() => onMaterialColorChange?.(seed.hex)}
+                />
+              );
+            })}
+            <label
+              className={`material-custom ${materialColor && !MATERIAL_SEEDS.some((s) => s.hex === materialColor.toLowerCase()) ? 'active' : ''}`}
+              title={t('set.materialColorCustom')}
+            >
+              <input
+                type="color"
+                value={materialColor || '#6750a4'}
+                aria-label={t('set.materialColorCustom')}
+                onChange={(e) => onMaterialColorChange?.(e.target.value)}
+              />
+              <span>{t('set.materialColorCustom')}</span>
+            </label>
+          </div>
+        )}
         {notice && (
           <div className={`notice ${noticeType}`} style={{ marginBottom: 18 }}>{notice}</div>
         )}

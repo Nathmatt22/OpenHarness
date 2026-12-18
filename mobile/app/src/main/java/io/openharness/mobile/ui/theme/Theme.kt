@@ -21,6 +21,20 @@ import androidx.compose.ui.unit.dp
 /** Interface identities, each with a dark and a light palette. */
 enum class ThemeStyle { HARNESS, CLAUDE, GPT, MATERIAL }
 
+/** Source colours offered for Material You (same list as the desktop swatches). */
+data class MaterialSeed(val id: String, val hex: String)
+
+val MaterialSeeds = listOf(
+    MaterialSeed("violet", "#6750a4"),
+    MaterialSeed("blue", "#0b57d0"),
+    MaterialSeed("teal", "#006a6a"),
+    MaterialSeed("green", "#146c2e"),
+    MaterialSeed("amber", "#7a5b00"),
+    MaterialSeed("orange", "#9a4600"),
+    MaterialSeed("red", "#b3261e"),
+    MaterialSeed("pink", "#b61f5e")
+)
+
 /** Same token system as the desktop CSS. */
 data class Tokens(
     val bg: Color,
@@ -271,6 +285,95 @@ private fun schemeForTokens(tokens: Tokens, light: Boolean): ColorScheme {
     )
 }
 
+/** Hex `#rrggbb` (or `#rgb`) to Color, or null when the text is not a colour. */
+fun parseHexColor(value: String?): Color? {
+    val raw = value?.trim()?.removePrefix("#") ?: return null
+    val full = when (raw.length) {
+        3 -> raw.map { "$it$it" }.joinToString("")
+        6 -> raw
+        else -> return null
+    }
+    if (!full.all { it.isDigit() || it.lowercaseChar() in 'a'..'f' }) return null
+    return Color(0xFF000000L or full.toLong(16))
+}
+
+private data class Oklch(val l: Double, val c: Double, val h: Double)
+
+private fun clamp01(v: Double) = v.coerceIn(0.0, 1.0)
+private fun srgbToLinear(c: Double) = if (c <= 0.04045) c / 12.92 else Math.pow((c + 0.055) / 1.055, 2.4)
+private fun linearToSrgb(c: Double) = if (c <= 0.0031308) 12.92 * c else 1.055 * Math.pow(c, 1.0 / 2.4) - 0.055
+
+private fun colorToOklch(color: Color): Oklch {
+    val r = srgbToLinear(color.red.toDouble())
+    val g = srgbToLinear(color.green.toDouble())
+    val b = srgbToLinear(color.blue.toDouble())
+    val l_ = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b)
+    val m_ = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b)
+    val s_ = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b)
+    val l = 0.2104542553 * l_ + 0.7936177850 * m_ - 0.0040720468 * s_
+    val a = 1.9779984951 * l_ - 2.4285922050 * m_ + 0.4505937099 * s_
+    val bb = 0.0259040371 * l_ + 0.7827717662 * m_ - 0.8086757660 * s_
+    return Oklch(l, Math.hypot(a, bb), Math.toDegrees(Math.atan2(bb, a)))
+}
+
+private fun oklchColor(l: Double, c: Double, hue: Double): Color {
+    val rad = Math.toRadians(hue)
+    val a = c * Math.cos(rad)
+    val b = c * Math.sin(rad)
+    val l_ = l + 0.3963377774 * a + 0.2158037573 * b
+    val m_ = l - 0.1055613458 * a - 0.0638541728 * b
+    val s_ = l - 0.0894841775 * a - 1.2914855480 * b
+    val ll = l_ * l_ * l_
+    val mm = m_ * m_ * m_
+    val ss = s_ * s_ * s_
+    val r = linearToSrgb(clamp01(4.0767416621 * ll - 3.3077115913 * mm + 0.2309699292 * ss))
+    val g = linearToSrgb(clamp01(-1.2684380046 * ll + 2.6097574011 * mm - 0.3413193965 * ss))
+    val bl = linearToSrgb(clamp01(-0.0041960863 * ll - 0.7034186147 * mm + 1.7076147010 * ss))
+    return Color(r.toFloat(), g.toFloat(), bl.toFloat())
+}
+
+/** Same OKLCH recipe as the desktop `src/ui/material-color.ts`: seed colour to M3 roles. */
+fun materialSchemeFromSeed(seed: Color, light: Boolean): ColorScheme {
+    val s = colorToOklch(seed)
+    val h = if (s.c > 0.004) s.h else 0.0
+    val pC = if (s.c < 0.015) 0.03 else (s.c * 1.1).coerceIn(0.07, 0.16)
+    val nC = (s.c * 0.12).coerceIn(0.004, 0.022)
+    val nvC = (s.c * 0.22).coerceIn(0.008, 0.04)
+    val th = (h + 60.0) % 360.0
+    fun tone(l: Double, c: Double, hue: Double = h) = oklchColor(l, c, hue)
+
+    val base = if (light) lightColorScheme() else darkColorScheme()
+    return if (light) base.copy(
+        primary = tone(0.48, pC), onPrimary = tone(0.99, 0.01),
+        primaryContainer = tone(0.90, 0.055), onPrimaryContainer = tone(0.30, 0.13),
+        secondary = tone(0.48, maxOf(pC * 0.35, 0.03)), onSecondary = tone(0.99, 0.01),
+        secondaryContainer = tone(0.90, 0.045), onSecondaryContainer = tone(0.30, 0.05),
+        tertiary = tone(0.48, pC * 0.8, th), onTertiary = tone(0.99, 0.01, th),
+        tertiaryContainer = tone(0.89, 0.055, th), onTertiaryContainer = tone(0.30, 0.12, th),
+        background = tone(0.985, nC), onBackground = tone(0.25, 0.02),
+        surface = tone(0.955, nC), onSurface = tone(0.25, 0.02),
+        surfaceVariant = tone(0.925, nC), onSurfaceVariant = tone(0.42, 0.025),
+        outline = tone(0.58, nvC), outlineVariant = tone(0.84, nvC),
+        surfaceContainerLowest = tone(0.99, nC), surfaceContainerLow = tone(0.97, nC),
+        surfaceContainer = tone(0.955, nC), surfaceContainerHigh = tone(0.925, nC),
+        surfaceContainerHighest = tone(0.895, nC)
+    ) else base.copy(
+        primary = tone(0.82, pC), onPrimary = tone(0.30, 0.11),
+        primaryContainer = tone(0.42, 0.11), onPrimaryContainer = tone(0.90, 0.055),
+        secondary = tone(0.80, maxOf(pC * 0.35, 0.03)), onSecondary = tone(0.25, 0.03),
+        secondaryContainer = tone(0.38, 0.045), onSecondaryContainer = tone(0.90, 0.04),
+        tertiary = tone(0.82, pC * 0.8, th), onTertiary = tone(0.30, 0.10, th),
+        tertiaryContainer = tone(0.42, 0.08, th), onTertiaryContainer = tone(0.90, 0.05, th),
+        background = tone(0.17, nC), onBackground = tone(0.92, 0.015),
+        surface = tone(0.22, nC), onSurface = tone(0.92, 0.015),
+        surfaceVariant = tone(0.27, nC), onSurfaceVariant = tone(0.80, 0.02),
+        outline = tone(0.68, nvC), outlineVariant = tone(0.42, nvC),
+        surfaceContainerLowest = tone(0.14, nC), surfaceContainerLow = tone(0.195, nC),
+        surfaceContainer = tone(0.22, nC), surfaceContainerHigh = tone(0.27, nC),
+        surfaceContainerHighest = tone(0.32, nC)
+    )
+}
+
 val LocalTokens = androidx.compose.runtime.staticCompositionLocalOf { DarkTokens }
 
 @Composable
@@ -278,15 +381,18 @@ fun HarnessTheme(
     light: Boolean = isSystemInDarkTheme().not(),
     style: ThemeStyle = ThemeStyle.HARNESS,
     amoled: Boolean = false,
+    materialColor: String? = null,
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
     val scheme = when {
         style == ThemeStyle.MATERIAL -> {
-            val base = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                if (light) dynamicLightColorScheme(context) else dynamicDarkColorScheme(context)
-            } else {
-                if (light) MaterialLightScheme else MaterialDarkScheme
+            val seed = parseHexColor(materialColor)
+            val base = when {
+                seed != null -> materialSchemeFromSeed(seed, light)
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
+                    if (light) dynamicLightColorScheme(context) else dynamicDarkColorScheme(context)
+                else -> if (light) MaterialLightScheme else MaterialDarkScheme
             }
             if (!amoled) base
             else if (light) base.copy(

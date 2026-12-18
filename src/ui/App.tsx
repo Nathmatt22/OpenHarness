@@ -13,9 +13,9 @@ import { api, type Agent, type ApprovalRequest, type Attachment, type BrowserHan
 
 export default function App() {
   const { data, loadError, refresh } = useAppData();
-  const { theme, setTheme, light } = useTheme(data);
-  const { lang, setLang, t } = useLang(data);
   const { amoled, setAmoled } = useAmoled(data);
+  const { theme, setTheme, light, materialColor, setMaterialColor } = useTheme(data, amoled);
+  const { lang, setLang, t } = useLang(data);
   // Optional readout: tokens and generation time per answer and per thread.
   const [showUsage, setShowUsage] = useState(false);
   useEffect(() => {
@@ -394,7 +394,7 @@ export default function App() {
         )}
 
         {page === 'settings' && (
-          <SettingsPage data={data} refresh={refresh} notice={notice} setNotice={setNotice} lang={lang} onLangChange={setLang} t={t} theme={theme} onThemeChange={setTheme} showUsage={showUsage} onShowUsageChange={(next) => { void toggleUsage(next); }} amoled={amoled} onAmoledChange={(next) => { void setAmoled(next); }} anchor={settingsAnchor} />
+          <SettingsPage data={data} refresh={refresh} notice={notice} setNotice={setNotice} lang={lang} onLangChange={setLang} t={t} theme={theme} onThemeChange={setTheme} showUsage={showUsage} onShowUsageChange={(next) => { void toggleUsage(next); }} amoled={amoled} onAmoledChange={(next) => { void setAmoled(next); }} materialColor={materialColor} onMaterialColorChange={(next) => { void setMaterialColor(next); }} anchor={settingsAnchor} />
         )}
 
         {page === 'agents' && (

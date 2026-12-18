@@ -1,6 +1,7 @@
 package io.openharness.mobile.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Checkbox
@@ -32,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -42,6 +45,7 @@ import io.openharness.mobile.net.Feedback
 import io.openharness.mobile.net.Integrations
 import io.openharness.mobile.util.I18n
 import io.openharness.mobile.ui.theme.LocalTokens
+import io.openharness.mobile.ui.theme.MaterialSeeds
 import io.openharness.mobile.ui.theme.ThemeStyle
 import kotlinx.coroutines.launch
 
@@ -421,6 +425,41 @@ private fun ThemeCard(state: UiState, vm: AppViewModel) {
         )
         Spacer(Modifier.height(6.dp))
         Caption(vm.t("set.amoledSub"), tokens)
+
+        if (state.theme == ThemeStyle.MATERIAL) {
+            Spacer(Modifier.height(14.dp))
+            SectionHeader(vm.t("set.materialColor"), tokens)
+            Caption(vm.t("set.materialColorSub"), tokens)
+            Spacer(Modifier.height(10.dp))
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                HarnessButton(
+                    vm.t("set.materialColorWallpaper"), tokens,
+                    primary = state.materialColor.isEmpty(),
+                    onClick = { vm.setMaterialColor("") }
+                )
+                MaterialSeeds.forEach { seed ->
+                    val selected = state.materialColor == seed.hex
+                    val swatch = Color(0xFF000000L or seed.hex.removePrefix("#").toLong(16))
+                    val label = vm.t("set.materialColor_" + seed.id)
+                    Box(
+                        Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(swatch)
+                            .border(
+                                width = if (selected) 3.dp else 1.dp,
+                                color = if (selected) tokens.text else tokens.line,
+                                shape = CircleShape
+                            )
+                            .clickable(onClickLabel = label) { vm.setMaterialColor(seed.hex) }
+                    )
+                }
+            }
+        }
     }
 }
 
