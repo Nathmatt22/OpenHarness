@@ -105,6 +105,10 @@ object Artifacts {
         return parts
     }
 
+    /** Languages of the artifact fences in an answer, in reading order. */
+    fun artifactLanguages(source: String): List<String> =
+        extract(source).filterIsInstance<MessagePart.Artifact>().map { it.lang }
+
     /** Title from the widget JSON's `name` field. */
     fun widgetTitle(spec: String): String = runCatching {
         JSONObject(spec.trim()).optString("name").trim().take(80)

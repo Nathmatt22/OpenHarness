@@ -38,6 +38,7 @@ import io.openharness.mobile.net.RemoteMessage
 import io.openharness.mobile.net.RemoteServer
 import io.openharness.mobile.net.RemoteSnapshot
 import io.openharness.mobile.net.WireMessage
+import io.openharness.mobile.util.Design
 import io.openharness.mobile.util.I18n
 import io.openharness.mobile.util.Lang
 import io.openharness.mobile.ui.theme.ThemeStyle
@@ -888,15 +889,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 is24Hour = android.text.format.DateFormat.is24HourFormat(context),
                 installedNames = WidgetStore.installed(context).map { it.name }
             )
+            // A design request must never end as a web page: add the priority
+            // design rule and retry once if the model answers with HTML/SVG.
+            val widgetRequest = Regex("\\bwidget\\b", RegexOption.IGNORE_CASE).containsMatchIn(content)
+            val designRequest = !widgetRequest && Design.isDesignRequest(content)
             val system = listOf(
-                agent.instructions, Prompts.responseStyle, widgetRule, Integrations.promptSection(tools)
+                agent.instructions, Prompts.responseStyle,
+                if (designRequest) Prompts.designTurnRule else "",
+                widgetRule, Integrations.promptSection(tools)
             ).filter { it.isNotBlank() }.joinToString("\n\n")
             val history = db.messages(convId).map { WireMessage(it.role, it.content, it.attachments) }
             val messages = mutableListOf(WireMessage("system", system))
             messages += history
 
-            var lastReply = ""
-            var round = 0
+            var toolRounds = 0
+            var designRetried = false
+            var answer = ""
             while (true) {
                 val reply = StringBuilder()
                 Providers.stream(provider, messages).collect { delta ->
@@ -904,17 +912,28 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     streamed.append(delta)
                     _state.update { it.copy(streaming = ToolCall.visible(streamed.toString())) }
                 }
-                lastReply = reply.toString()
+                val lastReply = reply.toString()
                 val call = ToolCall.parse(lastReply)
-                if (call == null || round >= 2) break
-                round += 1
-                messages += WireMessage("assistant", lastReply)
-                messages += WireMessage(
-                    "user",
-                    "MTOOL_RESULT ${call.first} :\n" + Integrations.call(targets, call.first, call.second)
-                )
+                if (call != null && toolRounds < 2) {
+                    toolRounds += 1
+                    messages += WireMessage("assistant", lastReply)
+                    messages += WireMessage(
+                        "user",
+                        "MTOOL_RESULT ${call.first} :\n" + Integrations.call(targets, call.first, call.second)
+                    )
+                    continue
+                }
+                answer = if (toolRounds > 0) ToolCall.strip(lastReply) else lastReply
+                if (designRequest && !designRetried && Design.needsDesignCorrection(answer)) {
+                    designRetried = true
+                    messages += WireMessage("assistant", lastReply)
+                    messages += WireMessage("user", Prompts.designCorrectionPrompt)
+                    streamed.setLength(0)
+                    _state.update { it.copy(streaming = "") }
+                    continue
+                }
+                break
             }
-            val answer = if (round > 0) ToolCall.strip(lastReply) else lastReply
             db.saveMessage(convId, "assistant", answer)
             if (firstMessage) db.renameConversation(convId, title.take(60))
         } catch (e: CancellationException) {

@@ -11,10 +11,26 @@ Dans le chat (individuel ou tchat d'équipe), demandez par exemple :
 
 > fais un logo pour une marque de chaussettes
 
-Le prompt système (`RESPONSE_STYLE` dans `electron/main.ts`) demande au modèle
-de répondre avec un seul bloc ```` ```ohdesign ```` : du JSON au format
-OpenHarness Design. Le bloc devient une carte d'artefact dans la conversation,
-avec un aperçu immédiat (fond en damier pour montrer la transparence).
+Le prompt système (`RESPONSE_STYLE` dans `electron/main.ts`, `Prompts.kt` sur
+Android) demande au modèle de répondre avec un seul bloc ```` ```ohdesign ```` :
+du JSON au format OpenHarness Design. Le bloc devient une carte d'artefact dans
+la conversation, avec un aperçu immédiat (fond en damier pour montrer la
+transparence).
+
+Toute demande de design — logo, illustration, affiche, motif, mais aussi
+croquis, wireframe, maquette ou mockup d'interface, d'écran, d'application, de
+site web ou de boutique — passe par ce pipeline ```` ```ohdesign ````, jamais par
+une page ou un site web ```` ```html ````. Même si la demande contient les mots
+« interface », « site », « page » ou « application », un croquis ou une maquette
+reste un design. Le bloc ```` ```html ```` est réservé aux pages et outils
+réellement interactifs (calculatrice, chronomètre, jeu simple…).
+
+En plus du prompt, le code route la demande : `isDesignRequest` (bureau :
+`shared/design.ts`, Android : `util/Design.kt`) détecte le vocabulaire de design
+et ajoute `DESIGN_TURN_RULE` au prompt système du tour. Si le modèle répond
+quand même par un bloc HTML ou SVG, `needsDesignCorrection` le détecte et le tour
+est relancé une fois avec `DESIGN_CORRECTION_PROMPT` pour obtenir un bloc
+```ohdesign (la réponse intermédiaire est masquée).
 
 Le prompt des équipes et les agents utilisent le même contrat de réponse ; la
 possibilité de régénérer un design (« Régénérer ») envoie
