@@ -35,6 +35,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.openharness.mobile.ui.theme.Tokens
 import io.openharness.mobile.util.Markdown
+import io.openharness.mobile.ui.theme.shape
+import io.openharness.mobile.ui.theme.circleShape
 
 /**
  * Dependency-free Markdown renderer for chat answers, matching the desktop
@@ -129,7 +131,7 @@ private fun QuoteBlock(
         Modifier
             .fillMaxWidth()
             .height(IntrinsicSize.Min)
-            .clip(RoundedCornerShape(8.dp))
+            .clip(tokens.shape(8.dp))
             .background(tokens.surface2)
     ) {
         Box(
@@ -149,9 +151,9 @@ private fun CodeBlock(lang: String, code: String, tokens: Tokens) {
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(9.dp))
+            .clip(tokens.shape(9.dp))
             .background(tokens.surface)
-            .border(1.dp, tokens.line, RoundedCornerShape(9.dp))
+            .border(1.dp, tokens.line, tokens.shape(9.dp))
             .padding(10.dp)
     ) {
         if (lang.isNotBlank()) {

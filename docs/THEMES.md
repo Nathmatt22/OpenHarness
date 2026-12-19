@@ -13,7 +13,7 @@ l'interface** (mémorisé d'une session à l'autre) :
 | **Claude clair** | Reproduction de l'interface claude.ai en mode clair. |
 | GPT sombre | Neutres de ChatGPT, accent vert. |
 | GPT clair | Variante claire de ChatGPT. |
-| **CLI (terminal)** | Toute l'interface façon terminal de commande monochrome : police monospace, texte clair sur fond sombre neutre, bordures en tirets, invites `$` / `>` et curseur bloc. Toujours sombre. |
+| **CLI (terminal)** | Toute l'interface façon terminal de commande monochrome : police monospace, texte clair sur fond sombre neutre, bordures en tirets, invites `$` / `>` et curseur bloc. Angles totalement carrés (rayon 0). Toujours sombre. |
 
 ## Material 3 / Material You
 
@@ -41,7 +41,7 @@ précédente.
 Le thème **CLI (terminal)** habille toute l'application comme un terminal de
 commande monochrome : police monospace partout (`--font-sans` /
 `--font-display`), texte clair sur fonds sombres neutres (aucune couleur
-d'accent, aucun vert), coins carrés, bordures en tirets, invites `$` / `>`
+d'accent, aucun vert), angles totalement carrés (rayon 0 partout), bordures en tirets, invites `$` / `>`
 sur les titres, les cartes et les messages, boutons `[ … ]` et curseur bloc
 clignotant après le titre de page. Il reste sombre quand on bascule
 clair/sombre et suit le commutateur AMOLED.

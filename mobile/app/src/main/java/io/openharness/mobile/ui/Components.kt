@@ -45,6 +45,8 @@ import androidx.compose.ui.unit.sp
 import io.openharness.mobile.data.Attachment
 import io.openharness.mobile.ui.theme.Tokens
 import io.openharness.mobile.ui.theme.fontFamilyFor
+import io.openharness.mobile.ui.theme.shape
+import io.openharness.mobile.ui.theme.circleShape
 
 /**
  * Paperclip button shared by the three themes: “Photos” opens the gallery,
@@ -55,7 +57,7 @@ fun AttachButton(
     vm: AppViewModel,
     tokens: Tokens,
     size: Dp = 30.dp,
-    shape: Shape = RoundedCornerShape(9.dp),
+    shape: Shape? = null,
     label: String? = null,
     onPicked: ((List<Uri>) -> Unit)? = null
 ) {
@@ -71,7 +73,7 @@ fun AttachButton(
         if (label != null) {
             Row(
                 modifier = Modifier
-                    .clip(shape)
+                    .clip(shape ?: tokens.shape(9.dp))
                     .background(tokens.surface2)
                     .clickable { open = true }
                     .padding(horizontal = 10.dp, vertical = 8.dp),
@@ -90,7 +92,7 @@ fun AttachButton(
             Box(
                 modifier = Modifier
                     .size(size)
-                    .clip(shape)
+                    .clip(shape ?: tokens.shape(9.dp))
                     .background(tokens.surface2)
                     .clickable { open = true },
                 contentAlignment = Alignment.Center
@@ -143,7 +145,7 @@ fun AttachmentChips(
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(9.dp))
+                    .clip(tokens.shape(9.dp))
                     .background(tokens.surface2)
                     .padding(start = 8.dp, end = 2.dp, top = 3.dp, bottom = 3.dp)
             ) {
@@ -165,7 +167,7 @@ fun AttachmentChips(
                 Box(
                     Modifier
                         .size(20.dp)
-                        .clip(CircleShape)
+                        .clip(tokens.circleShape)
                         .clickable { onRemove(index) },
                     contentAlignment = Alignment.Center
                 ) {
@@ -195,7 +197,7 @@ fun BrandMark(tokens: Tokens, size: Int = 34) {
     Box(
         modifier = Modifier
             .size(size.dp)
-            .clip(RoundedCornerShape((size / 3.4).dp))
+            .clip(tokens.shape((size / 3.4).dp))
             .background(tokens.accent),
         contentAlignment = Alignment.Center
     ) {
@@ -263,7 +265,7 @@ fun Pill(text: String, tokens: Tokens, icon: ImageVector? = null, ok: Boolean? =
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
-            .clip(RoundedCornerShape(if (tokens.material) 8.dp else 99.dp))
+            .clip(tokens.shape(if (tokens.material) 8.dp else 99.dp))
             .background(tokens.surface2)
             .padding(horizontal = 9.dp, vertical = 5.dp)
     ) {
@@ -271,7 +273,7 @@ fun Pill(text: String, tokens: Tokens, icon: ImageVector? = null, ok: Boolean? =
             Box(
                 Modifier
                     .size(6.dp)
-                    .clip(RoundedCornerShape(99.dp))
+                    .clip(tokens.shape(99.dp))
                     .background(if (ok) tokens.ok else tokens.danger)
             )
             Spacer(Modifier.width(6.dp))
@@ -306,7 +308,7 @@ fun HarnessButton(
         tonal -> tokens.onSecondaryContainer
         else -> tokens.text
     }
-    val shape = RoundedCornerShape(if (tokens.material) 20.dp else 10.dp)
+    val shape = tokens.shape(if (tokens.material) 20.dp else 10.dp)
     Row(
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
@@ -336,7 +338,7 @@ fun HarnessButton(
 
 @Composable
 fun HarnessCard(tokens: Tokens, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    val shape = RoundedCornerShape(16.dp)
+    val shape = tokens.shape(16.dp)
     Box(
         modifier = modifier
             .fillMaxWidth()

@@ -2,6 +2,7 @@ package io.openharness.mobile.ui.theme
 
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
@@ -14,9 +15,12 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /** Interface identities, each with a dark and a light palette; CLI is always dark. */
@@ -242,12 +246,18 @@ private val MaterialShapes = Shapes(
 
 /** CLI identity: square corners everywhere. */
 private val CliShapes = Shapes(
-    extraSmall = RoundedCornerShape(2.dp),
-    small = RoundedCornerShape(2.dp),
-    medium = RoundedCornerShape(2.dp),
-    large = RoundedCornerShape(2.dp),
-    extraLarge = RoundedCornerShape(2.dp)
+    extraSmall = RoundedCornerShape(0.dp),
+    small = RoundedCornerShape(0.dp),
+    medium = RoundedCornerShape(0.dp),
+    large = RoundedCornerShape(0.dp),
+    extraLarge = RoundedCornerShape(0.dp)
 )
+
+/** Rounded shape for the active tokens; the CLI identity forces square corners (radius 0). */
+fun Tokens.shape(radius: Dp): Shape = if (mono) RectangleShape else RoundedCornerShape(radius)
+
+/** Circle for the active tokens; square on the CLI identity. */
+val Tokens.circleShape: Shape get() = if (mono) RectangleShape else CircleShape
 
 /** CLI identity: monospace family on every Material 3 text style. */
 private val MonoTypography: Typography = Typography().let { t ->

@@ -65,6 +65,8 @@ import io.openharness.mobile.ui.theme.Tokens
 import io.openharness.mobile.ui.theme.fontFamilyFor
 import io.openharness.mobile.util.Lang
 import kotlinx.coroutines.delay
+import io.openharness.mobile.ui.theme.shape
+import io.openharness.mobile.ui.theme.circleShape
 
 private data class StudyExample(
     val kind: StudyKind,
@@ -230,7 +232,7 @@ fun StudyScreen(state: UiState, vm: AppViewModel) {
                 onValueChange = { topic = it.take(600) },
                 placeholder = { Text(vm.t("study.topicPlaceholder"), color = tokens.text3, fontSize = 13.sp) },
                 maxLines = 4,
-                shape = RoundedCornerShape(10.dp),
+                shape = tokens.shape(10.dp),
                 modifier = Modifier.fillMaxWidth(),
                 colors = studyFieldColors(tokens)
             )
@@ -274,7 +276,7 @@ fun StudyScreen(state: UiState, vm: AppViewModel) {
                 onValueChange = { notes = it.take(30_000) },
                 placeholder = { Text(vm.t("study.notesPlaceholder"), color = tokens.text3, fontSize = 13.sp) },
                 maxLines = 6,
-                shape = RoundedCornerShape(10.dp),
+                shape = tokens.shape(10.dp),
                 modifier = Modifier.fillMaxWidth(),
                 colors = studyFieldColors(tokens)
             )
@@ -312,7 +314,7 @@ fun StudyScreen(state: UiState, vm: AppViewModel) {
                 Column(
                     Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(tokens.shape(10.dp))
                         .background(tokens.danger.copy(alpha = 0.10f))
                         .padding(12.dp)
                 ) {
@@ -340,7 +342,7 @@ fun StudyScreen(state: UiState, vm: AppViewModel) {
                 Box(
                     Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(tokens.shape(10.dp))
                         .background(tokens.danger.copy(alpha = 0.12f))
                         .padding(11.dp)
                 ) {
@@ -508,7 +510,7 @@ private fun KindCard(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    val shape = RoundedCornerShape(12.dp)
+    val shape = tokens.shape(12.dp)
     Column(
         modifier
             .clip(shape)
@@ -521,7 +523,7 @@ private fun KindCard(
             Box(
                 Modifier
                     .size(26.dp)
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(tokens.shape(8.dp))
                     .background(if (selected) tokens.accent.copy(alpha = 0.18f) else tokens.surface3),
                 contentAlignment = Alignment.Center
             ) {
@@ -559,7 +561,7 @@ private fun StudyDropdown(
         FieldLabel(label, tokens)
         Spacer(Modifier.height(5.dp))
         Box {
-            val shape = RoundedCornerShape(10.dp)
+            val shape = tokens.shape(10.dp)
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -608,7 +610,7 @@ private fun LoadingCard(tokens: Tokens, vm: AppViewModel, kind: StudyKind) {
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Box(
-                Modifier.size(52.dp).clip(CircleShape).background(tokens.accentSoft),
+                Modifier.size(52.dp).clip(tokens.circleShape).background(tokens.accentSoft),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -634,7 +636,7 @@ private fun EmptyStudy(tokens: Tokens, vm: AppViewModel, onExample: (StudyExampl
     HarnessCard(tokens) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             Box(
-                Modifier.size(50.dp).clip(CircleShape).background(tokens.accentSoft),
+                Modifier.size(50.dp).clip(tokens.circleShape).background(tokens.accentSoft),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -659,7 +661,7 @@ private fun EmptyStudy(tokens: Tokens, vm: AppViewModel, onExample: (StudyExampl
         Eyebrow(vm.t("study.tryTitle"), tokens)
         Spacer(Modifier.height(8.dp))
         STUDY_EXAMPLES.forEach { example ->
-            val shape = RoundedCornerShape(10.dp)
+            val shape = tokens.shape(10.dp)
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -759,7 +761,7 @@ private fun SheetView(material: StudySheet, vm: AppViewModel, tokens: Tokens, on
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(tokens.shape(12.dp))
                     .background(tokens.accentSoft)
                     .padding(12.dp)
             ) {
@@ -795,7 +797,7 @@ private fun SheetView(material: StudySheet, vm: AppViewModel, tokens: Tokens, on
                         Column(
                             Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(9.dp))
+                                .clip(tokens.shape(9.dp))
                                 .background(tokens.surface2)
                                 .padding(10.dp)
                         ) {
@@ -812,7 +814,7 @@ private fun SheetView(material: StudySheet, vm: AppViewModel, tokens: Tokens, on
                         Row(
                             Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
+                                .clip(tokens.shape(10.dp))
                                 .background(tokens.accentSoft.copy(alpha = 0.6f))
                                 .padding(10.dp),
                             verticalAlignment = Alignment.Top
@@ -845,7 +847,7 @@ private fun SheetView(material: StudySheet, vm: AppViewModel, tokens: Tokens, on
                     Modifier
                         .fillMaxWidth()
                         .padding(vertical = 3.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(tokens.shape(10.dp))
                         .background(tokens.surface2)
                         .padding(10.dp)
                 ) {
@@ -861,7 +863,7 @@ private fun SheetView(material: StudySheet, vm: AppViewModel, tokens: Tokens, on
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(tokens.shape(12.dp))
                     .background(tokens.ok.copy(alpha = 0.10f))
                     .padding(12.dp)
             ) {
@@ -902,7 +904,7 @@ private fun StudyProgress(fraction: Float, tokens: Tokens) {
         Modifier
             .fillMaxWidth()
             .height(6.dp)
-            .clip(RoundedCornerShape(99.dp))
+            .clip(tokens.shape(99.dp))
             .background(tokens.surface3)
     ) {
         val safe = fraction.coerceIn(0f, 1f)
@@ -911,7 +913,7 @@ private fun StudyProgress(fraction: Float, tokens: Tokens) {
                 Modifier
                     .fillMaxWidth(safe)
                     .height(6.dp)
-                    .clip(RoundedCornerShape(99.dp))
+                    .clip(tokens.shape(99.dp))
                     .background(tokens.accent)
             )
         }
@@ -949,7 +951,7 @@ private fun QuizView(material: StudyQuiz, vm: AppViewModel, tokens: Tokens) {
             val selected = answers[questionIndex]
             val revealed = selected != null
             val correct = selected == question.answer
-            val shape = RoundedCornerShape(14.dp)
+            val shape = tokens.shape(14.dp)
             val border = when {
                 !revealed -> tokens.line
                 correct -> tokens.ok.copy(alpha = 0.55f)
@@ -967,7 +969,7 @@ private fun QuizView(material: StudyQuiz, vm: AppViewModel, tokens: Tokens) {
                     Box(
                         Modifier
                             .size(24.dp)
-                            .clip(RoundedCornerShape(7.dp))
+                            .clip(tokens.shape(7.dp))
                             .background(tokens.accentSoft),
                         contentAlignment = Alignment.Center
                     ) {
@@ -984,7 +986,7 @@ private fun QuizView(material: StudyQuiz, vm: AppViewModel, tokens: Tokens) {
                 question.options.forEachIndexed { optionIndex, option ->
                     val isCorrectOption = revealed && optionIndex == question.answer
                     val isWrongSelected = revealed && selected == optionIndex && optionIndex != question.answer
-                    val optionShape = RoundedCornerShape(10.dp)
+                    val optionShape = tokens.shape(10.dp)
                     val optionBg = when {
                         isCorrectOption -> tokens.ok.copy(alpha = 0.14f)
                         isWrongSelected -> tokens.danger.copy(alpha = 0.14f)
@@ -1014,7 +1016,7 @@ private fun QuizView(material: StudyQuiz, vm: AppViewModel, tokens: Tokens) {
                         Box(
                             Modifier
                                 .size(22.dp)
-                                .clip(CircleShape)
+                                .clip(tokens.circleShape)
                                 .background(
                                     when {
                                         isCorrectOption -> tokens.ok.copy(alpha = 0.22f)
@@ -1052,7 +1054,7 @@ private fun QuizView(material: StudyQuiz, vm: AppViewModel, tokens: Tokens) {
                     Column(
                         Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(tokens.shape(10.dp))
                             .background((if (correct) tokens.ok else tokens.danger).copy(alpha = 0.10f))
                             .padding(10.dp)
                     ) {
@@ -1162,7 +1164,7 @@ private fun FlashcardsView(material: StudyFlashcards, vm: AppViewModel, tokens: 
         HarnessCard(tokens) {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(
-                    Modifier.size(52.dp).clip(CircleShape).background(tokens.accentSoft),
+                    Modifier.size(52.dp).clip(tokens.circleShape).background(tokens.accentSoft),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -1225,7 +1227,7 @@ private fun FlashcardsView(material: StudyFlashcards, vm: AppViewModel, tokens: 
         StudyProgress(mastered.toFloat() / total, tokens)
         Spacer(Modifier.height(12.dp))
 
-        val cardShape = RoundedCornerShape(16.dp)
+        val cardShape = tokens.shape(16.dp)
         Column(
             Modifier
                 .fillMaxWidth()
@@ -1319,7 +1321,7 @@ private fun PlanView(material: StudyPlan, vm: AppViewModel, tokens: Tokens) {
         Spacer(Modifier.height(14.dp))
 
         material.days.forEachIndexed { dayIndex, day ->
-            val shape = RoundedCornerShape(14.dp)
+            val shape = tokens.shape(14.dp)
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -1332,7 +1334,7 @@ private fun PlanView(material: StudyPlan, vm: AppViewModel, tokens: Tokens) {
                 Column(
                     Modifier
                         .width(66.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(tokens.shape(10.dp))
                         .background(tokens.accentSoft)
                         .padding(vertical = 8.dp, horizontal = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
@@ -1365,12 +1367,12 @@ private fun PlanView(material: StudyPlan, vm: AppViewModel, tokens: Tokens) {
                         Row(
                             Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(tokens.shape(8.dp))
                                 .clickable { done = if (checked) done - key else done + key }
                                 .padding(vertical = 3.dp),
                             verticalAlignment = Alignment.Top
                         ) {
-                            val boxShape = RoundedCornerShape(5.dp)
+                            val boxShape = tokens.shape(5.dp)
                             Box(
                                 Modifier
                                     .padding(top = 2.dp)
@@ -1400,7 +1402,7 @@ private fun PlanView(material: StudyPlan, vm: AppViewModel, tokens: Tokens) {
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(tokens.shape(12.dp))
                     .background(tokens.ok.copy(alpha = 0.12f))
                     .padding(12.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -1427,7 +1429,7 @@ private fun StudyHistoryRow(
     vm: AppViewModel,
     onOpen: () -> Unit
 ) {
-    val shape = RoundedCornerShape(12.dp)
+    val shape = tokens.shape(12.dp)
     Row(
         Modifier
             .fillMaxWidth()
@@ -1460,7 +1462,7 @@ private fun StudyHistoryRow(
         Box(
             Modifier
                 .size(34.dp)
-                .clip(RoundedCornerShape(8.dp))
+                .clip(tokens.shape(8.dp))
                 .clickable { vm.deleteStudyItem(item.id) },
             contentAlignment = Alignment.Center
         ) {

@@ -48,6 +48,8 @@ import io.openharness.mobile.util.MessagePart
 import io.openharness.mobile.ui.theme.LocalTokens
 import io.openharness.mobile.ui.theme.ThemeStyle
 import io.openharness.mobile.ui.theme.fontFamilyFor
+import io.openharness.mobile.ui.theme.shape
+import io.openharness.mobile.ui.theme.circleShape
 
 /** Each theme wears its own interface, not just its own palette. */
 @Composable
@@ -107,7 +109,7 @@ private fun HarnessChat(state: UiState, vm: AppViewModel) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp, vertical = 4.dp)
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(tokens.shape(10.dp))
                     .background(tokens.danger.copy(alpha = 0.12f))
                     .padding(12.dp)
             ) {
@@ -153,16 +155,16 @@ private fun AgentBar(state: UiState, vm: AppViewModel) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(99.dp))
+                    .clip(tokens.shape(99.dp))
                     .background(if (selected) tokens.accentSoft else tokens.surface)
-                    .border(1.dp, if (selected) tokens.accent else tokens.line, RoundedCornerShape(99.dp))
+                    .border(1.dp, if (selected) tokens.accent else tokens.line, tokens.shape(99.dp))
                     .clickable { vm.selectAgent(agent.id) }
                     .padding(start = 4.dp, end = 12.dp, top = 4.dp, bottom = 4.dp)
             ) {
                 Box(
                     Modifier
                         .size(22.dp)
-                        .clip(CircleShape)
+                        .clip(tokens.circleShape)
                         .background(Color(AgentColors[index % AgentColors.size])),
                     contentAlignment = Alignment.Center
                 ) {
@@ -233,9 +235,9 @@ private fun MessageBubble(
             Box(
                 Modifier
                     .size(26.dp)
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(tokens.shape(8.dp))
                     .background(tokens.accentSoft)
-                    .border(1.dp, tokens.accent.copy(alpha = 0.22f), RoundedCornerShape(8.dp)),
+                    .border(1.dp, tokens.accent.copy(alpha = 0.22f), tokens.shape(8.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -258,9 +260,9 @@ private fun MessageBubble(
             Box(
                 if (isUser) {
                     Modifier
-                        .clip(RoundedCornerShape(if (tokens.material) 16.dp else 14.dp))
+                        .clip(tokens.shape(if (tokens.material) 16.dp else 14.dp))
                         .background(if (tokens.material) tokens.primaryContainer else tokens.surface)
-                        .border(1.dp, if (tokens.material) Color.Transparent else tokens.line, RoundedCornerShape(if (tokens.material) 16.dp else 14.dp))
+                        .border(1.dp, if (tokens.material) Color.Transparent else tokens.line, tokens.shape(if (tokens.material) 16.dp else 14.dp))
                         .padding(horizontal = 13.dp, vertical = 9.dp)
                 } else {
                     Modifier.padding(end = 4.dp)
@@ -300,7 +302,7 @@ private fun MessageBubble(
 @Composable
 private fun Composer(state: UiState, vm: AppViewModel, agentName: String?) {
     val tokens = LocalTokens.current
-    val shape = RoundedCornerShape(if (tokens.material) 24.dp else 16.dp)
+    val shape = tokens.shape(if (tokens.material) 24.dp else 16.dp)
     val connection = state.data.connections.firstOrNull()
     val modelLabel = when {
         state.autoModel && state.autoPicked.isNotEmpty() -> state.autoPicked
@@ -370,7 +372,7 @@ private fun Composer(state: UiState, vm: AppViewModel, agentName: String?) {
                 Box(
                     modifier = Modifier
                         .size(32.dp)
-                        .clip(RoundedCornerShape(if (tokens.material) 16.dp else 9.dp))
+                        .clip(tokens.shape(if (tokens.material) 16.dp else 9.dp))
                         .background(
                             when {
                                 state.busy -> tokens.danger
@@ -412,7 +414,7 @@ private fun AutoChip(state: UiState, vm: AppViewModel) {
     val tokens = LocalTokens.current
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(99.dp))
+            .clip(tokens.shape(99.dp))
             .background(if (state.autoModel) tokens.accentSoft else tokens.surface2)
             .clickable { vm.toggleAutoModel() }
             .padding(horizontal = 9.dp, vertical = 4.dp)

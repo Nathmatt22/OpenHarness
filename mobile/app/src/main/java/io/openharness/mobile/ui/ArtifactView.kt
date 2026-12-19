@@ -54,6 +54,8 @@ import io.openharness.mobile.ui.theme.Tokens
 import io.openharness.mobile.util.Artifacts
 import io.openharness.mobile.util.Design
 import io.openharness.mobile.util.MessagePart
+import io.openharness.mobile.ui.theme.shape
+import io.openharness.mobile.ui.theme.circleShape
 
 /**
  * One answer body: plain text, with each ```html block replaced by an artifact
@@ -112,9 +114,9 @@ private fun ArtifactInline(
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(tokens.shape(12.dp))
             .background(tokens.surface)
-            .border(1.dp, tokens.lineStrong, RoundedCornerShape(12.dp))
+            .border(1.dp, tokens.lineStrong, tokens.shape(12.dp))
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -125,7 +127,7 @@ private fun ArtifactInline(
             Box(
                 Modifier
                     .size(26.dp)
-                    .clip(RoundedCornerShape(7.dp))
+                    .clip(tokens.shape(7.dp))
                     .background(tokens.accentSoft),
                 contentAlignment = Alignment.Center
             ) {
@@ -231,7 +233,7 @@ private fun inlineWebView(
 private fun InlineAction(label: String, tokens: Tokens, onClick: () -> Unit) {
     Box(
         Modifier
-            .clip(RoundedCornerShape(7.dp))
+            .clip(tokens.shape(7.dp))
             .clickable { onClick() }
             .padding(horizontal = 8.dp, vertical = 5.dp)
     ) {
@@ -297,7 +299,7 @@ fun ArtifactDialog(
                 }
                 Row(
                     Modifier
-                        .clip(RoundedCornerShape(9.dp))
+                        .clip(tokens.shape(9.dp))
                         .background(tokens.surface2)
                         .padding(2.dp)
                 ) {
@@ -308,7 +310,7 @@ fun ArtifactDialog(
                 Box(
                     Modifier
                         .size(34.dp)
-                        .clip(RoundedCornerShape(9.dp))
+                        .clip(tokens.shape(9.dp))
                         .clickable { onDismiss() },
                     contentAlignment = Alignment.Center
                 ) {
@@ -418,9 +420,9 @@ fun ArtifactDialog(
                 Spacer(Modifier.width(8.dp))
                 Box(
                     Modifier
-                        .clip(RoundedCornerShape(7.dp))
+                        .clip(tokens.shape(7.dp))
                         .background(tokens.surface)
-                        .border(1.dp, tokens.line, RoundedCornerShape(7.dp))
+                        .border(1.dp, tokens.line, tokens.shape(7.dp))
                         .clickable {
                             val source = if (isDesign) {
                                 designProject?.let { Design.serialize(it) } ?: part.code
@@ -444,7 +446,7 @@ fun ArtifactDialog(
 private fun ArtifactTab(label: String, active: Boolean, tokens: Tokens, onClick: () -> Unit) {
     Box(
         Modifier
-            .clip(RoundedCornerShape(7.dp))
+            .clip(tokens.shape(7.dp))
             .background(if (active) tokens.surface else Color.Transparent)
             .clickable { onClick() }
             .padding(horizontal = 11.dp, vertical = 5.dp)

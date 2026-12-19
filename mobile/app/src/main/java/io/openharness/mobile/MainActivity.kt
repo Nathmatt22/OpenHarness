@@ -71,6 +71,8 @@ import io.openharness.mobile.ui.theme.ThemeStyle
 import io.openharness.mobile.ui.theme.Tokens
 import androidx.core.view.WindowCompat
 import kotlinx.coroutines.launch
+import io.openharness.mobile.ui.theme.shape
+import io.openharness.mobile.ui.theme.circleShape
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -220,7 +222,7 @@ private fun Topbar(state: io.openharness.mobile.ui.UiState, vm: AppViewModel, on
             Box(
                 Modifier
                     .size(40.dp)
-                    .clip(if (tokens.material) CircleShape else RoundedCornerShape(10.dp))
+                    .clip(if (tokens.material) tokens.circleShape else tokens.shape(10.dp))
                     .clickable { onMenu() },
                 contentAlignment = Alignment.Center
             ) {
@@ -244,7 +246,7 @@ private fun Topbar(state: io.openharness.mobile.ui.UiState, vm: AppViewModel, on
                 Box(
                     Modifier
                         .size(40.dp)
-                        .clip(if (tokens.material) CircleShape else RoundedCornerShape(10.dp))
+                        .clip(if (tokens.material) tokens.circleShape else tokens.shape(10.dp))
                         .clickable { vm.newChat() },
                     contentAlignment = Alignment.Center
                 ) {
@@ -257,7 +259,7 @@ private fun Topbar(state: io.openharness.mobile.ui.UiState, vm: AppViewModel, on
             Box(
                 Modifier
                     .size(40.dp)
-                    .clip(if (tokens.material) CircleShape else RoundedCornerShape(10.dp))
+                    .clip(if (tokens.material) tokens.circleShape else tokens.shape(10.dp))
                     .clickable { vm.go(Screen.SETTINGS) },
                 contentAlignment = Alignment.Center
             ) {
@@ -321,7 +323,7 @@ private fun Sidebar(state: io.openharness.mobile.ui.UiState, vm: AppViewModel, c
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(vertical = 1.dp)
-                    .clip(RoundedCornerShape(if (tokens.material) 16.dp else 9.dp))
+                    .clip(tokens.shape(if (tokens.material) 16.dp else 9.dp))
                     .background(if (active) tokens.surface2 else Color.Transparent)
                     .clickable { vm.selectAgent(agent.id); close() }
                     .padding(horizontal = 10.dp, vertical = 9.dp)
@@ -370,7 +372,7 @@ private fun Sidebar(state: io.openharness.mobile.ui.UiState, vm: AppViewModel, c
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(vertical = 1.dp)
-                    .clip(RoundedCornerShape(if (tokens.material) 20.dp else 8.dp))
+                    .clip(tokens.shape(if (tokens.material) 20.dp else 8.dp))
                     .background(if (active) tokens.surface2 else Color.Transparent)
                     .clickable { vm.openConversation(conversation.id) }
                     .padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp)
@@ -389,7 +391,7 @@ private fun Sidebar(state: io.openharness.mobile.ui.UiState, vm: AppViewModel, c
                 Box(
                     Modifier
                         .size(24.dp)
-                        .clip(RoundedCornerShape(6.dp))
+                        .clip(tokens.shape(6.dp))
                         .clickable { vm.deleteConversation(conversation.id) },
                     contentAlignment = Alignment.Center
                 ) {
@@ -410,7 +412,7 @@ private fun Sidebar(state: io.openharness.mobile.ui.UiState, vm: AppViewModel, c
             Box(
                 Modifier
                     .size(8.dp)
-                    .clip(CircleShape)
+                    .clip(tokens.circleShape)
                     .background(if (connection != null) tokens.ok else tokens.danger)
             )
             Spacer(Modifier.width(8.dp))
@@ -423,7 +425,7 @@ private fun Sidebar(state: io.openharness.mobile.ui.UiState, vm: AppViewModel, c
         Box(
             Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(if (tokens.material) 20.dp else 8.dp))
+                .clip(tokens.shape(if (tokens.material) 20.dp else 8.dp))
                 .clickable { vm.toggleTheme() }
                 .padding(horizontal = 10.dp, vertical = 8.dp)
         ) {
@@ -449,7 +451,7 @@ private fun SideNavItem(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 1.dp)
-            .clip(RoundedCornerShape(if (tokens.material) 20.dp else 8.dp))
+            .clip(tokens.shape(if (tokens.material) 20.dp else 8.dp))
             .background(if (active) tokens.accentSoft else Color.Transparent)
             .clickable { onClick() }
             .padding(horizontal = 10.dp, vertical = 10.dp),

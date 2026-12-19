@@ -31,6 +31,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.openharness.mobile.ui.theme.Tokens
 import kotlinx.coroutines.delay
+import io.openharness.mobile.ui.theme.shape
+import io.openharness.mobile.ui.theme.circleShape
 
 /**
  * Three dots breathing in sequence, the “reasoning” pulse used by the chat
@@ -68,7 +70,7 @@ fun ThinkingDots(
                         scaleY = 0.8f + wave * 0.35f
                         alpha = 0.3f + wave * 0.7f
                     }
-                    .clip(CircleShape)
+                    .clip(tokens.circleShape)
                     .background(color)
             )
         }

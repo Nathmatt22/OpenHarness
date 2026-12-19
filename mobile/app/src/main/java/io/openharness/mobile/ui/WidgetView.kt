@@ -43,6 +43,8 @@ import io.openharness.mobile.widget.HarnessWidgetProvider
 import io.openharness.mobile.widget.WidgetRenderer
 import io.openharness.mobile.widget.WidgetSpec
 import io.openharness.mobile.widget.WidgetStore
+import io.openharness.mobile.ui.theme.shape
+import io.openharness.mobile.ui.theme.circleShape
 
 /**
  * One generated home-screen widget in the conversation: a live preview and a
@@ -71,9 +73,9 @@ fun WidgetInline(part: MessagePart.Widget, tokens: Tokens, t: (String) -> String
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(tokens.shape(12.dp))
             .background(tokens.surface)
-            .border(1.dp, tokens.lineStrong, RoundedCornerShape(12.dp))
+            .border(1.dp, tokens.lineStrong, tokens.shape(12.dp))
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -84,7 +86,7 @@ fun WidgetInline(part: MessagePart.Widget, tokens: Tokens, t: (String) -> String
             Box(
                 Modifier
                     .size(26.dp)
-                    .clip(RoundedCornerShape(7.dp))
+                    .clip(tokens.shape(7.dp))
                     .background(tokens.accentSoft),
                 contentAlignment = Alignment.Center
             ) {
@@ -124,12 +126,12 @@ fun WidgetInline(part: MessagePart.Widget, tokens: Tokens, t: (String) -> String
                     modifier = Modifier
                         .fillMaxWidth()
                         .aspectRatio(300f / 130f)
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(tokens.shape(10.dp))
                 )
                 Spacer(Modifier.height(8.dp))
                 Box(
                     Modifier
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(tokens.shape(8.dp))
                         .background(if (saved) tokens.accentSoft else tokens.accent)
                         .clickable(enabled = !saved) {
                             WidgetStore.install(context, spec.name, part.spec)

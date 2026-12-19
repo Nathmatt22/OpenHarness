@@ -1739,5 +1739,10 @@ textarea.field { resize: vertical; min-height: 84px; line-height: 1.55; }
 .app.cli .status-chip, .app.cli .folder-chip, .app.cli .agent-pill, .app.cli .workspace-box { border-radius: 0; }
 .app.cli .sidebar { border-right: 1px dashed var(--line-strong); }
 .app.cli .page-head { border-bottom: 1px dashed var(--line-strong); }
-.app.cli ::-webkit-scrollbar-thumb { background: #ffffff33; background-clip: content-box; }
+.app.cli ::-webkit-scrollbar-thumb { background: #ffffff33; background-clip: content-box; border-radius: 0 !important; }
 .app.cli ::-webkit-scrollbar-thumb:hover { background: #ffffff55; background-clip: content-box; }
+/* CLI: square corners everywhere, including elements with a fixed radius. */
+:root.cli-root *,
+:root.cli-root *::before,
+:root.cli-root *::after,
+:root.cli-root ::-webkit-scrollbar-thumb { border-radius: 0 !important; }

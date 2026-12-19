@@ -48,6 +48,8 @@ import io.openharness.mobile.ui.theme.LocalTokens
 import io.openharness.mobile.ui.theme.MaterialSeeds
 import io.openharness.mobile.ui.theme.ThemeStyle
 import kotlinx.coroutines.launch
+import io.openharness.mobile.ui.theme.shape
+import io.openharness.mobile.ui.theme.circleShape
 
 @Composable
 fun SettingsScreen(
@@ -78,7 +80,7 @@ fun SettingsScreen(
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(tokens.shape(10.dp))
                     .background(
                         if (positive) tokens.ok.copy(alpha = 0.14f) else tokens.danger.copy(alpha = 0.12f)
                     )
@@ -148,7 +150,7 @@ private fun FeedbackCard(state: UiState, vm: AppViewModel) {
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(tokens.shape(10.dp))
                     .background(tokens.danger.copy(alpha = 0.12f))
                     .padding(11.dp)
             ) {
@@ -229,7 +231,7 @@ private fun FeedbackCard(state: UiState, vm: AppViewModel) {
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(tokens.shape(10.dp))
                     .background(
                         if (resultOk == true) tokens.ok.copy(alpha = 0.14f) else tokens.danger.copy(alpha = 0.12f)
                     )
@@ -276,7 +278,7 @@ private fun UpdateCard(state: UiState, vm: AppViewModel) {
                     progress = { update.progress / 100f },
                     color = tokens.accent,
                     trackColor = tokens.surface3,
-                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(99.dp))
+                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(tokens.shape(99.dp))
                 )
             }
 
@@ -344,7 +346,7 @@ private fun UpdateCard(state: UiState, vm: AppViewModel) {
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(tokens.shape(10.dp))
                     .background(tokens.danger.copy(alpha = 0.12f))
                     .padding(11.dp)
             ) {
@@ -449,12 +451,12 @@ private fun ThemeCard(state: UiState, vm: AppViewModel) {
                     Box(
                         Modifier
                             .size(36.dp)
-                            .clip(CircleShape)
+                            .clip(tokens.circleShape)
                             .background(swatch)
                             .border(
                                 width = if (selected) 3.dp else 1.dp,
                                 color = if (selected) tokens.text else tokens.line,
-                                shape = CircleShape
+                                shape = tokens.circleShape
                             )
                             .clickable(onClickLabel = label) { vm.setMaterialColor(seed.hex) }
                     )
@@ -1130,7 +1132,7 @@ fun Field(
             } else {
                 androidx.compose.ui.text.input.VisualTransformation.None
             },
-            shape = RoundedCornerShape(if (tokens.material) 8.dp else 10.dp),
+            shape = tokens.shape(if (tokens.material) 8.dp else 10.dp),
             modifier = Modifier.fillMaxWidth(),
             colors = OutlinedTextFieldDefaults.colors(
                 focusedContainerColor = tokens.surface2,

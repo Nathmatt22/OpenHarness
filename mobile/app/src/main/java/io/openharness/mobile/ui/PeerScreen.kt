@@ -39,6 +39,8 @@ import androidx.compose.ui.unit.sp
 import io.openharness.mobile.net.RemoteMessage
 import io.openharness.mobile.ui.theme.LocalTokens
 import io.openharness.mobile.ui.theme.Tokens
+import io.openharness.mobile.ui.theme.shape
+import io.openharness.mobile.ui.theme.circleShape
 
 /**
  * The remote conversation, driven from inside this app: no browser, no second
@@ -91,7 +93,7 @@ fun PeerClient(state: UiState, vm: AppViewModel) {
                     val active = conversation.id == peer.conversationId
                     Box(
                         Modifier
-                            .clip(RoundedCornerShape(99.dp))
+                            .clip(tokens.shape(99.dp))
                             .background(if (active) tokens.accentSoft else tokens.surface2)
                             .clickable { if (!active) vm.peerOpen(conversation.id) }
                             .padding(horizontal = 11.dp, vertical = 6.dp)
@@ -139,7 +141,7 @@ fun PeerClient(state: UiState, vm: AppViewModel) {
                 Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp, vertical = 3.dp)
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(tokens.shape(10.dp))
                     .background(tokens.danger.copy(alpha = 0.12f))
                     .padding(10.dp)
             ) {
@@ -162,7 +164,7 @@ fun PeerClient(state: UiState, vm: AppViewModel) {
             Modifier
                 .fillMaxWidth()
                 .padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 10.dp)
-                .clip(RoundedCornerShape(22.dp))
+                .clip(tokens.shape(22.dp))
                 .background(tokens.surface2)
                 .padding(start = 15.dp, end = 5.dp, top = 10.dp, bottom = 5.dp),
             verticalAlignment = Alignment.Bottom
@@ -185,7 +187,7 @@ fun PeerClient(state: UiState, vm: AppViewModel) {
             Box(
                 Modifier
                     .size(34.dp)
-                    .clip(CircleShape)
+                    .clip(tokens.circleShape)
                     .background(
                         when {
                             peer.busy -> tokens.danger
@@ -214,7 +216,7 @@ private fun PeerMessage(message: RemoteMessage, tokens: Tokens) {
             Box(
                 Modifier
                     .fillMaxWidth(0.85f)
-                    .clip(RoundedCornerShape(16.dp))
+                    .clip(tokens.shape(16.dp))
                     .background(tokens.surface2)
                     .padding(horizontal = 13.dp, vertical = 10.dp)
             ) {
@@ -226,9 +228,9 @@ private fun PeerMessage(message: RemoteMessage, tokens: Tokens) {
     Box(
         Modifier
             .fillMaxWidth(0.94f)
-            .clip(RoundedCornerShape(14.dp))
+            .clip(tokens.shape(14.dp))
             .background(tokens.surface)
-            .border(1.dp, tokens.line, RoundedCornerShape(14.dp))
+            .border(1.dp, tokens.line, tokens.shape(14.dp))
             .padding(horizontal = 13.dp, vertical = 10.dp)
     ) {
         Text(
@@ -242,8 +244,9 @@ private fun PeerMessage(message: RemoteMessage, tokens: Tokens) {
 
 @Composable
 private fun PeerIcon(name: String, tint: Color, onClick: () -> Unit) {
+    val tokens = io.openharness.mobile.ui.theme.LocalTokens.current
     Box(
-        Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).clickable { onClick() },
+        Modifier.size(36.dp).clip(tokens.shape(10.dp)).clickable { onClick() },
         contentAlignment = Alignment.Center
     ) {
         Icon(HarnessIcons.of(name), contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))

@@ -49,6 +49,8 @@ import io.openharness.mobile.data.ChatMessage
 import io.openharness.mobile.util.MessagePart
 import io.openharness.mobile.ui.theme.LocalTokens
 import io.openharness.mobile.ui.theme.Tokens
+import io.openharness.mobile.ui.theme.shape
+import io.openharness.mobile.ui.theme.circleShape
 
 /**
  * Claude and ChatGPT are not just palettes: each one gets the layout its users
@@ -135,9 +137,9 @@ private fun ClaudeGreeting(tokens: Tokens, vm: AppViewModel) {
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(tokens.shape(14.dp))
                     .background(tokens.surface)
-                    .border(1.dp, tokens.line, RoundedCornerShape(14.dp))
+                    .border(1.dp, tokens.line, tokens.shape(14.dp))
                     .clickable { vm.setInput(suggestion) }
                     .padding(horizontal = 14.dp, vertical = 12.dp)
             ) {
@@ -161,7 +163,7 @@ private fun ClaudeMessage(
             Box(
                 Modifier
                     .fillMaxWidth(0.86f)
-                    .clip(RoundedCornerShape(18.dp))
+                    .clip(tokens.shape(18.dp))
                     .background(tokens.surface2)
                     .padding(horizontal = 15.dp, vertical = 12.dp)
             ) {
@@ -184,7 +186,7 @@ private fun ClaudeMessage(
         Box(
             Modifier
                 .size(24.dp)
-                .clip(RoundedCornerShape(7.dp))
+                .clip(tokens.shape(7.dp))
                 .background(tokens.accentSoft),
             contentAlignment = Alignment.Center
         ) {
@@ -230,9 +232,9 @@ private fun ClaudeComposer(state: UiState, vm: AppViewModel) {
         Box(
             Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
+                .clip(tokens.shape(18.dp))
                 .background(tokens.surface)
-                .border(1.dp, tokens.line, RoundedCornerShape(18.dp))
+                .border(1.dp, tokens.line, tokens.shape(18.dp))
                 .padding(start = 14.dp, end = 10.dp, top = 12.dp, bottom = 8.dp)
         ) {
             Column {
@@ -268,7 +270,7 @@ private fun ClaudeComposer(state: UiState, vm: AppViewModel) {
                         busy = state.busy,
                         enabled = state.busy || state.input.isNotBlank() || state.attachments.isNotEmpty(),
                         size = 32.dp,
-                        shape = RoundedCornerShape(10.dp),
+                        shape = tokens.shape(10.dp),
                         onClick = { if (state.busy) vm.stopChat() else vm.send() }
                     )
                 }
@@ -317,8 +319,8 @@ fun GptChat(state: UiState, vm: AppViewModel) {
                         listOf(vm.t("gpt.s1"), vm.t("gpt.s2")).forEach { suggestion ->
                             Box(
                                 Modifier
-                                    .clip(RoundedCornerShape(20.dp))
-                                    .border(1.dp, tokens.lineStrong, RoundedCornerShape(20.dp))
+                                    .clip(tokens.shape(20.dp))
+                                    .border(1.dp, tokens.lineStrong, tokens.shape(20.dp))
                                     .clickable { vm.setInput(suggestion) }
                                     .padding(horizontal = 14.dp, vertical = 9.dp)
                             ) {
@@ -364,7 +366,7 @@ private fun GptMessage(
             Box(
                 Modifier
                     .fillMaxWidth(0.84f)
-                    .clip(RoundedCornerShape(24.dp))
+                    .clip(tokens.shape(24.dp))
                     .background(tokens.surface2)
                     .padding(horizontal = 16.dp, vertical = 11.dp)
             ) {
@@ -422,7 +424,7 @@ private fun GptComposer(state: UiState, vm: AppViewModel) {
         Box(
             Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(26.dp))
+                .clip(tokens.shape(26.dp))
                 .background(tokens.surface2)
                 .padding(start = 18.dp, end = 6.dp, top = 12.dp, bottom = 6.dp)
         ) {
@@ -443,14 +445,14 @@ private fun GptComposer(state: UiState, vm: AppViewModel) {
                         inner()
                     }
                     Spacer(Modifier.width(8.dp))
-                    AttachButton(vm, tokens, size = 28.dp, shape = CircleShape)
+                    AttachButton(vm, tokens, size = 28.dp, shape = tokens.circleShape)
                     Spacer(Modifier.width(6.dp))
                     SendButton(
                         tokens = tokens,
                         busy = state.busy,
                         enabled = state.busy || state.input.isNotBlank() || state.attachments.isNotEmpty(),
                         size = 34.dp,
-                        shape = CircleShape,
+                        shape = tokens.circleShape,
                         onClick = { if (state.busy) vm.stopChat() else vm.send() }
                     )
                 }
@@ -477,7 +479,7 @@ private fun ChatError(state: UiState, tokens: Tokens) {
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 14.dp, vertical = 4.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(tokens.shape(10.dp))
             .background(tokens.danger.copy(alpha = 0.12f))
             .padding(11.dp)
     ) {
@@ -522,7 +524,7 @@ private fun AutoChipSmall(state: UiState, vm: AppViewModel) {
     val tokens = LocalTokens.current
     Box(
         Modifier
-            .clip(RoundedCornerShape(99.dp))
+            .clip(tokens.shape(99.dp))
             .background(if (state.autoModel) tokens.accentSoft else tokens.surface3)
             .clickable { vm.toggleAutoModel() }
             .padding(horizontal = 9.dp, vertical = 3.dp)
@@ -560,7 +562,7 @@ private fun ModelButton(
     Box(modifier) {
         Row(
             Modifier
-                .clip(RoundedCornerShape(9.dp))
+                .clip(tokens.shape(9.dp))
                 .clickable {
                     if (!open) vm.loadModels()
                     open = true
@@ -686,10 +688,11 @@ fun GptTopbar(state: UiState, vm: AppViewModel, onMenu: () -> Unit, onNewChat: (
 
 @Composable
 private fun TopbarIcon(name: String, tint: Color, description: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val tokens = io.openharness.mobile.ui.theme.LocalTokens.current
     Box(
         modifier
             .size(38.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(tokens.shape(10.dp))
             .clickable { onClick() },
         contentAlignment = Alignment.Center
     ) {
@@ -808,7 +811,7 @@ private fun SidebarModeRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
+            .clip(tokens.shape(8.dp))
             .background(if (active) tokens.surface2 else tokens.bg)
             .clickable { onClick() }
             .padding(horizontal = 10.dp, vertical = 9.dp),
@@ -829,7 +832,7 @@ private fun SidebarModeRow(
             modifier = Modifier.weight(1f)
         )
         if (active) {
-            Box(Modifier.size(5.dp).clip(CircleShape).background(tokens.accent))
+            Box(Modifier.size(5.dp).clip(tokens.circleShape).background(tokens.accent))
         }
     }
     Spacer(Modifier.height(2.dp))
@@ -846,7 +849,7 @@ private fun SidebarAction(
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
+            .clip(tokens.shape(10.dp))
             .background(if (primary) tokens.surface2 else tokens.bg)
             .clickable { onClick() }
             .padding(horizontal = 10.dp, vertical = 10.dp),
@@ -869,7 +872,7 @@ private fun SidebarHistory(state: UiState, vm: AppViewModel, tokens: Tokens, clo
         Row(
             Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(8.dp))
+                .clip(tokens.shape(8.dp))
                 .clickable { vm.openConversation(conversation.id); close() }
                 .padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -892,7 +895,7 @@ private fun SidebarAgents(state: UiState, vm: AppViewModel, tokens: Tokens, clos
         Row(
             Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(8.dp))
+                .clip(tokens.shape(8.dp))
                 .background(if (active) tokens.surface2 else tokens.bg)
                 .clickable { vm.selectAgent(agent.id); close() }
                 .padding(horizontal = 10.dp, vertical = 8.dp),

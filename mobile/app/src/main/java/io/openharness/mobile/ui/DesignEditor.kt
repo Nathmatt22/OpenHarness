@@ -69,6 +69,9 @@ import io.openharness.mobile.util.DesignElement
 import io.openharness.mobile.util.DesignProject
 import java.io.File
 import java.io.FileOutputStream
+import io.openharness.mobile.ui.theme.shape
+import io.openharness.mobile.ui.theme.circleShape
+import androidx.compose.ui.graphics.Shape
 
 /**
  * First-level vector editor for ```ohdesign artifacts on Android, mirroring
@@ -290,8 +293,8 @@ fun DesignEditor(
     val currentProject by rememberUpdatedState(project)
     val textMeasurer = rememberTextMeasurer()
     val selected = project.elements.firstOrNull { it.id == selectedId }
-    val fieldShape = if (tokens.material) RoundedCornerShape(14.dp) else RoundedCornerShape(8.dp)
-    val chipShape = if (tokens.material) RoundedCornerShape(16.dp) else RoundedCornerShape(8.dp)
+    val fieldShape = if (tokens.material) tokens.shape(14.dp) else tokens.shape(8.dp)
+    val chipShape = if (tokens.material) tokens.shape(16.dp) else tokens.shape(8.dp)
 
     fun export(kind: String) {
         exportMessage = ""
@@ -344,9 +347,9 @@ fun DesignEditor(
             Box(
                 Modifier
                     .aspectRatio(project.canvas.width.toFloat() / project.canvas.height.coerceAtLeast(1).toFloat())
-                    .clip(if (tokens.material) RoundedCornerShape(16.dp) else RoundedCornerShape(4.dp))
+                    .clip(if (tokens.material) tokens.shape(16.dp) else tokens.shape(4.dp))
                     .background(Color(0xFFF2F2F2))
-                    .border(1.dp, tokens.line, RoundedCornerShape(4.dp))
+                    .border(1.dp, tokens.line, tokens.shape(4.dp))
                     .pointerInput(Unit) {
                         detectTapGestures { offset ->
                             val scale = canvasScale(size, currentProject)
@@ -501,7 +504,7 @@ fun DesignEditor(
                         Box(
                             Modifier
                                 .size(10.dp)
-                                .clip(CircleShape)
+                                .clip(tokens.circleShape)
                                 .background(if (isNoPaint(element.fill)) tokens.surface3 else designColor(element.fill, tokens.text))
                         )
                         Spacer(Modifier.width(5.dp))
@@ -538,9 +541,9 @@ fun DesignEditor(
                         Box(
                             Modifier
                                 .size(24.dp)
-                                .clip(CircleShape)
+                                .clip(tokens.circleShape)
                                 .background(designColor(hex))
-                                .border(if (active) 2.dp else 1.dp, if (active) tokens.accent else tokens.lineStrong, CircleShape)
+                                .border(if (active) 2.dp else 1.dp, if (active) tokens.accent else tokens.lineStrong, tokens.circleShape)
                                 .clickable {
                                     onChange(Design.updateElement(project, selected.id) { it.copy(fill = hex) })
                                 }
@@ -589,7 +592,7 @@ fun DesignEditor(
 private fun DesignAction(
     label: String,
     tokens: Tokens,
-    shape: RoundedCornerShape,
+    shape: Shape,
     danger: Boolean = false,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
@@ -617,7 +620,7 @@ private fun DesignInput(
     value: String,
     onValue: (String) -> Unit,
     tokens: Tokens,
-    shape: RoundedCornerShape,
+    shape: Shape,
     modifier: Modifier = Modifier
 ) {
     BasicTextField(
@@ -639,7 +642,7 @@ private fun DesignNumberField(
     label: String,
     value: Float,
     tokens: Tokens,
-    shape: RoundedCornerShape,
+    shape: Shape,
     modifier: Modifier = Modifier,
     onChange: (Float) -> Unit
 ) {
@@ -671,7 +674,7 @@ private fun DesignHexField(
     elementId: String,
     fill: String,
     tokens: Tokens,
-    shape: RoundedCornerShape,
+    shape: Shape,
     modifier: Modifier = Modifier,
     onColor: (String) -> Unit
 ) {
@@ -693,7 +696,7 @@ private fun DesignTextField(
     elementId: String,
     textValue: String,
     tokens: Tokens,
-    shape: RoundedCornerShape,
+    shape: Shape,
     modifier: Modifier = Modifier,
     onChange: (String) -> Unit
 ) {
