@@ -784,7 +784,10 @@ const NATIVE_TOOL_GUIDE = [
   '- Lis toujours un fichier avant de le modifier. Préfère edit_file (extrait exact) à write_file (réécriture complète).',
   '- Pour une tâche en plusieurs étapes, appelle update_plan avec la liste des étapes puis tiens-la à jour.',
   '- search_project trouve vite un symbole ou un fichier par nom dans les gros projets ; utilise grep pour le texte exact.',
-  '- Après des modifications, lance les tests, le typecheck ou le build du projet avec run_command et corrige les erreurs réelles.',
+  '- Prends le temps nécessaire : comprends la demande, lis les fichiers existants, planifie, écris, puis vérifie avant de conclure. La vitesse ne passe jamais avant la qualité.',
+  '- Après tes modifications, relis les fichiers écrits (read_file ou git_diff), lance le build, le typecheck ou les tests du projet avec run_command et corrige les erreurs réelles.',
+  '- Ne déclare jamais un travail terminé sans l’avoir vérifié : si aucune vérification n’a pu être lancée, dis-le clairement et explique ce qui reste à vérifier.',
+  '- Termine par un court résumé de ce que tu as changé et de ce que tu as vérifié (fichiers relus, commandes lancées et résultat).',
   '- Ne prétends jamais avoir exécuté une commande ou modifié un fichier sans l’avoir fait avec un outil.',
   '- Ne recopie pas de gros contenus de fichiers dans ta réponse : résume ce que tu as changé.',
   '- Pour un site interactif (formulaire, connexion, pagination, réservation), utilise browser_open puis browser_snapshot ; clique et saisis avec les références [eN] du dernier snapshot.',
@@ -814,7 +817,7 @@ function contextBudgetSetting(): number {
 }
 
 function maxRoundsSetting(): number {
-  const value = Number(settingValue('agent.maxRounds', '12')) || 12;
+  const value = Number(settingValue('agent.maxRounds', '16')) || 16;
   return Math.max(2, Math.min(40, value));
 }
 
@@ -1141,7 +1144,7 @@ async function executeNativeTool(
           saveMessage(subConversation, 'user', task);
           return await runAgentTurn(subConversation, target.instructions,
             { folders: ctx.root ? [ctx.root] : [], writable: ctx.root ? new Set([ctx.root]) : new Set<string>(), allowRun: !!ctx.root },
-            ctx.signal, { agentId: target.id, projectRoot: ctx.root, nativeTools: !!ctx.root, maxRounds: 8, allowDelegate: false });
+            ctx.signal, { agentId: target.id, projectRoot: ctx.root, nativeTools: !!ctx.root, maxRounds: Math.max(12, maxRoundsSetting()), allowDelegate: false });
         } finally {
           try {
             database().prepare('DELETE FROM messages WHERE conversation_id=?').run(subConversation);
@@ -1382,7 +1385,7 @@ async function runAgentTurn(
           database().prepare('UPDATE messages SET hidden=1 WHERE id=?').run(messageId);
           saveTeamMessage(conversationId, 'user',
             `${TOOL_RESULTS_PREFIX} (vérification automatique du projet) :\nRUN_RESULT ${verifyCommand}\n${outcome.output}\n\n` +
-            'Corrige les erreurs réelles si nécessaire, puis réponds à l’utilisateur.');
+            'Corrige les erreurs réelles si nécessaire, puis réponds à l’utilisateur en résumant ce que tu as changé et ce que tu as vérifié.');
           logEvent('agent', 'verify.done', {
             conversationId, command: verifyCommand, failed: !!outcome.isError, durationMs: Date.now() - startedVerify
           });

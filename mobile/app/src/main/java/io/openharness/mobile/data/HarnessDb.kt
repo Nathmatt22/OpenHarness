@@ -82,6 +82,13 @@ class HarnessDb(private val appContext: Context) : SQLiteOpenHelper(appContext, 
                 "INSERT OR IGNORE INTO agents(id,name,description,instructions,icon,tools,custom) VALUES(?,?,?,?,?,?,0)",
                 arrayOf(a.id, a.name, a.description, a.instructions, a.icon, a.tools.joinToString(",") { "\"$it\"" })
             )
+            // Built-in wording is code, not user data: refresh it on upgrade so
+            // prompt improvements reach existing installs (custom agents untouched).
+            // UPDATE after INSERT works on every supported SQLite (no UPSERT on Android 7).
+            db.execSQL(
+                "UPDATE agents SET name=?,description=?,instructions=?,icon=?,tools=? WHERE id=? AND custom=0",
+                arrayOf(a.name, a.description, a.instructions, a.icon, a.tools.joinToString(",") { "\"$it\"" }, a.id)
+            )
         }
     }
 

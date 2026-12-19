@@ -160,7 +160,7 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
     const f = new FormData(e.currentTarget);
     const values: [string, string][] = [
       ['agent.maxTokens', String(f.get('maxTokens') || '8192')],
-      ['agent.maxRounds', String(f.get('maxRounds') || '12')],
+      ['agent.maxRounds', String(f.get('maxRounds') || '16')],
       ['agent.verifyCommand', String(f.get('verifyCommand') || '')],
       ['agent.nativeTools', f.get('nativeTools') ? '1' : '0'],
       ['agent.sandbox', String(f.get('sandbox') || 'auto')],
@@ -1127,7 +1127,7 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
                   </label>
                   <label style={{ display: 'grid', gap: 6, fontSize: 12 }}>
                     {t('set.maxRounds')}
-                    <input className="field" type="number" name="maxRounds" min={2} max={40} defaultValue={data?.settings?.['agent.maxRounds'] ?? '12'} />
+                    <input className="field" type="number" name="maxRounds" min={2} max={40} defaultValue={data?.settings?.['agent.maxRounds'] ?? '16'} />
                   </label>
                 </div>
                 <label style={{ display: 'grid', gap: 6, fontSize: 12 }}>

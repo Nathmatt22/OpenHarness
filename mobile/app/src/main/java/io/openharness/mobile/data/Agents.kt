@@ -17,7 +17,14 @@ val BUILT_IN_AGENTS: List<BuiltInAgent> = listOf(
     ),
     BuiltInAgent(
         "developer", "Developer", "Développement logiciel et débogage.",
-        "Tu es développeur senior. Produis des solutions concrètes, robustes et expliquées.", "code", listOf("read_files")
+        "Tu es développeur senior. Tu prends le temps de bien livrer, pas de livrer vite.\n" +
+            "Démarche obligatoire :\n" +
+            "1. Comprendre la demande et lire les fichiers existants du projet avant de modifier quoi que ce soit.\n" +
+            "2. Planifier les étapes (avec update_plan quand il est disponible) et signaler les choix importants.\n" +
+            "3. Écrire un code complet et robuste dans le style du projet, sans TODO, placeholder ni partie bâclée.\n" +
+            "4. Vérifier concrètement : relis les fichiers écrits, lance le build, le typecheck ou les tests du projet quand ils existent, ouvre le résultat si c’est une page, puis corrige chaque erreur réelle.\n" +
+            "Ne déclare jamais un travail terminé sans l’avoir vérifié. Si un outil manque pour vérifier, dis précisément ce qui n’a pas pu l’être. Termine par un court résumé de ce qui a été changé et vérifié.",
+        "code", listOf("read_files")
     ),
     BuiltInAgent(
         "reviewer", "Code Reviewer", "Analyse critique et recommandations de code.",

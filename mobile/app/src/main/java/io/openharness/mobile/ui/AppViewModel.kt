@@ -1091,7 +1091,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         })
                     }
                     append("\nSi un fichier listé est utile, réponds avec une ligne \"READ: nom-du-fichier\" pour en obtenir le contenu. ")
-                    append("L’écriture de fichiers et les commandes ne sont pas disponibles sur mobile : propose les modifications sous forme de code dans la réponse.")
+                    append("L’écriture de fichiers et les commandes ne sont pas disponibles sur mobile : propose les modifications sous forme de code dans la réponse. ")
+                    append("Relis ton code avant de répondre (imports, types, cas limites) et indique clairement que l’exécution n’a pas pu être testée sur mobile.")
                 }
             }
             val system = listOf(
@@ -1135,10 +1136,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 break
             }
-            // Code mode: up to two rounds of READ: requests on the project folder.
+            // Code mode: up to four rounds of READ: requests on the project folder,
+            // enough to inspect several existing files before writing code.
             if (codeProject != null && codeFolders.isNotEmpty()) {
                 var readRound = 0
-                while (readRound < 2) {
+                while (readRound < 4) {
                     val matches = Workspace.parseReadRequests(answer)
                     if (matches.isEmpty()) break
                     readRound += 1
