@@ -12,8 +12,8 @@ android {
         applicationId = "io.openharness.mobile"
         minSdk = 24 // Android 7.0 (Nougat); 7.1 is API 25 and is covered too.
         targetSdk = 34
-        versionCode = 55
-        versionName = "0.9.39"
+        versionCode = 56
+        versionName = "0.9.40"
     }
 
     // One key for every build, committed on purpose: the in-app updater replaces
