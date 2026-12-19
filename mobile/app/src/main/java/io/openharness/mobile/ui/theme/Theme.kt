@@ -16,10 +16,11 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 
-/** Interface identities, each with a dark and a light palette. */
-enum class ThemeStyle { HARNESS, CLAUDE, GPT, MATERIAL }
+/** Interface identities, each with a dark and a light palette; CLI is always dark. */
+enum class ThemeStyle { HARNESS, CLAUDE, GPT, MATERIAL, CLI }
 
 /** Source colours offered for Material You (same list as the desktop swatches). */
 data class MaterialSeed(val id: String, val hex: String)
@@ -53,6 +54,8 @@ data class Tokens(
     /** Text drawn on the accent colour (dark on the mint, white on Claude/GPT). */
     val accentInk: Color = Color(0xFF0D211D),
     val serifTitles: Boolean = false,
+    /** CLI identity: monospace type everywhere. */
+    val mono: Boolean = false,
     /** Material 3 identity: pill buttons, tonal cards, filled fields. */
     val material: Boolean = false,
     val primaryContainer: Color = Color.Unspecified,
@@ -167,6 +170,25 @@ val GptLightTokens = Tokens(
     accentInk = Color(0xFFFFFFFF)
 )
 
+/** CLI identity: a command terminal — monospace type, dark phosphor surfaces, green prompt accent. */
+val CliTokens = Tokens(
+    bg = Color(0xFF070B09),
+    surface = Color(0xFF0B110E),
+    surface2 = Color(0xFF101A15),
+    surface3 = Color(0xFF16241C),
+    line = Color(0xFF1E3328),
+    lineStrong = Color(0xFF2E5540),
+    text = Color(0xFFD6F5E3),
+    text2 = Color(0xFF9BC9B1),
+    text3 = Color(0xFF6B9A82),
+    accent = Color(0xFF3DE08A),
+    accentSoft = Color(0x1F3DE08A),
+    danger = Color(0xFFFF6B6B),
+    ok = Color(0xFF3DE08A),
+    accentInk = Color(0xFF03140C),
+    mono = true
+)
+
 /** Material 3 baseline palette, used when Android 12+ dynamic colours are absent. */
 val MaterialLightScheme: ColorScheme = lightColorScheme(
     primary = Color(0xFF6750A4), onPrimary = Color(0xFFFFFFFF),
@@ -218,6 +240,43 @@ private val MaterialShapes = Shapes(
     extraLarge = RoundedCornerShape(28.dp)
 )
 
+/** CLI identity: square corners everywhere. */
+private val CliShapes = Shapes(
+    extraSmall = RoundedCornerShape(2.dp),
+    small = RoundedCornerShape(2.dp),
+    medium = RoundedCornerShape(2.dp),
+    large = RoundedCornerShape(2.dp),
+    extraLarge = RoundedCornerShape(2.dp)
+)
+
+/** CLI identity: monospace family on every Material 3 text style. */
+private val MonoTypography: Typography = Typography().let { t ->
+    Typography(
+        displayLarge = t.displayLarge.copy(fontFamily = FontFamily.Monospace),
+        displayMedium = t.displayMedium.copy(fontFamily = FontFamily.Monospace),
+        displaySmall = t.displaySmall.copy(fontFamily = FontFamily.Monospace),
+        headlineLarge = t.headlineLarge.copy(fontFamily = FontFamily.Monospace),
+        headlineMedium = t.headlineMedium.copy(fontFamily = FontFamily.Monospace),
+        headlineSmall = t.headlineSmall.copy(fontFamily = FontFamily.Monospace),
+        titleLarge = t.titleLarge.copy(fontFamily = FontFamily.Monospace),
+        titleMedium = t.titleMedium.copy(fontFamily = FontFamily.Monospace),
+        titleSmall = t.titleSmall.copy(fontFamily = FontFamily.Monospace),
+        bodyLarge = t.bodyLarge.copy(fontFamily = FontFamily.Monospace),
+        bodyMedium = t.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+        bodySmall = t.bodySmall.copy(fontFamily = FontFamily.Monospace),
+        labelLarge = t.labelLarge.copy(fontFamily = FontFamily.Monospace),
+        labelMedium = t.labelMedium.copy(fontFamily = FontFamily.Monospace),
+        labelSmall = t.labelSmall.copy(fontFamily = FontFamily.Monospace)
+    )
+}
+
+/** Typeface for a token set: monospace on CLI, serif for Claude titles, default otherwise. */
+fun fontFamilyFor(tokens: Tokens): FontFamily = when {
+    tokens.mono -> FontFamily.Monospace
+    tokens.serifTitles -> FontFamily.Serif
+    else -> FontFamily.Default
+}
+
 /** Maps a Material 3 colour scheme (dynamic or baseline) onto the app tokens. */
 fun tokensFromScheme(scheme: ColorScheme): Tokens = Tokens(
     bg = scheme.background,
@@ -262,6 +321,7 @@ fun tokensFor(style: ThemeStyle, light: Boolean, amoled: Boolean = false): Token
         ThemeStyle.CLAUDE -> if (light) ClaudeLightTokens else ClaudeDarkTokens
         ThemeStyle.GPT -> if (light) GptLightTokens else GptDarkTokens
         ThemeStyle.MATERIAL -> tokensFromScheme(if (light) MaterialLightScheme else MaterialDarkScheme)
+        ThemeStyle.CLI -> CliTokens
     }
     if (!amoled) return base
     return applyAmoled(base, light)
@@ -405,13 +465,17 @@ fun HarnessTheme(
                 surfaceContainerHighest = Color(0xFF1C1A21)
             )
         }
-        else -> schemeForTokens(tokensFor(style, light, amoled), light)
+        else -> schemeForTokens(tokensFor(style, light, amoled), light && style != ThemeStyle.CLI)
     }
     val tokens = when {
         style == ThemeStyle.MATERIAL -> tokensFromScheme(scheme)
         else -> tokensFor(style, light, amoled)
     }
-    MaterialTheme(colorScheme = scheme, typography = Typography(), shapes = MaterialShapes) {
+    MaterialTheme(
+        colorScheme = scheme,
+        typography = if (tokens.mono) MonoTypography else Typography(),
+        shapes = if (tokens.mono) CliShapes else MaterialShapes
+    ) {
         CompositionLocalProvider(LocalTokens provides tokens) {
             content()
         }

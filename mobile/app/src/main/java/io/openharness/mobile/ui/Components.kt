@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.openharness.mobile.data.Attachment
 import io.openharness.mobile.ui.theme.Tokens
+import io.openharness.mobile.ui.theme.fontFamilyFor
 
 /**
  * Paperclip button shared by the three themes: “Photos” opens the gallery,
@@ -237,7 +238,7 @@ fun PageTitle(text: String, tokens: Tokens, size: Int = 24) {
         color = tokens.text,
         fontSize = size.sp,
         fontWeight = FontWeight.SemiBold,
-        fontFamily = if (tokens.serifTitles) FontFamily.Serif else FontFamily.Default
+        fontFamily = fontFamilyFor(tokens)
     )
 }
 

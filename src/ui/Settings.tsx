@@ -8,7 +8,7 @@ import type { Lang, TFunction } from './i18n';
 export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangChange, t, theme, onThemeChange, showUsage, onShowUsageChange, amoled, onAmoledChange, materialColor, onMaterialColorChange, anchor }: {
   data: any; refresh: () => Promise<void>; notice: string; setNotice: (n: string) => void;
   lang: Lang; onLangChange: (l: Lang) => void; t: TFunction;
-  theme?: string; onThemeChange?: (theme: 'dark' | 'light' | 'claude-dark' | 'claude-light' | 'gpt-dark' | 'gpt-light' | 'material-dark' | 'material-light') => void;
+  theme?: string; onThemeChange?: (theme: 'dark' | 'light' | 'claude-dark' | 'claude-light' | 'gpt-dark' | 'gpt-light' | 'material-dark' | 'material-light' | 'cli') => void;
   showUsage?: boolean; onShowUsageChange?: (next: boolean) => void;
   amoled?: boolean; onAmoledChange?: (next: boolean) => void;
   materialColor?: string; onMaterialColorChange?: (next: string) => void;
@@ -591,7 +591,7 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
             <select
               className="select mini"
               value={theme}
-              onChange={(e) => onThemeChange?.(e.target.value as 'dark' | 'light' | 'claude-dark' | 'claude-light' | 'gpt-dark' | 'gpt-light' | 'material-dark' | 'material-light')}
+              onChange={(e) => onThemeChange?.(e.target.value as 'dark' | 'light' | 'claude-dark' | 'claude-light' | 'gpt-dark' | 'gpt-light' | 'material-dark' | 'material-light' | 'cli')}
             >
               <option value="material-dark">{t('set.themeMaterialDark')}</option>
               <option value="material-light">{t('set.themeMaterialLight')}</option>
@@ -601,6 +601,7 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
               <option value="claude-light">{t('set.themeClaudeLight')}</option>
               <option value="gpt-dark">{t('set.themeGptDark')}</option>
               <option value="gpt-light">{t('set.themeGptLight')}</option>
+              <option value="cli">{t('set.themeCli')}</option>
             </select>
           </div>
           <label className="check-item" title={t('set.amoledSub')}>

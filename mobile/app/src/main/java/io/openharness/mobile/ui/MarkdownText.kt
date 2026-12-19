@@ -30,6 +30,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.TextUnit
+import io.openharness.mobile.ui.theme.fontFamilyFor
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.openharness.mobile.ui.theme.Tokens
@@ -93,7 +94,7 @@ private fun HeadingBlock(level: String, text: String, tokens: Tokens) {
         fontSize = size,
         lineHeight = size * 1.35f,
         fontWeight = FontWeight.SemiBold,
-        fontFamily = if (tokens.serifTitles) FontFamily.Serif else FontFamily.Default
+        fontFamily = fontFamilyFor(tokens)
     )
 }
 

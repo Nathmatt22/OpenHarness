@@ -91,9 +91,10 @@ private fun HarnessApp(vm: AppViewModel = viewModel()) {
             val window = (view.context as? android.app.Activity)?.window ?: return@SideEffect
             window.statusBarColor = tokens.bg.toArgb()
             window.navigationBarColor = tokens.bg.toArgb()
+            val lightBars = state.light && state.theme != ThemeStyle.CLI
             WindowCompat.getInsetsController(window, view).apply {
-                isAppearanceLightStatusBars = state.light
-                isAppearanceLightNavigationBars = state.light
+                isAppearanceLightStatusBars = lightBars
+                isAppearanceLightNavigationBars = lightBars
             }
         }
         val drawer = rememberDrawerState(DrawerValue.Closed)
@@ -141,7 +142,7 @@ private fun HarnessApp(vm: AppViewModel = viewModel()) {
                     when (state.theme) {
                         ThemeStyle.CLAUDE -> ClaudeSidebar(state, vm, close)
                         ThemeStyle.GPT -> GptSidebar(state, vm, close)
-                        ThemeStyle.HARNESS, ThemeStyle.MATERIAL -> Sidebar(state, vm, close)
+                        ThemeStyle.HARNESS, ThemeStyle.MATERIAL, ThemeStyle.CLI -> Sidebar(state, vm, close)
                     }
                 }
             }
@@ -158,7 +159,7 @@ private fun HarnessApp(vm: AppViewModel = viewModel()) {
                         onMenu = { scope.launch { drawer.open() } },
                         onNewChat = { vm.newChat() }
                     )
-                    ThemeStyle.HARNESS, ThemeStyle.MATERIAL -> Topbar(state, vm, onMenu = { scope.launch { drawer.open() } })
+                    ThemeStyle.HARNESS, ThemeStyle.MATERIAL, ThemeStyle.CLI -> Topbar(state, vm, onMenu = { scope.launch { drawer.open() } })
                 }
                 Box(Modifier.fillMaxWidth().weight(1f)) {
                     when (state.screen) {

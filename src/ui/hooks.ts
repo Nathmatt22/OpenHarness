@@ -6,8 +6,8 @@ import { MATERIAL_VAR_KEYS, materialPalette, normalizeMaterialColor } from './ma
 export type Page = 'chat' | 'team' | 'settings' | 'agents' | 'automations' | 'study';
 export type Mode = 'solo' | 'team';
 
-/** Theme identifiers: OpenHarness, Claude, GPT and Material 3 identities, dark and light. */
-export type ThemeId = 'dark' | 'light' | 'claude-dark' | 'claude-light' | 'gpt-dark' | 'gpt-light' | 'material-dark' | 'material-light';
+/** Theme identifiers: OpenHarness, Claude, GPT and Material 3 identities, dark and light, plus the CLI terminal theme. */
+export type ThemeId = 'dark' | 'light' | 'claude-dark' | 'claude-light' | 'gpt-dark' | 'gpt-light' | 'material-dark' | 'material-light' | 'cli';
 
 const LANG_KEY = 'ui.language';
 const THEME_KEY = 'ui.theme';
@@ -56,7 +56,7 @@ export function useAppData() {
  * `claude-light` reproduce the Claude interface (colors, fonts, radii).
  * Persisted through the main-process settings store like the language.
  */
-const THEME_IDS: ThemeId[] = ['dark', 'light', 'claude-dark', 'claude-light', 'gpt-dark', 'gpt-light', 'material-dark', 'material-light'];
+const THEME_IDS: ThemeId[] = ['dark', 'light', 'claude-dark', 'claude-light', 'gpt-dark', 'gpt-light', 'material-dark', 'material-light', 'cli'];
 const isThemeId = (value: unknown): value is ThemeId => THEME_IDS.includes(value as ThemeId);
 
 export function useTheme(data: any, amoled = false) {
@@ -78,11 +78,13 @@ export function useTheme(data: any, amoled = false) {
     const claude = theme === 'claude-dark' || theme === 'claude-light';
     const gpt = theme === 'gpt-dark' || theme === 'gpt-light';
     const material = theme === 'material-dark' || theme === 'material-light';
+    const cli = theme === 'cli';
     const root = document.documentElement;
     root.classList.toggle('light-root', light);
     root.classList.toggle('claude-root', claude);
     root.classList.toggle('gpt-root', gpt);
     root.classList.toggle('material-root', material);
+    root.classList.toggle('cli-root', cli);
     // A chosen source colour rewrites the Material 3 roles inline; clearing it
     // removes the overrides so the baseline palette in style.css returns.
     const vars = material && materialColor ? materialPalette(materialColor, light, amoled) : null;
@@ -96,6 +98,7 @@ export function useTheme(data: any, amoled = false) {
       app.classList.toggle('claude', claude);
       app.classList.toggle('gpt', gpt);
       app.classList.toggle('material', material);
+      app.classList.toggle('cli', cli);
     }
   }, [theme, materialColor, amoled]);
   const setTheme = async (next: ThemeId) => {

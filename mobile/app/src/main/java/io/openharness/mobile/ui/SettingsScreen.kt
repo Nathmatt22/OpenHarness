@@ -399,6 +399,7 @@ private fun ThemeCard(state: UiState, vm: AppViewModel) {
                         ThemeStyle.CLAUDE -> "Claude"
                         ThemeStyle.GPT -> "GPT"
                         ThemeStyle.MATERIAL -> vm.t("set.themeMaterial")
+                        ThemeStyle.CLI -> vm.t("set.themeCli")
                     }
                     HarnessButton(
                         label, tokens,

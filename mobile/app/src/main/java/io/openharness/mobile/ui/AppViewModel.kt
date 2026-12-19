@@ -241,6 +241,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             "claude" -> ThemeStyle.CLAUDE
             "gpt" -> ThemeStyle.GPT
             "harness" -> ThemeStyle.HARNESS
+            "cli" -> ThemeStyle.CLI
             else -> ThemeStyle.MATERIAL
         }
         _state.update {
@@ -515,6 +516,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             ThemeStyle.GPT -> "gpt"
             ThemeStyle.HARNESS -> "harness"
             ThemeStyle.MATERIAL -> "material"
+            ThemeStyle.CLI -> "cli"
         }
         db.setSetting(themeKey, stored)
     }

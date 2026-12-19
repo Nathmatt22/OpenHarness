@@ -62,6 +62,7 @@ import io.openharness.mobile.data.StudyQuiz
 import io.openharness.mobile.data.StudySheet
 import io.openharness.mobile.ui.theme.LocalTokens
 import io.openharness.mobile.ui.theme.Tokens
+import io.openharness.mobile.ui.theme.fontFamilyFor
 import io.openharness.mobile.util.Lang
 import kotlinx.coroutines.delay
 
@@ -213,7 +214,7 @@ fun StudyScreen(state: UiState, vm: AppViewModel) {
             Text(
                 vm.t("study.formTitle"),
                 color = tokens.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
-                fontFamily = if (tokens.serifTitles) FontFamily.Serif else FontFamily.Default
+                fontFamily = fontFamilyFor(tokens)
             )
             Spacer(Modifier.height(10.dp))
 
@@ -645,7 +646,7 @@ private fun EmptyStudy(tokens: Tokens, vm: AppViewModel, onExample: (StudyExampl
             Text(
                 vm.t("study.emptyTitle"),
                 color = tokens.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
-                fontFamily = if (tokens.serifTitles) FontFamily.Serif else FontFamily.Default,
+                fontFamily = fontFamilyFor(tokens),
                 textAlign = TextAlign.Center
             )
             Spacer(Modifier.height(4.dp))
@@ -712,7 +713,7 @@ private fun ResultCard(
         Text(
             material.title,
             color = tokens.text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, lineHeight = 25.sp,
-            fontFamily = if (tokens.serifTitles) FontFamily.Serif else FontFamily.Default
+            fontFamily = fontFamilyFor(tokens)
         )
         if (material.subject.isNotEmpty()) {
             Spacer(Modifier.height(2.dp))

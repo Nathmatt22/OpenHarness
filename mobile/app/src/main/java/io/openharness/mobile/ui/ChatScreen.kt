@@ -47,6 +47,7 @@ import io.openharness.mobile.data.ChatMessage
 import io.openharness.mobile.util.MessagePart
 import io.openharness.mobile.ui.theme.LocalTokens
 import io.openharness.mobile.ui.theme.ThemeStyle
+import io.openharness.mobile.ui.theme.fontFamilyFor
 
 /** Each theme wears its own interface, not just its own palette. */
 @Composable
@@ -54,7 +55,7 @@ fun ChatScreen(state: UiState, vm: AppViewModel) {
     when (state.theme) {
         ThemeStyle.CLAUDE -> ClaudeChat(state, vm)
         ThemeStyle.GPT -> GptChat(state, vm)
-        ThemeStyle.HARNESS, ThemeStyle.MATERIAL -> HarnessChat(state, vm)
+        ThemeStyle.HARNESS, ThemeStyle.MATERIAL, ThemeStyle.CLI -> HarnessChat(state, vm)
     }
 }
 
@@ -197,7 +198,7 @@ private fun AgentEmpty(
         Text(
             agentName ?: "OpenHarness",
             color = tokens.text, fontSize = 26.sp, fontWeight = FontWeight.Bold,
-            fontFamily = if (tokens.serifTitles) FontFamily.Serif else FontFamily.Default
+            fontFamily = fontFamilyFor(tokens)
         )
         Spacer(Modifier.height(10.dp))
         Text(
