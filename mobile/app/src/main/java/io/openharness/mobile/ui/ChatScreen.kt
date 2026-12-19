@@ -85,7 +85,7 @@ private fun HarnessChat(state: UiState, vm: AppViewModel) {
         AgentBar(state, vm)
         Box(Modifier.fillMaxWidth().weight(1f)) {
             if (visible.isEmpty()) {
-                AgentEmpty(tokens, agent?.name, agent?.description, vm)
+                AgentEmpty(tokens, agent?.name, agent?.description, vm, state.activeCodeProjectId.isNotEmpty())
             } else {
                 LazyColumn(
                     state = listState,
@@ -144,7 +144,8 @@ private val AgentColors = listOf(
 @Composable
 private fun AgentBar(state: UiState, vm: AppViewModel) {
     val tokens = LocalTokens.current
-    if (state.data.agents.isEmpty()) return
+    // Code mode keeps the project's agent: picking another one would leave the project.
+    if (state.data.agents.isEmpty() || state.activeCodeProjectId.isNotEmpty()) return
     LazyRow(
         modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
         contentPadding = PaddingValues(horizontal = 14.dp),
@@ -190,7 +191,8 @@ private fun AgentEmpty(
     tokens: io.openharness.mobile.ui.theme.Tokens,
     agentName: String?,
     agentDescription: String?,
-    vm: AppViewModel
+    vm: AppViewModel,
+    codeMode: Boolean = false
 ) {
     Column(
         Modifier.fillMaxSize().padding(horizontal = 26.dp, vertical = 24.dp),
@@ -210,7 +212,7 @@ private fun AgentEmpty(
         )
         Spacer(Modifier.height(12.dp))
         Text(
-            vm.t("chat.emptyHint"),
+            vm.t(if (codeMode) "code.chatHint" else "chat.emptyHint"),
             color = tokens.text3, fontSize = 13.sp,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center
         )

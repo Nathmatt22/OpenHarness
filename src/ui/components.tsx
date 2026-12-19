@@ -12,7 +12,7 @@ import type { Activity } from './hooks';
 import type { TFunction } from './i18n';
 
 export type Space = 'solo' | 'team' | 'teamchat';
-export type Nav = 'chat' | 'team' | 'agents' | 'automations' | 'study' | 'connections' | '';
+export type Nav = 'chat' | 'code' | 'team' | 'agents' | 'automations' | 'study' | 'connections' | '';
 
 /** Per-agent identity colours (letter avatars), as in the reference design. */
 const AGENT_COLORS = ['#4fd8bf', '#5b8cf0', '#9d7bf0', '#e05fb0', '#ef6b6b', '#e8934a', '#b8c94a', '#5ec46a', '#4fbf9f'];
@@ -36,7 +36,7 @@ export function AgentAvatar({ name, index, size = 28 }: { name: string; index?: 
   );
 }
 
-export function Sidebar({ data, nav, connectionLabel, connected, light, open, onClose, onNewChat, onOpenConversation, onDeleteConversation, onRenameConversation, onMoveConversation, onCreateFolder, onRenameFolder, onDeleteFolder, onChat, onTeams, onAgents, onAutomations, onStudy, onSettings, incognito, onIncognito, onThemeToggle, t } : {
+export function Sidebar({ data, nav, connectionLabel, connected, light, open, onClose, onNewChat, onOpenConversation, onDeleteConversation, onRenameConversation, onMoveConversation, onCreateFolder, onRenameFolder, onDeleteFolder, onChat, onCode, onTeams, onAgents, onAutomations, onStudy, onSettings, incognito, onIncognito, onThemeToggle, t } : {
   data: any; nav: Nav; connectionLabel: string; connected: boolean; light: boolean;
   open?: boolean; onClose?: () => void; onNewChat: () => void;
   onOpenConversation: (id: string) => void; onDeleteConversation: (id: string) => void;
@@ -45,7 +45,7 @@ export function Sidebar({ data, nav, connectionLabel, connected, light, open, on
   onCreateFolder: (name: string, conversationId?: string) => Promise<void>;
   onRenameFolder: (id: string, name: string) => Promise<void>;
   onDeleteFolder: (id: string) => Promise<void>;
-  onChat: () => void; onTeams: () => void; onAgents: () => void; onAutomations: () => void; onStudy: () => void; onSettings: () => void;
+  onChat: () => void; onCode: () => void; onTeams: () => void; onAgents: () => void; onAutomations: () => void; onStudy: () => void; onSettings: () => void;
   incognito?: boolean; onIncognito: () => void;
   onThemeToggle: () => void; t: TFunction;
 }) {
@@ -130,12 +130,15 @@ export function Sidebar({ data, nav, connectionLabel, connected, light, open, on
     }
   };
 
+  const isCodeProject = (c: Conversation) => !!c.project_path && !c.team_id;
+  const codeProjects = conversations.filter(isCodeProject);
+
   const conversationRow = (c: Conversation) => (
     <button
       key={c.id}
-      className="history-item"
+      className={`history-item ${isCodeProject(c) ? 'code-item' : ''}`}
       onClick={() => onOpenConversation(c.id)}
-      title={c.team_id ? t('side.teamChat') : t('side.historyTitle')}
+      title={isCodeProject(c) ? c.project_path || t('side.code') : c.team_id ? t('side.teamChat') : t('side.historyTitle')}
       onContextMenu={(e) => {
         e.preventDefault();
         setMenu({
@@ -145,11 +148,13 @@ export function Sidebar({ data, nav, connectionLabel, connected, light, open, on
         });
       }}
     >
+      {isCodeProject(c) && <PapIcon name="code" size={13} className="code-item-icon" />}
       <span className="label">{c.title || t('side.newChat')}</span>
+      {isCodeProject(c) && <span className="code-tag">{t('code.tag')}</span>}
     </button>
   );
 
-  const unfiled = conversations.filter((c) => !c.folder_id);
+  const unfiled = conversations.filter((c) => !c.folder_id && !isCodeProject(c));
 
   return (
     <aside className={`sidebar ${open ? 'open' : ''}`}>
@@ -173,12 +178,25 @@ export function Sidebar({ data, nav, connectionLabel, connected, light, open, on
 
       <nav className="side-nav">
         <NavItem icon="chat" label={t('side.chat')} active={nav === 'chat'} onClick={onChat} />
+        <NavItem icon="code" label={t('side.code')} active={nav === 'code'} onClick={onCode} />
         <NavItem icon="study" label={t('side.study')} active={nav === 'study'} onClick={onStudy} />
         <NavItem icon="users" label={t('side.team')} active={nav === 'team'} onClick={onTeams} />
         <NavItem icon="sparkles" label={t('side.agents')} active={nav === 'agents'} onClick={onAgents} />
         <NavItem icon="clock" label={t('side.automations')} active={nav === 'automations'} onClick={onAutomations} />
         <NavItem icon="settings" label={t('side.settings')} active={nav === 'connections'} onClick={onSettings} />
       </nav>
+
+      {codeProjects.length > 0 && (
+        <>
+          <div className="side-section side-section-code">
+            <span>{t('code.projectsTitle')}</span>
+            <span className="code-section-count">{codeProjects.length}</span>
+          </div>
+          <div className="history code-projects-nav">
+            {codeProjects.slice(0, 12).map(conversationRow)}
+          </div>
+        </>
+      )}
 
       <div className="side-section">
         <span>{t('side.recent')}</span>
@@ -495,7 +513,7 @@ export function ChatView({ agent, agents, onAgent, messages, streaming, busy, er
 
   return (
     <section className="chat-view">
-      <div className="agent-bar">
+      <div className="agent-bar" style={projectPath ? { display: 'none' } : undefined}>
         {agents.map((a, i) => (
           <button
             key={a.id}

@@ -703,6 +703,7 @@ private fun TopbarIcon(name: String, tint: Color, description: String, onClick: 
 private fun screenTitle(state: UiState, vm: AppViewModel): String = when (state.screen) {
     Screen.SETTINGS -> vm.t("top.settings")
     Screen.STUDY -> vm.t("study.pageTitle")
+    Screen.CODE -> vm.t("code.pageTitle")
     Screen.TEAM -> vm.t("top.team")
     Screen.REMOTE -> vm.t("top.remote")
     else -> vm.t("side.newChat")
@@ -721,6 +722,7 @@ fun ClaudeSidebar(state: UiState, vm: AppViewModel, close: () -> Unit) {
         Text("Claude", color = tokens.text, fontSize = 21.sp, fontFamily = FontFamily.Serif)
         Spacer(Modifier.height(16.dp))
         SidebarAction("plus", vm.t("side.newChat"), tokens) { vm.newChat(); close() }
+        SidebarAction("code", vm.t("code.newProject"), tokens, primary = true) { vm.openCodeWizard(); close() }
         Spacer(Modifier.height(14.dp))
         SidebarModes(state, vm, tokens, close)
         Spacer(Modifier.height(18.dp))
@@ -755,6 +757,7 @@ fun GptSidebar(state: UiState, vm: AppViewModel, close: () -> Unit) {
         Text("ChatGPT", color = tokens.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(14.dp))
         SidebarAction("plus", vm.t("side.newChat"), tokens, primary = true) { vm.newChat(); close() }
+        SidebarAction("code", vm.t("code.newProject"), tokens) { vm.openCodeWizard(); close() }
         Spacer(Modifier.height(14.dp))
         SidebarModes(state, vm, tokens, close)
         Spacer(Modifier.height(16.dp))
@@ -788,6 +791,9 @@ private fun SidebarModes(state: UiState, vm: AppViewModel, tokens: Tokens, close
     Spacer(Modifier.height(6.dp))
     SidebarModeRow("chat", vm.t("side.solo"), state.screen == Screen.CHAT, tokens) {
         vm.go(Screen.CHAT); close()
+    }
+    SidebarModeRow("code", vm.t("side.code"), state.screen == Screen.CODE, tokens) {
+        vm.go(Screen.CODE); close()
     }
     SidebarModeRow("study", vm.t("side.study"), state.screen == Screen.STUDY, tokens) {
         vm.go(Screen.STUDY); close()
@@ -869,6 +875,7 @@ private fun SidebarHistory(state: UiState, vm: AppViewModel, tokens: Tokens, clo
         return
     }
     state.data.conversations.take(24).forEach { conversation ->
+        val isCode = state.codeProjects.any { it.conversationId == conversation.id }
         Row(
             Modifier
                 .fillMaxWidth()
@@ -877,6 +884,13 @@ private fun SidebarHistory(state: UiState, vm: AppViewModel, tokens: Tokens, clo
                 .padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            if (isCode) {
+                Icon(
+                    HarnessIcons.of("code"), contentDescription = vm.t("code.codeTag"),
+                    tint = tokens.accent, modifier = Modifier.size(12.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+            }
             Text(
                 conversation.title.ifEmpty { vm.t("side.newChat") },
                 color = tokens.text2,

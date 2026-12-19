@@ -106,6 +106,15 @@ data class FolderListing(
     val entries: List<WorkspaceEntry>
 )
 
+/** A code project on Android: one conversation plus an optional read-only folder. */
+data class CodeProject(
+    val id: String,
+    val name: String,
+    val folderUri: String,
+    val conversationId: String,
+    val createdAt: String = ""
+)
+
 /** A connected service the agents can call (GitHub, Gmail, Stack Overflow, MCP). */
 data class Integration(
     val id: String,

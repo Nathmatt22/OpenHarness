@@ -8,7 +8,7 @@ import java.io.File
 import java.util.UUID
 
 /** Local SQLite store. Same schema as the desktop build (minus better-sqlite3). */
-class HarnessDb(private val appContext: Context) : SQLiteOpenHelper(appContext, "openharness.sqlite", null, 5) {
+class HarnessDb(private val appContext: Context) : SQLiteOpenHelper(appContext, "openharness.sqlite", null, 6) {
 
     /**
      * Attachment payloads (base64 images/PDFs) live here, not in the database:
@@ -31,6 +31,7 @@ class HarnessDb(private val appContext: Context) : SQLiteOpenHelper(appContext, 
         db.execSQL("CREATE TABLE IF NOT EXISTS mission_events(id TEXT PRIMARY KEY,mission_id TEXT,agent_id TEXT,content TEXT,created_at TEXT)")
         db.execSQL("CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT)")
         createIntegrationTables(db)
+        createCodeTables(db)
         seedAgents(db)
     }
 
@@ -55,7 +56,15 @@ class HarnessDb(private val appContext: Context) : SQLiteOpenHelper(appContext, 
             // read back; payloads now live in files (short "@file:" pointer).
             db.execSQL("UPDATE messages SET attachments=NULL WHERE attachments IS NOT NULL AND length(attachments)>500000")
         }
+        if (oldVersion < 6) createCodeTables(db)
         seedAgents(db)
+    }
+
+    /** Code-mode projects: a name, an optional SAF folder (read-only) and a conversation. */
+    private fun createCodeTables(db: SQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS code_projects(id TEXT PRIMARY KEY,name TEXT,folder_uri TEXT,conversation_id TEXT,created_at TEXT)"
+        )
     }
 
     private fun createIntegrationTables(db: SQLiteDatabase) {
@@ -309,6 +318,7 @@ class HarnessDb(private val appContext: Context) : SQLiteOpenHelper(appContext, 
             }
         }
         db.delete("messages", "conversation_id=?", arrayOf(id))
+        db.delete("code_projects", "conversation_id=?", arrayOf(id))
         db.delete("conversations", "id=?", arrayOf(id))
     }
 
@@ -461,4 +471,47 @@ class HarnessDb(private val appContext: Context) : SQLiteOpenHelper(appContext, 
         query(readableDatabase, "SELECT mission_id,agent_id,content FROM mission_events WHERE mission_id='${missionId.replace("'", "''")}' ORDER BY created_at") { c ->
             MissionEvent(c.getString(0), c.getString(1), c.getString(2))
         }
+
+    // ── code mode ───────────────────────────────────────────────────────────
+    private fun mapCodeProject(c: android.database.Cursor) = CodeProject(
+        c.getString(0) ?: "",
+        c.getString(1) ?: "",
+        c.getString(2) ?: "",
+        c.getString(3) ?: "",
+        c.getString(4) ?: ""
+    )
+
+    fun codeProjects(): List<CodeProject> = query(
+        readableDatabase,
+        "SELECT id,name,folder_uri,conversation_id,created_at FROM code_projects ORDER BY created_at DESC"
+    ) { c -> mapCodeProject(c) }
+
+    fun codeProjectForConversation(conversationId: String): CodeProject? = query(
+        readableDatabase,
+        "SELECT id,name,folder_uri,conversation_id,created_at FROM code_projects WHERE conversation_id='${conversationId.replace("'", "''")}' LIMIT 1"
+    ) { c -> mapCodeProject(c) }.firstOrNull()
+
+    fun createCodeProject(name: String, folderUri: String, conversationId: String): String {
+        val id = UUID.randomUUID().toString()
+        writableDatabase.insertWithOnConflict(
+            "code_projects", null,
+            ContentValues().apply {
+                put("id", id)
+                put("name", name)
+                put("folder_uri", folderUri)
+                put("conversation_id", conversationId)
+                put("created_at", now())
+            },
+            SQLiteDatabase.CONFLICT_REPLACE
+        )
+        return id
+    }
+
+    fun deleteCodeProject(id: String) {
+        writableDatabase.delete("code_projects", "id=?", arrayOf(id))
+    }
+
+    fun deleteCodeProjectForConversation(conversationId: String) {
+        writableDatabase.delete("code_projects", "conversation_id=?", arrayOf(conversationId))
+    }
 }

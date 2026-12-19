@@ -77,6 +77,11 @@ export interface SkillInfo {
 }
 
 export interface SkillSource { source: string; dir: string; exists: boolean; }
+/** One entry of the code-mode file panel. */
+export interface ProjectEntry { path: string; folder: boolean; }
+/** One command run in the code-mode terminal. */
+export interface TerminalRun { command: string; output: string; isError: boolean; }
+
 /** Local debug journal exposed in settings. */
 export interface DebugLogInfo { enabled: boolean; path: string; exists: boolean; size: number; }
 
@@ -104,6 +109,9 @@ export interface Invoke {
   (channel: 'conversation:create', data: { agentId: string; connectionId?: string | null; title?: string; incognito?: boolean; projectPath?: string | null }): Promise<{ id: string }>;
   (channel: 'conversation:setProject', data: { id: string; projectPath: string | null }): Promise<boolean>;
   (channel: 'project:pick'): Promise<string | null>;
+  (channel: 'project:files', data: { path: string }): Promise<ProjectEntry[]>;
+  (channel: 'project:read', data: { path: string; relative: string }): Promise<string>;
+  (channel: 'project:run', data: { path: string; command: string }): Promise<{ output: string; isError: boolean }>;
   (channel: 'checkpoints:list', data: { conversationId: string }): Promise<CheckpointInfo[]>;
   (channel: 'checkpoints:revert', data: { id: string }): Promise<{ restored: number; deleted: number; skipped: number }>;
   (channel: 'search:config'): Promise<SearchConfig>;

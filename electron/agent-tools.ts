@@ -277,6 +277,52 @@ export function isProjectTool(name: string): boolean {
   return projectToolSpecs().some((tool) => tool.name === name);
 }
 
+/** One entry of the code-mode file panel. */
+export interface ProjectEntry {
+  path: string;
+  folder: boolean;
+}
+
+/** Flat list of files and folders of the project, for the code-mode file panel. */
+export function listProjectEntries(root: string, limit = 400): ProjectEntry[] {
+  const realRoot = fs.realpathSync.native(root);
+  const entries: ProjectEntry[] = [];
+  const walkDir = (dir: string, depth: number): void => {
+    if (entries.length >= limit || depth > 5) return;
+    let children: fs.Dirent[] = [];
+    try { children = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    children.sort((a, b) => {
+      if (a.isDirectory() !== b.isDirectory()) return a.isDirectory() ? -1 : 1;
+      return a.name.localeCompare(b.name);
+    });
+    for (const child of children) {
+      if (entries.length >= limit) return;
+      if (child.name === '.git' || child.name === 'node_modules') continue;
+      const full = path.join(dir, child.name);
+      const relative = path.relative(realRoot, full).split(path.sep).join('/');
+      if (child.isDirectory()) {
+        entries.push({ path: relative, folder: true });
+        walkDir(full, depth + 1);
+      } else if (child.isFile()) {
+        entries.push({ path: relative, folder: false });
+      }
+    }
+  };
+  walkDir(realRoot, 0);
+  return entries;
+}
+
+/** Read one text file of the project for the code-mode preview (bounded). */
+export function readProjectFile(root: string, relative: string): string {
+  const target = resolveInsideRoot(root, relative);
+  const stat = fs.statSync(target);
+  if (stat.isDirectory()) throw new Error('Ce chemin est un dossier.');
+  if (stat.size > 512 * 1024) throw new Error('Fichier trop volumineux pour l’aperçu.');
+  const buffer = fs.readFileSync(target);
+  if (looksBinary(buffer)) throw new Error('Fichier binaire : pas d’aperçu texte.');
+  return buffer.toString('utf8');
+}
+
 /** Execute one project tool; never throws, failures come back as tool errors. */
 export async function executeProjectTool(name: string, rawInput: unknown, ctx: ProjectToolContext): Promise<ToolOutcome> {
   const input = (rawInput && typeof rawInput === 'object' ? rawInput : {}) as Record<string, any>;

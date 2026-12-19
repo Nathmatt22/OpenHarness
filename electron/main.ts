@@ -9,7 +9,7 @@ import {
   type ProviderInput, type ChatMessage, type TokenUsage, type Attachment,
   type ToolSpec, type ToolCall, type ToolResult, type ChatEvent
 } from './providers';
-import { projectToolSpecs, executeProjectTool, isProjectTool } from './agent-tools';
+import { projectToolSpecs, executeProjectTool, isProjectTool, listProjectEntries, readProjectFile } from './agent-tools';
 import { createCheckpoint, snapshotFile, listCheckpoints, revertCheckpoint, checkpointDiffs, revertCheckpointFile } from './checkpoints';
 import { compactHistory } from './compaction';
 import { normalizeDelegations, formatDelegationResults } from './delegation';
@@ -1900,6 +1900,33 @@ app.whenReady().then(() => {
     });
     if (result.canceled || !result.filePaths.length) return null;
     return result.filePaths[0];
+  });
+
+  /** Code mode: files of the open project, for the file panel. */
+  register('project:files', (p: any) => {
+    const root = isString(p?.path) ? p.path.trim() : '';
+    if (!root) fail('Dossier de projet requis.');
+    try { if (!fs.statSync(root).isDirectory()) fail('Dossier de projet introuvable.'); } catch { fail('Dossier de projet introuvable.'); }
+    return listProjectEntries(root);
+  });
+
+  /** Code mode: read-only preview of one project file. */
+  register('project:read', (p: any) => {
+    const root = isString(p?.path) ? p.path.trim() : '';
+    if (!root) fail('Dossier de projet requis.');
+    try { if (!fs.statSync(root).isDirectory()) fail('Dossier de projet introuvable.'); } catch { fail('Dossier de projet introuvable.'); }
+    return readProjectFile(root, isString(p?.relative) ? p.relative : '');
+  });
+
+  /** Code mode: run one shell command in the project folder (terminal panel). */
+  register('project:run', async (p: any) => {
+    const root = isString(p?.path) ? p.path.trim() : '';
+    if (!root) fail('Dossier de projet requis.');
+    try { if (!fs.statSync(root).isDirectory()) fail('Dossier de projet introuvable.'); } catch { fail('Dossier de projet introuvable.'); }
+    const command = isString(p?.command) ? p.command.trim() : '';
+    if (!command) fail('Commande requise.');
+    if (command.length > 2000) fail('Commande trop longue.');
+    return executeProjectTool('run_command', { command }, { root, maxOutputBytes: 24_000 });
   });
 
   /** Sensitive tool approval: the renderer answers one pending request. */

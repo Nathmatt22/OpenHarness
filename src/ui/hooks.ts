@@ -3,7 +3,7 @@ import { api, type AgentStep } from './types';
 import { makeT, type Lang, type TFunction } from './i18n';
 import { MATERIAL_VAR_KEYS, materialPalette, normalizeMaterialColor } from './material-color';
 
-export type Page = 'chat' | 'team' | 'settings' | 'agents' | 'automations' | 'study';
+export type Page = 'chat' | 'code' | 'team' | 'settings' | 'agents' | 'automations' | 'study';
 export type Mode = 'solo' | 'team';
 
 /** Theme identifiers: OpenHarness, Claude, GPT and Material 3 identities, dark and light, plus the CLI terminal theme. */

@@ -5,6 +5,7 @@ import { SettingsPage } from './Settings';
 import { AgentsPage } from './AgentsPage';
 import { AutomationsPage } from './Automations';
 import { StudyPage } from './StudyPage';
+import { CodePage } from './CodePage';
 import { PapIcon } from './icons';
 import { TeamView } from './TeamView';
 import { TeamChatView } from './TeamChatView';
@@ -149,9 +150,10 @@ export default function App() {
     await leaveIncognito();
     const conv = data.conversations.find((c: any) => c.id === id);
     if (conv?.team_id) { setMode('teamchat'); setPage('chat'); activateTeamConv(id); return; }
-    setPage('chat'); setMode('solo');
+    const project = (conv as any)?.project_path || '';
+    setPage(project ? 'code' : 'chat'); setMode('solo');
     setConversationId(id); resetStream(); setError('');
-    setProjectPath((conv as any)?.project_path || '');
+    setProjectPath(project);
     if (conv) setAgentId(conv.agent_id);
     setMessages(await api()('conversation:messages', { id }));
   };
@@ -174,6 +176,21 @@ export default function App() {
       setProjectPath(chosen);
       await refresh();
     } catch (e) { setError(String(e instanceof Error ? e.message : e)); }
+  };
+
+  /** Code mode: create a project conversation bound to a local folder. */
+  const createCodeProject = async (name: string, path: string) => {
+    if (!currentAgent) throw new Error(t('code.noAgent'));
+    if (!path || !name.trim()) throw new Error(t('code.nameMissing'));
+    const r = await api()('conversation:create', {
+      agentId: currentAgent.id, connectionId: currentConnection?.id ?? null, title: name.trim(), projectPath: path
+    });
+    await leaveIncognito();
+    setPage('code'); setMode('solo');
+    setConversationId(r.id); setMessages([]); resetStream(); setError('');
+    setProjectPath(path); setAgentId(currentAgent.id);
+    activeConversation.current = r.id;
+    await refresh();
   };
 
   /** One solo turn: used by the composer and by an artifact revision request. */
@@ -307,6 +324,8 @@ export default function App() {
     : t('side.notConnected');
   const nav: Nav = page === 'automations'
     ? 'automations'
+    : page === 'code'
+    ? 'code'
     : page === 'study'
     ? 'study'
     : page === 'agents'
@@ -320,6 +339,8 @@ export default function App() {
     ? [t('incognito.title'), t('incognito.sub')]
     : page === 'settings'
     ? [t('set.title'), t('set.lede')]
+    : page === 'code'
+    ? [t('code.pageTitle'), t('code.pageSub')]
     : page === 'agents'
       ? [t('agents.title'), t('agents.sub')]
     : page === 'study'
@@ -341,6 +362,53 @@ export default function App() {
     setPage('settings'); setSettingsAnchor(anchor); setSidebarOpen(false);
   };
 
+  const soloChat = (
+    <div className="chat-outer" style={{ display: 'contents' }}>
+      <ChatView
+        agent={currentAgent}
+        agents={data.agents}
+        onAgent={(id) => { if (!projectPath) selectAgent(id); }}
+        conversationId={conversationId}
+        projectPath={projectPath}
+        onPickProject={() => { void pickProject(); }}
+        messages={messages}
+        streaming={streaming}
+        busy={busy}
+        activity={realtime.activities[conversationId]}
+        steps={liveSteps}
+        showUsage={showUsage}
+        sentTick={sentTick}
+        error={error}
+        text={text}
+        setText={setText}
+        onSend={send}
+        onStop={stop}
+        onReloadMessages={async () => {
+          if (conversationId) setMessages(await api()('conversation:messages', { id: conversationId }));
+        }}
+        onReviseArtifact={(instruction, lang) => { void reviseArtifact(instruction, lang); }}
+        connections={data.connections}
+        connectionId={currentConnection?.id ?? ''}
+        onConnectionChange={setConnectionId}
+        hasConnections={data.connections.length > 0}
+        attachments={attachments}
+        think={think}
+        onThinkChange={(next) => { void toggleThink(next); }}
+        handoff={handoff}
+        onShowBrowser={() => { void api()('browser:show'); }}
+        onDismissHandoff={() => setHandoff(null)}
+        approval={approval}
+        onApproval={(approved, remember) => { void respondApproval(approved, remember); }}
+        onPickFiles={async () => {
+          try { const picked = await api()('files:pick'); setAttachments((current) => [...current, ...picked].slice(0, 4)); }
+          catch (e) { setError(String(e instanceof Error ? e.message : e)); }
+        }}
+        onRemoveAttachment={(index) => setAttachments((current) => current.filter((_, i) => i !== index))}
+        t={t}
+      />
+    </div>
+  );
+
   return (
     <div className={`app ${light ? 'light' : ''} ${theme.startsWith('claude') ? 'claude' : ''} ${theme.startsWith('gpt') ? 'gpt' : ''} ${theme.startsWith('material') ? 'material' : ''} ${amoled ? 'amoled' : ''}`}>
       <GlobalContextMenu t={t} />
@@ -353,7 +421,8 @@ export default function App() {
         open={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
         t={t}
-        onChat={() => { void leaveIncognito(); setMode('solo'); setPage('chat'); setSidebarOpen(false); }}
+        onChat={() => { void leaveIncognito(); setMode('solo'); setPage('chat'); setConversationId(''); setMessages([]); resetStream(); setProjectPath(''); setSidebarOpen(false); }}
+        onCode={() => { void leaveIncognito(); setMode('solo'); setConversationId(''); setMessages([]); resetStream(); setProjectPath(''); setPage('code'); setSidebarOpen(false); }}
         onTeams={() => { void leaveIncognito(); setMode('team'); setPage('team'); setSidebarOpen(false); }}
         onAgents={() => { void leaveIncognito(); setPage('agents'); setSidebarOpen(false); }}
         onAutomations={() => { void leaveIncognito(); setPage('automations'); setSidebarOpen(false); }}
@@ -450,51 +519,19 @@ export default function App() {
           />
         )}
 
-        {page === 'chat' && mode === 'solo' && (
-          <div className="chat-outer" style={{ display: 'contents' }}>
-            <ChatView
-              agent={currentAgent}
-              agents={data.agents}
-              onAgent={selectAgent}
-              conversationId={conversationId}
-              projectPath={projectPath}
-              onPickProject={() => { void pickProject(); }}
-              messages={messages}
-              streaming={streaming}
-              busy={busy}
-              activity={realtime.activities[conversationId]}
-              steps={liveSteps}
-              showUsage={showUsage}
-              sentTick={sentTick}
-              error={error}
-              text={text}
-              setText={setText}
-              onSend={send}
-              onStop={stop}
-              onReloadMessages={async () => {
-                if (conversationId) setMessages(await api()('conversation:messages', { id: conversationId }));
-              }}
-              onReviseArtifact={(instruction, lang) => { void reviseArtifact(instruction, lang); }}
-              connections={data.connections}
-              connectionId={currentConnection?.id ?? ''}
-              onConnectionChange={setConnectionId}
-              hasConnections={data.connections.length > 0}
-              attachments={attachments}
-              think={think}
-              onThinkChange={(next) => { void toggleThink(next); }}
-              handoff={handoff}
-              onShowBrowser={() => { void api()('browser:show'); }}
-              onDismissHandoff={() => setHandoff(null)}
-              approval={approval}
-              onApproval={(approved, remember) => { void respondApproval(approved, remember); }}
-              onPickFiles={async () => {
-                try { const picked = await api()('files:pick'); setAttachments((current) => [...current, ...picked].slice(0, 4)); }
-                catch (e) { setError(String(e instanceof Error ? e.message : e)); }
-              }}
-              onRemoveAttachment={(index) => setAttachments((current) => current.filter((_, i) => i !== index))}
-              t={t}
-            />
-          </div>
+        {page === 'chat' && mode === 'solo' && soloChat}
+
+        {page === 'code' && (
+          <CodePage
+            conversations={data.conversations}
+            t={t}
+            projectPath={projectPath}
+            conversationId={conversationId}
+            onOpenConversation={(id) => { void openConversation(id); }}
+            onCreateProject={createCodeProject}
+          >
+            {soloChat}
+          </CodePage>
         )}
       </main>
     </div>

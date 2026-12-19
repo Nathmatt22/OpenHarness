@@ -53,6 +53,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import io.openharness.mobile.ui.AppViewModel
 import io.openharness.mobile.ui.BrandBlock
 import io.openharness.mobile.ui.ChatScreen
+import io.openharness.mobile.ui.CodeScreen
 import io.openharness.mobile.ui.ClaudeSidebar
 import io.openharness.mobile.ui.ClaudeTopbar
 import io.openharness.mobile.ui.Eyebrow
@@ -104,6 +105,7 @@ private fun HarnessApp(vm: AppViewModel = viewModel()) {
         val appContext = LocalContext.current
         var pendingFolders by remember { mutableStateOf(listOf<String>()) }
         var pendingTeamId by remember { mutableStateOf<String?>(null) }
+        var pendingCodeFolder by remember { mutableStateOf(false) }
 
         val folderPicker = rememberLauncherForActivityResult(
             ActivityResultContracts.OpenDocumentTree()
@@ -115,11 +117,16 @@ private fun HarnessApp(vm: AppViewModel = viewModel()) {
                     )
                 }
                 val target = pendingTeamId
-                if (target != null) {
-                    vm.addFolderToTeam(target, uri.toString())
-                } else {
-                    pendingFolders = (pendingFolders + uri.toString()).distinct()
+                when {
+                    pendingCodeFolder -> {
+                        pendingCodeFolder = false
+                        vm.setCodeWizardFolder(uri.toString())
+                    }
+                    target != null -> vm.addFolderToTeam(target, uri.toString())
+                    else -> pendingFolders = (pendingFolders + uri.toString()).distinct()
                 }
+            } else {
+                pendingCodeFolder = false
             }
         }
 
@@ -166,6 +173,10 @@ private fun HarnessApp(vm: AppViewModel = viewModel()) {
                 Box(Modifier.fillMaxWidth().weight(1f)) {
                     when (state.screen) {
                         Screen.CHAT -> ChatScreen(state, vm)
+                        Screen.CODE -> CodeScreen(state, vm, onPickFolder = {
+                            pendingCodeFolder = true
+                            folderPicker.launch(null)
+                        })
                         Screen.STUDY -> StudyScreen(state, vm)
                         Screen.TEAM -> TeamScreen(state, vm)
                         Screen.REMOTE -> RemoteScreen(state, vm)
@@ -195,6 +206,7 @@ private fun Topbar(state: io.openharness.mobile.ui.UiState, vm: AppViewModel, on
     val title = when (state.screen) {
         Screen.SETTINGS -> vm.t("top.settings")
         Screen.STUDY -> vm.t("study.pageTitle")
+        Screen.CODE -> vm.t("code.pageTitle")
         Screen.TEAM -> vm.t("top.team")
         Screen.REMOTE -> vm.t("top.remote")
         else -> if (state.teamMode) vm.t("tchat.title") else agent?.name ?: "OpenHarness"
@@ -202,6 +214,7 @@ private fun Topbar(state: io.openharness.mobile.ui.UiState, vm: AppViewModel, on
     val subtitle = when (state.screen) {
         Screen.SETTINGS -> vm.t("set.lede")
         Screen.STUDY -> vm.t("study.topSub")
+        Screen.CODE -> state.codeProjects.firstOrNull { it.id == state.activeCodeProjectId }?.name ?: vm.t("code.pageSub")
         Screen.TEAM -> vm.t("team.eyebrow")
         Screen.REMOTE -> vm.t("top.remote")
         else -> connection?.let { "${it.name} · ${it.model}" } ?: vm.t("top.noConnectionApi")
@@ -295,10 +308,20 @@ private fun Sidebar(state: io.openharness.mobile.ui.UiState, vm: AppViewModel, c
             onClick = { vm.newChat(); close() },
             modifier = Modifier.fillMaxWidth()
         )
+        Spacer(Modifier.height(8.dp))
+        HarnessButton(
+            vm.t("code.newProject"), tokens,
+            icon = HarnessIcons.of("code"),
+            onClick = { vm.openCodeWizard(); close() },
+            modifier = Modifier.fillMaxWidth()
+        )
         Spacer(Modifier.height(18.dp))
 
         SideNavItem(vm.t("side.chat"), "chat", soloActive, tokens) {
             vm.go(Screen.CHAT); close()
+        }
+        SideNavItem(vm.t("side.code"), "code", state.screen == Screen.CODE, tokens) {
+            vm.go(Screen.CODE); close()
         }
         SideNavItem(vm.t("side.study"), "study", state.screen == Screen.STUDY, tokens) {
             vm.go(Screen.STUDY); close()
@@ -365,8 +388,10 @@ private fun Sidebar(state: io.openharness.mobile.ui.UiState, vm: AppViewModel, c
         if (state.data.conversations.isEmpty()) {
             Text(vm.t("side.noConversations"), color = tokens.text3, fontSize = 11.5.sp)
         }
+        val codeConvIds = state.codeProjects.map { it.conversationId }.toSet()
         state.data.conversations.take(30).forEach { conversation ->
             val active = conversation.id == state.conversationId
+            val isCode = conversation.id in codeConvIds
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
@@ -378,8 +403,8 @@ private fun Sidebar(state: io.openharness.mobile.ui.UiState, vm: AppViewModel, c
                     .padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp)
             ) {
                 Icon(
-                    HarnessIcons.of("chat"), contentDescription = null,
-                    tint = tokens.text3, modifier = Modifier.size(12.dp)
+                    HarnessIcons.of(if (isCode) "code" else "chat"), contentDescription = if (isCode) vm.t("code.codeTag") else null,
+                    tint = if (isCode) tokens.accent else tokens.text3, modifier = Modifier.size(12.dp)
                 )
                 Spacer(Modifier.width(9.dp))
                 Text(
@@ -388,6 +413,13 @@ private fun Sidebar(state: io.openharness.mobile.ui.UiState, vm: AppViewModel, c
                     maxLines = 1,
                     modifier = Modifier.weight(1f)
                 )
+                if (isCode) {
+                    Text(
+                        vm.t("code.codeTag"), color = tokens.accent, fontSize = 9.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Spacer(Modifier.width(4.dp))
+                }
                 Box(
                     Modifier
                         .size(24.dp)

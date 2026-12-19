@@ -12,6 +12,7 @@ import io.openharness.mobile.data.Attachment
 import io.openharness.mobile.data.AttachmentException
 import io.openharness.mobile.data.AttachmentReader
 import io.openharness.mobile.data.Automation
+import io.openharness.mobile.data.CodeProject
 import io.openharness.mobile.data.FolderListing
 import io.openharness.mobile.data.HarnessDb
 import io.openharness.mobile.data.Integration
@@ -59,7 +60,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
-enum class Screen { CHAT, STUDY, TEAM, REMOTE, SETTINGS }
+enum class Screen { CHAT, STUDY, CODE, TEAM, REMOTE, SETTINGS }
 
 /** State of the LAN remote-control server (another device drives the chat). */
 data class RemoteState(
@@ -178,6 +179,18 @@ data class UiState(
     val missionDone: String = "",
     val missionEvents: List<io.openharness.mobile.data.MissionEvent> = emptyList(),
     val workspace: List<FolderListing> = emptyList(),
+    // code mode: projects, creation wizard and the open project's panels
+    val codeProjects: List<CodeProject> = emptyList(),
+    val activeCodeProjectId: String = "",
+    val codeWizardOpen: Boolean = false,
+    val codeWizardStep: Int = 0,
+    val codeWizardFolder: String = "",
+    val codeWizardName: String = "",
+    val codeError: String = "",
+    val codeFiles: List<FolderListing> = emptyList(),
+    val codeFilesError: String = "",
+    val codeFilesOpen: Boolean = false,
+    val codeTerminalOpen: Boolean = false,
     // settings form feedback
     val testingId: String = "",
     val testResults: Map<String, Boolean> = emptyMap(),
@@ -257,6 +270,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 manualModel = data.settings[modelKey].orEmpty(),
                 peer = it.peer.copy(address = data.settings[peerKey].orEmpty()),
                 study = it.study.copy(history = savedStudy),
+                codeProjects = db.codeProjects(),
+                activeCodeProjectId = it.activeCodeProjectId.takeIf { id -> db.codeProjects().any { p -> p.id == id } } ?: "",
                 agentId = it.agentId.ifEmpty { data.agents.firstOrNull()?.id ?: "" },
                 selectedTeamId = it.selectedTeamId.ifEmpty { data.teams.firstOrNull()?.id ?: "" }
             )
@@ -274,6 +289,145 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun setNotice(message: String) = _state.update { it.copy(notice = message) }
     fun clearNotice() = _state.update { it.copy(notice = "") }
 
+    // ── code mode ──────────────────────────────────────────────────────────
+    private fun activeCodeProject(): CodeProject? {
+        val s = _state.value
+        return s.codeProjects.firstOrNull { it.id == s.activeCodeProjectId }
+    }
+
+    /** Code home: the “Nouveau projet” button and the list of code projects. */
+    fun openCodeHome() = _state.update {
+        it.copy(
+            screen = Screen.CODE, drawerOpen = false, error = "",
+            codeWizardOpen = false, codeError = "",
+            activeCodeProjectId = "", codeFiles = emptyList(), codeFilesError = "",
+            codeFilesOpen = false, codeTerminalOpen = false
+        )
+    }
+
+    fun openCodeWizard() = _state.update {
+        it.copy(
+            screen = Screen.CODE, drawerOpen = false, error = "",
+            codeWizardOpen = true, codeWizardStep = 0,
+            codeWizardFolder = "", codeWizardName = "", codeError = ""
+        )
+    }
+
+    fun cancelCodeWizard() = _state.update {
+        it.copy(codeWizardOpen = false, codeWizardStep = 0, codeWizardFolder = "", codeWizardName = "", codeError = "")
+    }
+
+    fun setCodeWizardFolder(uri: String) = _state.update {
+        val display = Workspace.display(uri)
+        it.copy(
+            codeWizardFolder = uri,
+            codeWizardStep = if (it.codeWizardStep == 0) 1 else it.codeWizardStep,
+            codeWizardName = if (it.codeWizardName.isBlank() && display.isNotBlank()) display else it.codeWizardName,
+            codeError = ""
+        )
+    }
+
+    fun setCodeWizardName(name: String) = _state.update { it.copy(codeWizardName = name.take(80), codeError = "") }
+
+    /** Moves between the three wizard steps; the name is required before confirming. */
+    fun setCodeWizardStep(step: Int) = _state.update {
+        val target = step.coerceIn(0, 2)
+        if (target > it.codeWizardStep && it.codeWizardStep == 1 && it.codeWizardName.trim().isEmpty()) {
+            it.copy(codeError = t("code.errorName"))
+        } else {
+            it.copy(codeWizardStep = target, codeError = "")
+        }
+    }
+
+    fun createCodeProject() = viewModelScope.launch {
+        val s = _state.value
+        val name = s.codeWizardName.trim().take(80)
+        if (name.isEmpty()) {
+            _state.update { it.copy(codeError = t("code.errorName")) }
+            return@launch
+        }
+        val agentId = s.agentId.ifEmpty { s.data.agents.firstOrNull()?.id.orEmpty() }
+        if (agentId.isEmpty()) {
+            _state.update { it.copy(codeError = t("code.errorAgent")) }
+            return@launch
+        }
+        val convId = db.createConversation(agentId, s.data.connections.firstOrNull()?.id, name)
+        val projectId = db.createCodeProject(name, s.codeWizardFolder, convId)
+        load()
+        _state.update {
+            it.copy(
+                screen = Screen.CODE, drawerOpen = false, conversationId = convId, messages = emptyList(),
+                input = "", attachments = emptyList(), streaming = "", busy = false, error = "",
+                activeCodeProjectId = projectId,
+                codeWizardOpen = false, codeWizardStep = 0, codeWizardFolder = "", codeWizardName = "",
+                codeError = "", codeFiles = emptyList(), codeFilesError = "",
+                codeFilesOpen = true, codeTerminalOpen = false
+            )
+        }
+        refreshCodeFiles()
+    }
+
+    fun openCodeProject(id: String) = viewModelScope.launch {
+        val project = _state.value.codeProjects.firstOrNull { it.id == id } ?: return@launch
+        val conv = _state.value.data.conversations.firstOrNull { it.id == project.conversationId }
+        _state.update {
+            it.copy(
+                screen = Screen.CODE, teamMode = false, drawerOpen = false, error = "",
+                conversationId = project.conversationId,
+                messages = db.messages(project.conversationId),
+                agentId = conv?.agentId ?: it.agentId,
+                streaming = "", activeCodeProjectId = project.id,
+                codeWizardOpen = false, codeError = "",
+                codeFiles = emptyList(), codeFilesError = "",
+                codeFilesOpen = true, codeTerminalOpen = false
+            )
+        }
+        refreshCodeFiles()
+    }
+
+    fun deleteCodeProject(id: String) = viewModelScope.launch {
+        val project = _state.value.codeProjects.firstOrNull { it.id == id } ?: return@launch
+        db.deleteConversation(project.conversationId)
+        if (_state.value.conversationId == project.conversationId) {
+            _state.update {
+                it.copy(
+                    conversationId = "", messages = emptyList(), activeCodeProjectId = "",
+                    codeFiles = emptyList(), codeFilesError = ""
+                )
+            }
+        }
+        load()
+    }
+
+    fun toggleCodeFiles() {
+        val open = !_state.value.codeFilesOpen
+        _state.update { it.copy(codeFilesOpen = open) }
+        if (open) refreshCodeFiles()
+    }
+
+    fun toggleCodeTerminal() = _state.update { it.copy(codeTerminalOpen = !it.codeTerminalOpen) }
+
+    /** Lists the chosen SAF folder (read-only). Empty folder = clear explanation in the panel. */
+    fun refreshCodeFiles() = viewModelScope.launch(Dispatchers.IO) {
+        val folder = activeCodeProject()?.folderUri.orEmpty()
+        if (folder.isEmpty()) {
+            _state.update { it.copy(codeFiles = emptyList(), codeFilesError = "") }
+            return@launch
+        }
+        val result = runCatching { Workspace.list(context, listOf(folder)) }
+        _state.update { current ->
+            result.fold(
+                onSuccess = { listing -> current.copy(codeFiles = listing, codeFilesError = "") },
+                onFailure = { e ->
+                    current.copy(
+                        codeFiles = emptyList(),
+                        codeFilesError = e.message?.takeIf { it.isNotBlank() } ?: t("code.filesReadOnly")
+                    )
+                }
+            )
+        }
+    }
+
     // ── navigation ──────────────────────────────────────────────────────────
     fun openDrawer() = _state.update { it.copy(drawerOpen = true) }
     fun closeDrawer() = _state.update { it.copy(drawerOpen = false) }
@@ -281,14 +435,25 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun toggleTheme() = _state.update { it.copy(light = !it.light) }
 
     fun go(screen: Screen) = _state.update {
-        it.copy(screen = screen, drawerOpen = false, teamMode = screen == Screen.TEAM, error = "")
+        it.copy(
+            screen = screen, drawerOpen = false, teamMode = screen == Screen.TEAM, error = "",
+            codeWizardOpen = if (screen == Screen.CODE) it.codeWizardOpen else false,
+            codeError = "",
+            // “Discuter” leaves code mode; the project stays in the list.
+            activeCodeProjectId = if (screen == Screen.CHAT) "" else it.activeCodeProjectId,
+            codeFiles = if (screen == Screen.CODE) it.codeFiles else emptyList(),
+            codeFilesError = if (screen == Screen.CODE) it.codeFilesError else "",
+            codeFilesOpen = if (screen == Screen.CODE) it.codeFilesOpen else false,
+            codeTerminalOpen = if (screen == Screen.CODE) it.codeTerminalOpen else false
+        )
     }
 
     fun selectAgent(id: String) {
         _state.update {
             it.copy(
                 agentId = id, teamMode = false, screen = Screen.CHAT, conversationId = "",
-                messages = emptyList(), streaming = "", error = "", drawerOpen = false
+                messages = emptyList(), streaming = "", error = "", drawerOpen = false,
+                activeCodeProjectId = "", codeWizardOpen = false, codeFiles = emptyList(), codeFilesError = ""
             )
         }
     }
@@ -297,26 +462,40 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         it.copy(
             teamMode = false, screen = Screen.CHAT, conversationId = "",
             messages = emptyList(), attachments = emptyList(),
-            streaming = "", error = "", drawerOpen = false
+            streaming = "", error = "", drawerOpen = false,
+            activeCodeProjectId = "", codeWizardOpen = false, codeFiles = emptyList(), codeFilesError = ""
         )
     }
 
     fun openConversation(id: String) = viewModelScope.launch {
         val conv = _state.value.data.conversations.firstOrNull { it.id == id }
+        val project = db.codeProjectForConversation(id)
         _state.update {
             it.copy(
-                screen = Screen.CHAT, teamMode = false, conversationId = id,
+                screen = if (project != null) Screen.CODE else Screen.CHAT,
+                teamMode = false, conversationId = id,
                 streaming = "", error = "", drawerOpen = false,
                 agentId = conv?.agentId ?: it.agentId,
-                messages = db.messages(id)
+                messages = db.messages(id),
+                activeCodeProjectId = project?.id ?: "",
+                codeWizardOpen = false, codeError = "",
+                codeFiles = emptyList(), codeFilesError = "",
+                codeFilesOpen = project != null,
+                codeTerminalOpen = false
             )
         }
+        if (project != null) refreshCodeFiles()
     }
 
     fun deleteConversation(id: String) = viewModelScope.launch {
         db.deleteConversation(id)
         if (_state.value.conversationId == id) {
-            _state.update { it.copy(conversationId = "", messages = emptyList()) }
+            _state.update {
+                it.copy(
+                    conversationId = "", messages = emptyList(),
+                    activeCodeProjectId = "", codeFiles = emptyList(), codeFilesError = ""
+                )
+            }
         }
         load()
     }
@@ -870,6 +1049,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
 
         val streamed = StringBuilder()
+        // Code mode: the project linked to this conversation and its read-only folder.
+        val codeProject = db.codeProjectForConversation(convId)
+        val codeFolders = codeProject?.folderUri?.takeIf { it.isNotEmpty() }?.let { listOf(it) } ?: emptyList()
         try {
             val conversation = _state.value.data.conversations.firstOrNull { it.id == convId }
             val chosen = conversation?.connectionId ?: _state.value.data.connections.firstOrNull()?.id
@@ -895,10 +1077,27 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             // design rule and retry once if the model answers with HTML/SVG.
             val widgetRequest = Regex("\\bwidget\\b", RegexOption.IGNORE_CASE).containsMatchIn(content)
             val designRequest = !widgetRequest && Design.isDesignRequest(content)
+            val codeContext = if (codeProject == null) "" else buildString {
+                append("Mode code — projet « ${codeProject.name} ». ")
+                if (codeFolders.isEmpty()) {
+                    append("Aucun dossier local n’est sélectionné : réponds avec des extraits de code dans la conversation. ")
+                    append("Les commandes et la modification de fichiers ne sont pas disponibles sur mobile.")
+                } else {
+                    val listing = runCatching { Workspace.list(context, codeFolders) }.getOrNull()
+                    if (listing != null) {
+                        append("\nFichiers du dossier du projet (lecture seule) :\n")
+                        append(listing.joinToString("\n") { l ->
+                            l.folder + " : " + l.entries.joinToString(", ") { e -> if (e.isFolder) e.name + "/" else e.name }
+                        })
+                    }
+                    append("\nSi un fichier listé est utile, réponds avec une ligne \"READ: nom-du-fichier\" pour en obtenir le contenu. ")
+                    append("L’écriture de fichiers et les commandes ne sont pas disponibles sur mobile : propose les modifications sous forme de code dans la réponse.")
+                }
+            }
             val system = listOf(
                 agent.instructions, Prompts.responseStyle,
                 if (designRequest) Prompts.designTurnRule else "",
-                widgetRule, Integrations.promptSection(tools)
+                widgetRule, Integrations.promptSection(tools), codeContext
             ).filter { it.isNotBlank() }.joinToString("\n\n")
             val history = db.messages(convId).map { WireMessage(it.role, it.content, it.attachments) }
             val messages = mutableListOf(WireMessage("system", system))
@@ -936,8 +1135,39 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 break
             }
+            // Code mode: up to two rounds of READ: requests on the project folder.
+            if (codeProject != null && codeFolders.isNotEmpty()) {
+                var readRound = 0
+                while (readRound < 2) {
+                    val matches = Workspace.parseReadRequests(answer)
+                    if (matches.isEmpty()) break
+                    readRound += 1
+                    val results = matches.map { name ->
+                        try {
+                            "Contenu de $name :\n" + Workspace.read(context, codeFolders, name)
+                        } catch (e: Throwable) {
+                            "Lecture de $name impossible : ${e.message}"
+                        }
+                    }
+                    messages += WireMessage("assistant", answer)
+                    messages += WireMessage(
+                        "user",
+                        "Résultats de lecture (lecture seule, dossier du projet) :\n" + results.joinToString("\n\n")
+                    )
+                    streamed.setLength(0)
+                    _state.update { it.copy(streaming = "") }
+                    val next = StringBuilder()
+                    Providers.stream(provider, messages).collect { delta ->
+                        next.append(delta)
+                        streamed.append(delta)
+                        _state.update { it.copy(streaming = ToolCall.visible(streamed.toString())) }
+                    }
+                    answer = next.toString()
+                }
+            }
             db.saveMessage(convId, "assistant", answer)
-            if (firstMessage) db.renameConversation(convId, title.take(60))
+            // A code project keeps its chosen name instead of the first message.
+            if (firstMessage && codeProject == null) db.renameConversation(convId, title.take(60))
         } catch (e: CancellationException) {
             if (streamed.isNotEmpty()) db.saveMessage(convId, "assistant", ToolCall.strip(streamed.toString()))
             throw e
