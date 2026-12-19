@@ -12,7 +12,7 @@ import {
 import { projectToolSpecs, executeProjectTool, isProjectTool, listProjectEntries, readProjectFile } from './agent-tools';
 import { createCheckpoint, snapshotFile, listCheckpoints, revertCheckpoint, checkpointDiffs, revertCheckpointFile } from './checkpoints';
 import { compactHistory } from './compaction';
-import { normalizeDelegations, formatDelegationResults } from './delegation';
+import { normalizeDelegations, formatDelegationResults, pickDefaultDelegationAgent } from './delegation';
 import { nextRunAt, validateSchedule, describeSchedule } from './automations';
 import { buildProjectContext, invalidateProjectContext } from './project-context';
 import { SEARCH_PROVIDERS, isSearchProvider, searchWithProvider, type SearchProvider } from './search-api';
@@ -998,7 +998,7 @@ function nativeToolSpecs(root: string, allowDelegate = true): { specs: ToolSpec[
       description: 'Delegate a self-contained sub-task to another agent (fresh context, same project). Use it to explore, review or investigate in parallel without polluting your own context.',
       inputSchema: {
         type: 'object' as const, properties: {
-          agent_id: { type: 'string', description: 'Agent id or name (optional; defaults to the first built-in agent).' },
+          agent_id: { type: 'string', description: 'Agent id or name (optional; defaults to the Developer agent).' },
           task: { type: 'string', description: 'Complete, self-contained instructions for the sub-agent.' },
           tasks: { type: 'array', items: { type: 'string' }, description: 'Up to 4 independent sub-tasks, run in parallel (prefer this over task).' }
         }, required: []
@@ -1127,7 +1127,7 @@ async function executeNativeTool(
       if (!request.tasks.length) return failed('task ou tasks est requis.');
       const target = (request.agentId
         ? (database().prepare('SELECT * FROM agents WHERE id=? OR lower(name)=lower(?) LIMIT 1').get(request.agentId, request.agentId) as any)
-        : null) ?? (database().prepare('SELECT * FROM agents ORDER BY custom, name LIMIT 1').get() as any);
+        : null) ?? pickDefaultDelegationAgent(database().prepare('SELECT * FROM agents ORDER BY custom, name').all() as { id: string }[]);
       if (!target) return failed('Aucun agent disponible pour déléguer.');
       const parent = ctx.conversationId
         ? database().prepare('SELECT connection_id FROM conversations WHERE id=?').get(ctx.conversationId) as any
