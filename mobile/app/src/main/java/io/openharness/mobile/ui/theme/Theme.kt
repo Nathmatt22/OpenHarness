@@ -170,22 +170,22 @@ val GptLightTokens = Tokens(
     accentInk = Color(0xFFFFFFFF)
 )
 
-/** CLI identity: a command terminal — monospace type, dark phosphor surfaces, green prompt accent. */
+/** CLI identity: a monochrome text terminal — monospace type, light text on neutral near-black. */
 val CliTokens = Tokens(
-    bg = Color(0xFF070B09),
-    surface = Color(0xFF0B110E),
-    surface2 = Color(0xFF101A15),
-    surface3 = Color(0xFF16241C),
-    line = Color(0xFF1E3328),
-    lineStrong = Color(0xFF2E5540),
-    text = Color(0xFFD6F5E3),
-    text2 = Color(0xFF9BC9B1),
-    text3 = Color(0xFF6B9A82),
-    accent = Color(0xFF3DE08A),
-    accentSoft = Color(0x1F3DE08A),
-    danger = Color(0xFFFF6B6B),
-    ok = Color(0xFF3DE08A),
-    accentInk = Color(0xFF03140C),
+    bg = Color(0xFF0A0A0A),
+    surface = Color(0xFF111111),
+    surface2 = Color(0xFF181818),
+    surface3 = Color(0xFF222222),
+    line = Color(0xFF3A3A3A),
+    lineStrong = Color(0xFF5C5C5C),
+    text = Color(0xFFE8E8E8),
+    text2 = Color(0xFFB4B4B4),
+    text3 = Color(0xFF8A8A8A),
+    accent = Color(0xFFF2F2F2),
+    accentSoft = Color(0x1CFFFFFF),
+    danger = Color(0xFFF2F2F2),
+    ok = Color(0xFFE8E8E8),
+    accentInk = Color(0xFF0A0A0A),
     mono = true
 )
 

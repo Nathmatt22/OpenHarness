@@ -234,7 +234,7 @@ fun Eyebrow(text: String, tokens: Tokens, modifier: Modifier = Modifier) {
 @Composable
 fun PageTitle(text: String, tokens: Tokens, size: Int = 24) {
     Text(
-        text,
+        if (tokens.mono) "> $text \u2588" else text,
         color = tokens.text,
         fontSize = size.sp,
         fontWeight = FontWeight.SemiBold,
@@ -245,7 +245,7 @@ fun PageTitle(text: String, tokens: Tokens, size: Int = 24) {
 @Composable
 fun SectionHeader(text: String, tokens: Tokens) {
     Text(
-        text,
+        if (tokens.mono) "$ $text" else text,
         color = tokens.text,
         fontSize = 16.sp,
         fontWeight = FontWeight.SemiBold,

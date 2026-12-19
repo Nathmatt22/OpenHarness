@@ -13,7 +13,7 @@ l'interface** (mémorisé d'une session à l'autre) :
 | **Claude clair** | Reproduction de l'interface claude.ai en mode clair. |
 | GPT sombre | Neutres de ChatGPT, accent vert. |
 | GPT clair | Variante claire de ChatGPT. |
-| **CLI (terminal)** | Toute l'interface façon terminal de commande : police monospace, fonds sombres, accent vert d'invite, coins carrés. Toujours sombre. |
+| **CLI (terminal)** | Toute l'interface façon terminal de commande monochrome : police monospace, texte clair sur fond sombre neutre, bordures en tirets, invites `$` / `>` et curseur bloc. Toujours sombre. |
 
 ## Material 3 / Material You
 
@@ -39,15 +39,18 @@ précédente.
 ## Le thème CLI
 
 Le thème **CLI (terminal)** habille toute l'application comme un terminal de
-commande : police monospace partout (`--font-sans` / `--font-display`), fonds
-noirs teintés de vert, texte vert pâle, accent vert d'invite `#3de08a`, coins
-carrés (rayons 2 px) et préfixes `$` / `>` sur les titres et les cartes. Il
-reste sombre quand on bascule clair/sombre et suit le commutateur AMOLED.
+commande monochrome : police monospace partout (`--font-sans` /
+`--font-display`), texte clair sur fonds sombres neutres (aucune couleur
+d'accent, aucun vert), coins carrés, bordures en tirets, invites `$` / `>`
+sur les titres, les cartes et les messages, boutons `[ … ]` et curseur bloc
+clignotant après le titre de page. Il reste sombre quand on bascule
+clair/sombre et suit le commutateur AMOLED.
 
 Desktop : bloc `:root.cli-root` / `.app.cli` dans `src/ui/style.css`, thème
 `cli` dans `src/ui/hooks.ts` (`useTheme`, clé `ui.theme`). Android :
-`ThemeStyle.CLI` et `CliTokens` dans `ui/theme/Theme.kt` (palette, typographie
-monospace et formes carrées), réglage `cli` dans `ui.theme`.
+`ThemeStyle.CLI` et `CliTokens` dans `ui/theme/Theme.kt` (palette monochrome,
+typographie monospace et formes carrées), préfixes `> ` / `$ ` dans
+`ui/Components.kt`, réglage `cli` dans `ui.theme`.
 
 ## Le thème Claude
 
