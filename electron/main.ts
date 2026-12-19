@@ -49,7 +49,8 @@ import { fetchLatest, downloadInstaller, installUpdate } from './updater';
 import { approvalReason, allowedToolsValue } from './approvals';
 import { searchProject } from './project-index';
 import { TOOL_RESULTS_PREFIX, stripActionLines, type StepKind } from '../shared/tool-results';
-import { replaceArtifactCode } from '../shared/artifacts';
+import { replaceArtifactCode, needsDesignCorrection } from '../shared/artifacts';
+import { DESIGN_CORRECTION_PROMPT, DESIGN_TURN_RULE, isDesignRequest } from '../shared/design';
 import { EVENT_CHANNELS, INVOKE_CHANNELS } from '../shared/ipc-channels';
 import { buildStudyPrompt, normalizeStudyRequest, parseStudyResponse, type StudyKind } from '../shared/study';
 import { SUPABASE_CONFIG, supabaseConfigured } from '../shared/supabase-config';
@@ -756,10 +757,10 @@ const RESPONSE_STYLE = [
   '- N’invente jamais un chiffre, un prix ou le contenu d’une page : si une recherche échoue, dis ce qui a échoué en une phrase et propose ce que tu sais vraiment.',
   '- Ne recopie jamais le contenu brut d’une page ou d’un outil dans ta réponse : résume l’essentiel et cite la source naturellement.',
   '- N’écris une ligne d’action que si elle est nécessaire.',
-  '- Un artefact est un bloc ```html (ou ```svg, ou ```ohdesign pour un design vectoriel) que l’application affiche avec un aperçu. Ne produis un artefact que si l’utilisateur demande explicitement une page, une interface, un visuel ou un aperçu. Pour tout le reste — question, explication, calcul, texte, analyse, code à intégrer dans un projet — réponds normalement en texte, sans bloc ```html, ```svg ni ```ohdesign.',
-  '- Quand l’utilisateur demande un logo, une illustration, une affiche, un motif ou tout design vectoriel (par exemple « fais un logo pour une marque de chaussettes »), réponds avec UN seul bloc ```ohdesign : du JSON OpenHarness Design, jamais une image aplatie ni un SVG monolithique. Chaque forme, tracé, texte et couleur est un élément séparé et modifiable.',
-  '- Format ```ohdesign : {"format":"openharness-design","version":1,"title":"…","canvas":{"width":512,"height":512,"background":null},"elements":[…]}. background null = fond transparent. Chaque élément a un id unique et un type : "rect" (x, y = coin haut gauche, width, height), "ellipse" (x, y = centre, rx, ry), "path" (d en coordonnées locales, x, y = translation) ou "text" (x, y, text, fontSize, fontWeight, fontFamily, textAnchor start|middle|end). Champs communs : fill, stroke, strokeWidth, opacity, name. Exemple : {"id":"fond","type":"rect","x":0,"y":0,"width":512,"height":512,"fill":"#f4efe6"} ; {"id":"titre","type":"text","x":256,"y":430,"text":"CHAUSSETTES","fontSize":36,"fontWeight":700,"textAnchor":"middle","fill":"#1f2937"}. Utilise des couleurs hexadécimales, des ids lisibles et des formes simples bien séparées. Un court texte autour du bloc suffit.',
-  '- Quand l’utilisateur demande explicitement une interface, une page, un visuel ou un petit outil (chronomètre, calculatrice, tableau de bord, jeu simple…), réponds avec UN seul bloc ```html autonome : HTML, CSS et JavaScript dans le même fichier. N’utilise ni React, ni JSX/TSX, ni Tailwind CDN, ni aucune dépendance externe. Un court texte autour du bloc suffit.',
+  '- Un artefact est un bloc ```ohdesign (design vectoriel), ```svg ou ```html (page ou outil interactif) que l’application affiche avec un aperçu. Ne produis un artefact que si l’utilisateur demande explicitement un visuel, un design, une page ou un outil. Pour tout le reste — question, explication, calcul, texte, analyse, code à intégrer dans un projet — réponds normalement en texte, sans bloc ```ohdesign, ```svg ni ```html.',
+  '- PRIORITÉ DESIGN : dès que l’utilisateur demande un design, un visuel ou une maquette — logo, icône, illustration, affiche, poster, motif, bannière, identité visuelle, croquis, wireframe, maquette ou mockup d’interface, d’écran, d’application, de site web ou de boutique (jeu, Minecraft, etc.) — réponds avec UN seul bloc ```ohdesign : du JSON OpenHarness Design, jamais une page, un site web, du HTML/CSS/JS, un SVG monolithique ni une image aplatie. C’est vrai même si la demande contient les mots « interface », « site », « page », « application », « écran », « boutique » ou « accueil » : un croquis ou une maquette d’interface reste un design. Chaque forme, tracé, texte et couleur est un élément séparé et modifiable.',
+  '- Format ```ohdesign : {"format":"openharness-design","version":1,"title":"…","canvas":{"width":512,"height":512,"background":null},"elements":[…]}. background null = fond transparent. Choisis un canvas adapté au sujet : 512×512 pour un logo, 390×844 pour un écran de téléphone, 1280×800 pour une page ou une interface. Chaque élément a un id unique et un type : "rect" (x, y = coin haut gauche, width, height), "ellipse" (x, y = centre, rx, ry), "path" (d en coordonnées locales, x, y = translation) ou "text" (x, y, text, fontSize, fontWeight, fontFamily, textAnchor start|middle|end). Champs communs : fill, stroke, strokeWidth, opacity, name. Exemple : {"id":"fond","type":"rect","x":0,"y":0,"width":512,"height":512,"fill":"#f4efe6"} ; {"id":"titre","type":"text","x":256,"y":430,"text":"CHAUSSETTES","fontSize":36,"fontWeight":700,"textAnchor":"middle","fill":"#1f2937"}. Utilise des couleurs hexadécimales, des ids lisibles et des formes simples bien séparées. Un court texte autour du bloc suffit.',
+  '- Le bloc ```html est réservé aux pages et outils réellement interactifs demandés comme tels (page web fonctionnelle, chronomètre, calculatrice, tableau de bord, jeu simple…) — jamais pour un design, un logo, une affiche, un croquis, une maquette, un wireframe ou un mockup d’interface. Dans ce cas, réponds avec UN seul bloc ```html autonome : HTML, CSS et JavaScript dans le même fichier. N’utilise ni React, ni JSX/TSX, ni Tailwind CDN, ni aucune dépendance externe. Un court texte autour du bloc suffit.',
   '- Si l’utilisateur demande explicitement du React, fournis le composant en ```jsx ; n’ajoute un aperçu ```html que s’il le demande.'
 ].join('\n');
 
@@ -1209,6 +1210,11 @@ async function runAgentTurn(
   }
 ): Promise<string> {
   const projectRoot = opts?.projectRoot || '';
+  const userRequestRow = database()
+    .prepare("SELECT content FROM messages WHERE conversation_id=? AND role='user' AND (hidden IS NULL OR hidden=0) ORDER BY rowid DESC LIMIT 1")
+    .get(conversationId) as any;
+  const designRequest = isDesignRequest(typeof userRequestRow?.content === 'string' ? userRequestRow.content : '');
+  let designRetried = false;
   const native = opts?.nativeTools ?? false;
   const maxRounds = opts?.maxRounds ?? (opts?.nativeTools ? maxRoundsSetting() : 3);
   let content = '';
@@ -1219,7 +1225,7 @@ async function runAgentTurn(
   const thinkGuide = opts?.think
     ? 'Mode réflexion : analyse le problème en profondeur et vérifie ton raisonnement avant de répondre. Ne montre pas ton raisonnement interne, seulement la réponse finale.'
     : '';
-  let system = `${instructions}\n\n${RESPONSE_STYLE}${guide ? `\n\n${guide}` : ''}${thinkGuide ? `\n\n${thinkGuide}` : ''}${projectContext ? `\n\n${projectContext}` : ''}${opts?.extraSystem ? `\n\n${opts.extraSystem}` : ''}`;
+  let system = `${instructions}\n\n${RESPONSE_STYLE}${designRequest ? `\n\n${DESIGN_TURN_RULE}` : ''}${guide ? `\n\n${guide}` : ''}${thinkGuide ? `\n\n${thinkGuide}` : ''}${projectContext ? `\n\n${projectContext}` : ''}${opts?.extraSystem ? `\n\n${opts.extraSystem}` : ''}`;
   const turnStartedAt = Date.now();
   const checkpointId = projectRoot ? createCheckpoint(database(), conversationId, new Date().toISOString()) : '';
   let editsThisTurn = 0;
@@ -1347,6 +1353,15 @@ async function runAgentTurn(
 
       // Legacy marker path (custom providers, team folders, virtual machines).
       if (!requests.length) {
+        // A design request must never end as an HTML page: retry once and ask
+        // for the ```ohdesign document explicitly.
+        if (designRequest && !designRetried && needsDesignCorrection(content) && round < maxRounds) {
+          designRetried = true;
+          database().prepare('UPDATE messages SET hidden=1 WHERE id=?').run(messageId);
+          saveTeamMessage(conversationId, 'user', `${TOOL_RESULTS_PREFIX} (correction de format design) :\n${DESIGN_CORRECTION_PROMPT}`);
+          logEvent('agent', 'design.correction', { conversationId, agentId: opts?.agentId, round });
+          continue;
+        }
         // Automatic verification: after real edits, run the configured project
         // check once and feed the output back so the agent can fix failures.
         if (verifyCommand && editsThisTurn > 0 && !verified && round < maxRounds) {

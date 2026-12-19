@@ -1,9 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import {
-  DESIGN_FORMAT, designFileName, designToSvg, elementLabel, moveElement, parseDesign,
+  DESIGN_FORMAT, designFileName, designToSvg, elementLabel, isDesignRequest, moveElement, parseDesign,
   removeElement, safeColor, serializeDesign, tryParseDesign, updateElement, designPreviewDocument,
   type DesignProject
 } from './design';
+import { artifactLanguages, needsDesignCorrection } from './artifacts';
 
 const sample = () => parseDesign(JSON.stringify({
   format: 'openharness-design',
@@ -148,5 +149,41 @@ describe('design exports', () => {
     expect(html).toContain('<!doctype html>');
     expect(html).toContain('<svg xmlns="http://www.w3.org/2000/svg"');
     expect(html).not.toContain('<script');
+  });
+});
+
+describe('design request routing', () => {
+  it('detects every kind of design request, including interface sketches and mockups', () => {
+    for (const request of [
+      'fais un logo pour une marque de chaussettes',
+      'fais-moi un croquis d’interface de shop Minecraft',
+      'génère une maquette de site web pour une boutique',
+      'draw a wireframe of a mobile shop ui',
+      'crée une bannière pour ma chaîne',
+      'fais une affiche de concert',
+      'Make a UI mockup for a dashboard'
+    ]) expect(isDesignRequest(request), request).toBe(true);
+  });
+
+  it('does not treat normal questions, tools or code tasks as design requests', () => {
+    for (const request of [
+      'explique-moi le fonctionnement de HTTP',
+      'écris un script Python qui trie une liste',
+      'fais une calculatrice en HTML',
+      'crée un site web avec un formulaire de contact',
+      'affiche le contenu du dossier',
+      'ajoute une icône au bouton'
+    ]) expect(isDesignRequest(request), request).toBe(false);
+  });
+
+  it('flags HTML/SVG answers for correction but accepts design blocks', () => {
+    const html = 'Voici la boutique :\n```html\n<h1>Shop</h1>\n```';
+    const svg = '```svg\n<svg></svg>\n```';
+    const design = '```ohdesign\n' + serializeDesign(sample()) + '\n```';
+    expect(artifactLanguages(html)).toEqual(['html']);
+    expect(needsDesignCorrection(html)).toBe(true);
+    expect(needsDesignCorrection(svg)).toBe(true);
+    expect(needsDesignCorrection(design)).toBe(false);
+    expect(needsDesignCorrection('Réponse en texte seul.')).toBe(false);
   });
 });

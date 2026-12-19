@@ -3,24 +3,34 @@ package io.openharness.mobile.data
 /**
  * Rules appended to every agent's system prompt, mirroring RESPONSE_STYLE in
  * electron/main.ts. The artifact rule is deliberately narrow: an artifact is
- * only produced when the user explicitly asks for a page, a visual or a
- * preview; a normal answer stays text. Home-screen widgets have their own
- * format (a ```widget JSON block) and are only produced on explicit request.
+ * only produced when the user explicitly asks for a design, a page or an
+ * interactive tool; a normal answer stays text. A design request always goes
+ * to the ```ohdesign pipeline, never to a generated web page. Home-screen
+ * widgets have their own format (a ```widget JSON block) and are only produced
+ * on explicit request.
  */
 object Prompts {
     val responseStyle: String = listOf(
-        "Un artefact est un bloc ```html (ou ```svg, ou ```ohdesign pour un design vectoriel) que " +
-            "l’application affiche avec un aperçu. " +
-            "Ne produis un artefact que si l’utilisateur demande explicitement une page, une interface, " +
-            "un visuel ou un aperçu. Pour tout le reste — question, explication, calcul, texte, analyse, " +
-            "code à intégrer dans un projet — réponds normalement en texte, sans bloc ```html, ```svg ni ```ohdesign.",
-        "Quand l’utilisateur demande un logo, une illustration, une affiche, un motif ou tout design " +
-            "vectoriel (par exemple « fais un logo pour une marque de chaussettes »), réponds avec UN seul " +
-            "bloc ```ohdesign : du JSON OpenHarness Design, jamais une image aplatie ni un SVG monolithique. " +
-            "Chaque forme, tracé, texte et couleur est un élément séparé et modifiable.",
+        "Un artefact est un bloc ```ohdesign (design vectoriel), ```svg ou ```html (page ou outil " +
+            "interactif) que l’application affiche avec un aperçu. " +
+            "Ne produis un artefact que si l’utilisateur demande explicitement un visuel, un design, " +
+            "une page ou un outil. Pour tout le reste — question, explication, calcul, texte, analyse, " +
+            "code à intégrer dans un projet — réponds normalement en texte, sans bloc ```ohdesign, " +
+            "```svg ni ```html.",
+        "PRIORITÉ DESIGN : dès que l’utilisateur demande un design, un visuel ou une maquette — logo, " +
+            "icône, illustration, affiche, poster, motif, bannière, identité visuelle, croquis, " +
+            "wireframe, maquette ou mockup d’interface, d’écran, d’application, de site web ou de " +
+            "boutique (jeu, Minecraft, etc.) — réponds avec UN seul bloc ```ohdesign : du JSON " +
+            "OpenHarness Design, jamais une page, un site web, du HTML/CSS/JS, un SVG monolithique ni " +
+            "une image aplatie. C’est vrai même si la demande contient les mots « interface », " +
+            "« site », « page », « application », « écran », « boutique » ou « accueil » : un croquis " +
+            "ou une maquette d’interface reste un design. Chaque forme, tracé, texte et couleur est un " +
+            "élément séparé et modifiable.",
         "Format ```ohdesign : {\"format\":\"openharness-design\",\"version\":1,\"title\":\"…\"," +
             "\"canvas\":{\"width\":512,\"height\":512,\"background\":null},\"elements\":[…]}. " +
-            "background null = fond transparent. Chaque élément a un id unique et un type : " +
+            "background null = fond transparent. Choisis un canvas adapté au sujet : 512×512 pour un " +
+            "logo, 390×844 pour un écran de téléphone, 1280×800 pour une page ou une interface. " +
+            "Chaque élément a un id unique et un type : " +
             "\"rect\" (x, y = coin haut gauche, width, height), \"ellipse\" (x, y = centre, rx, ry), " +
             "\"path\" (d en coordonnées locales, x, y = translation) ou \"text\" (x, y, text, fontSize, " +
             "fontWeight, fontFamily, textAnchor start|middle|end). Champs communs : fill, stroke, " +
@@ -29,15 +39,36 @@ object Prompts {
             "\"x\":256,\"y\":430,\"text\":\"CHAUSSETTES\",\"fontSize\":36,\"fontWeight\":700," +
             "\"textAnchor\":\"middle\",\"fill\":\"#1f2937\"}. Utilise des couleurs hexadécimales, " +
             "des ids lisibles et des formes simples bien séparées. Un court texte autour du bloc suffit.",
-        "Quand l’utilisateur demande explicitement une interface, une page, un visuel ou un petit outil " +
-            "(chronomètre, calculatrice, tableau de bord, jeu simple…), réponds avec UN seul bloc ```html " +
-            "autonome : HTML, CSS et JavaScript dans le même fichier. N’utilise ni React, ni JSX/TSX, " +
-            "ni Tailwind CDN, ni aucune dépendance externe. Un court texte autour du bloc suffit.",
+        "Le bloc ```html est réservé aux pages et outils réellement interactifs demandés comme tels " +
+            "(page web fonctionnelle, chronomètre, calculatrice, tableau de bord, jeu simple…) — " +
+            "jamais pour un design, un logo, une affiche, un croquis, une maquette, un wireframe ou un " +
+            "mockup d’interface. Dans ce cas, réponds avec UN seul bloc ```html autonome : HTML, CSS " +
+            "et JavaScript dans le même fichier. N’utilise ni React, ni JSX/TSX, ni Tailwind CDN, ni " +
+            "aucune dépendance externe. Un court texte autour du bloc suffit.",
         "Si l’utilisateur demande explicitement du React, fournis le composant en ```jsx ; n’ajoute un " +
             "aperçu ```html que s’il le demande.",
         "Un widget d’écran d’accueil Android suit la règle « Widget Android » ci-dessous " +
             "(bloc ```widget) : ne le remplace jamais par un bloc ```html."
     ).joinToString("\n")
+
+    /** Extra system rule for a turn whose request is a design (never a web page). */
+    val designTurnRule: String = listOf(
+        "Règle prioritaire pour cette demande : l’utilisateur demande un DESIGN (logo, illustration, " +
+            "affiche, motif, icône, croquis ou maquette d’interface, wireframe, mockup, design " +
+            "d’application, de page ou de site web, etc.).",
+        "Réponds avec UN seul bloc ```ohdesign au format OpenHarness Design, jamais avec un bloc " +
+            "```html, ```svg, du CSS ou une page/un site web, même fonctionnel. Un croquis ou une " +
+            "maquette d’interface se dessine avec des éléments séparés (rect, ellipse, path, text) " +
+            "dans un canvas adapté (par exemple 390×844 pour un écran de téléphone, 1280×800 pour " +
+            "une page).",
+        "Un court texte autour du bloc suffit."
+    ).joinToString("\n")
+
+    /** Sent once when a design turn produced HTML/SVG instead of ```ohdesign. */
+    const val designCorrectionPrompt: String = "Correction obligatoire : ta réponse précédente n’est " +
+        "pas au format design. La demande de l’utilisateur porte sur un design. Ne produis ni page " +
+        "HTML, ni site web, ni SVG monolithique. Réponds uniquement avec UN bloc ```ohdesign complet " +
+        "en JSON OpenHarness Design, éditable dans l’éditeur de designs."
 
     /**
      * Widget rule for the phone app. Device facts are passed in so the model

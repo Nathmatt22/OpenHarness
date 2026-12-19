@@ -20,6 +20,33 @@ export const DESIGN_VERSION = 1;
 /** Fence language used in assistant answers: ```ohdesign */
 export const DESIGN_FENCE = 'ohdesign';
 
+/**
+ * Words that mark a design request (logo, illustration, UI sketch, mockup…).
+ * A design request must always land in the ```ohdesign pipeline, never in a
+ * generated web page. Mirrored by Design.isDesignRequest in util/Design.kt.
+ */
+const DESIGN_STRONG = /\b(?:logos?|wireframes?|mock-?ups?|maquettes?|croquis|design|illustrations?|identit[ée]\s+visuelle|charte\s+graphique|posters?|flyers?|stickers?|autocollants?|embl[eè]mes?|mascottes?|banni[eè]res?|banners?|avatars?|badges?)\b|\b(?:une?|cette|la|ma|ta|sa|mon|ton|son)\s+affiche\b/i;
+const DESIGN_OBJECT = /\b(?:ic[oô]nes?|icons?|banni[eè]res?|banners?|affiches?|posters?|cartes?\s+de\s+visite|flyers?|stickers?|autocollants?|avatars?|badges?|embl[eè]mes?|mascottes?|motifs?|patterns?|visuels?|illustrations?)\b/i;
+const DESIGN_CREATE = /\b(?:fais(?:[\s-]moi)?|faire|cr[ée]e|cr[ée]er|cr[ée]ez|g[ée]n[èe]re|g[ée]n[ée]rer|dessine(?:[\s-]moi)?|dessiner|con[çc]ois|concevoir|imagine|imaginer|refais|refaire|propose|proposer|make|create|generate|draw)\b/i;
+
+/** True when the user's message asks for a visual design, not a working page. */
+export function isDesignRequest(text: string): boolean {
+  const source = String(text ?? '');
+  if (!source.trim()) return false;
+  if (DESIGN_STRONG.test(source)) return true;
+  return DESIGN_CREATE.test(source) && DESIGN_OBJECT.test(source);
+}
+
+/** Extra system rule appended for a turn whose request is a design. */
+export const DESIGN_TURN_RULE = [
+  'Règle prioritaire pour cette demande : l’utilisateur demande un DESIGN (logo, illustration, affiche, motif, icône, croquis ou maquette d’interface, wireframe, mockup, design d’application, de page ou de site web, etc.).',
+  'Réponds avec UN seul bloc ```ohdesign au format OpenHarness Design, jamais avec un bloc ```html, ```svg, du CSS ou une page/un site web, même fonctionnel. Un croquis ou une maquette d’interface se dessine avec des éléments séparés (rect, ellipse, path, text) dans un canvas adapté (par exemple 390×844 pour un écran de téléphone, 1280×800 pour une page).',
+  'Un court texte autour du bloc suffit.'
+].join('\n');
+
+/** Sent once when a design turn produced HTML/SVG instead of ```ohdesign. */
+export const DESIGN_CORRECTION_PROMPT = 'Correction obligatoire : ta réponse précédente n’est pas au format design. La demande de l’utilisateur porte sur un design. Ne produis ni page HTML, ni site web, ni SVG monolithique. Réponds uniquement avec UN bloc ```ohdesign complet en JSON OpenHarness Design, éditable dans l’éditeur de designs.';
+
 export type DesignElementType = 'rect' | 'ellipse' | 'path' | 'text';
 export type TextAnchor = 'start' | 'middle' | 'end';
 

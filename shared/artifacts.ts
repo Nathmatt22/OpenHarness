@@ -120,6 +120,19 @@ export function extractArtifacts(source: string, idPrefix = 'artifact'): Message
   return parts;
 }
 
+/** Languages of the artifact fences in an answer, in reading order. */
+export function artifactLanguages(source: string): ArtifactLanguage[] {
+  return extractArtifacts(source)
+    .filter((part): part is MessageArtifactPart => part.type === 'artifact')
+    .map((part) => part.lang);
+}
+
+/** True when an answer for a design request contains an HTML/SVG artifact but no design. */
+export function needsDesignCorrection(source: string): boolean {
+  const langs = artifactLanguages(source);
+  return langs.length > 0 && !langs.includes('design');
+}
+
 /**
  * Replace the body of the `index`-th artifact fence (1-based). Returns null
  * when the message holds no such artifact, so the main process can refuse.

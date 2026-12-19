@@ -26,6 +26,39 @@ object Design {
     const val VERSION = 1
     const val FENCE = "ohdesign"
 
+    private val designStrong = Regex(
+        "\\b(?:logos?|wireframes?|mock-?ups?|maquettes?|croquis|design|illustrations?|" +
+            "identit[ée]\\s+visuelle|charte\\s+graphique|posters?|flyers?|stickers?|autocollants?|" +
+            "embl[eè]mes?|mascottes?|banni[eè]res?|banners?|avatars?|badges?)\\b|" +
+            "\\b(?:une?|cette|la|ma|ta|sa|mon|ton|son)\\s+affiche\\b",
+        RegexOption.IGNORE_CASE
+    )
+    private val designObject = Regex(
+        "\\b(?:ic[oô]nes?|icons?|banni[eè]res?|banners?|affiches?|posters?|cartes?\\s+de\\s+visite|" +
+            "flyers?|stickers?|autocollants?|avatars?|badges?|embl[eè]mes?|mascottes?|motifs?|" +
+            "patterns?|visuels?|illustrations?)\\b",
+        RegexOption.IGNORE_CASE
+    )
+    private val designCreate = Regex(
+        "\\b(?:fais(?:[\\s-]moi)?|faire|cr[ée]e|cr[ée]er|cr[ée]ez|g[ée]n[èe]re|g[ée]n[ée]rer|" +
+            "dessine(?:[\\s-]moi)?|dessiner|con[çc]ois|concevoir|imagine|imaginer|refais|refaire|" +
+            "propose|proposer|make|create|generate|draw)\\b",
+        RegexOption.IGNORE_CASE
+    )
+
+    /** True when the user's message asks for a visual design, not a working page. */
+    fun isDesignRequest(text: String): Boolean {
+        if (text.isBlank()) return false
+        if (designStrong.containsMatchIn(text)) return true
+        return designCreate.containsMatchIn(text) && designObject.containsMatchIn(text)
+    }
+
+    /** True when a design answer holds an HTML/SVG artifact but no design block. */
+    fun needsDesignCorrection(answer: String): Boolean {
+        val langs = Artifacts.artifactLanguages(answer)
+        return langs.isNotEmpty() && "design" !in langs
+    }
+
     private const val MAX_ELEMENTS = 500
     private const val MAX_COORD = 100_000f
     private const val MAX_DIMENSION = 20_000f

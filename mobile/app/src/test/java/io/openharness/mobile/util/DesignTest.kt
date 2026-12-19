@@ -1,5 +1,6 @@
 package io.openharness.mobile.util
 
+import io.openharness.mobile.data.Prompts
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -153,5 +154,53 @@ class DesignTest {
         assertFalse(doc.contains("<script"))
         val broken = Artifacts.document(artifact.copy(code = "pas du json"))
         assertTrue(broken.contains("Design invalide"))
+    }
+
+    @Test
+    fun detectsEveryKindOfDesignRequest() {
+        val designs = listOf(
+            "fais un logo pour une marque de chaussettes",
+            "fais-moi un croquis d’interface de shop Minecraft",
+            "génère une maquette de site web pour une boutique",
+            "draw a wireframe of a mobile shop ui",
+            "crée une bannière pour ma chaîne",
+            "fais une affiche de concert",
+            "Make a UI mockup for a dashboard"
+        )
+        designs.forEach { assertTrue(it, Design.isDesignRequest(it)) }
+    }
+
+    @Test
+    fun ignoresNormalQuestionsToolsAndCodeTasks() {
+        val others = listOf(
+            "explique-moi le fonctionnement de HTTP",
+            "écris un script Python qui trie une liste",
+            "fais une calculatrice en HTML",
+            "crée un site web avec un formulaire de contact",
+            "affiche le contenu du dossier",
+            "ajoute une icône au bouton"
+        )
+        others.forEach { assertFalse(it, Design.isDesignRequest(it)) }
+    }
+
+    @Test
+    fun flagsHtmlOrSvgAnswersForDesignCorrection() {
+        val html = "Voici la boutique :\n```html\n<h1>Shop</h1>\n```"
+        val svg = "```svg\n<svg></svg>\n```"
+        val design = "```ohdesign\n$sample\n```"
+        assertEquals(listOf("html"), Artifacts.artifactLanguages(html))
+        assertTrue(Design.needsDesignCorrection(html))
+        assertTrue(Design.needsDesignCorrection(svg))
+        assertFalse(Design.needsDesignCorrection(design))
+        assertFalse(Design.needsDesignCorrection("Réponse en texte seul."))
+    }
+
+    @Test
+    fun promptsRouteInterfaceSketchesToDesign() {
+        assertTrue(Prompts.responseStyle.contains("PRIORITÉ DESIGN"))
+        assertTrue(Prompts.responseStyle.contains("croquis"))
+        assertTrue(Prompts.responseStyle.contains("jamais pour un design"))
+        assertTrue(Prompts.designTurnRule.contains("jamais avec un bloc ```html"))
+        assertTrue(Prompts.designCorrectionPrompt.contains("```ohdesign"))
     }
 }
