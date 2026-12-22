@@ -109,40 +109,44 @@
   --shadow-1: 0 1px 2px #1f1e1d0a, 0 16px 36px #1f1e1d12;
 }
 
-/* GPT identity: ChatGPT neutrals with the signature green. */
+/* GPT identity: ChatGPT neutrals with the signature green. Palette adapted
+   from the Open UI ChatGPT reference: #000000 dark canvas, #1F2125 surfaces,
+   #FDFDFD light canvas, #FCFCFE cards, #F3F4F7 fills, #6E757A secondary text
+   and a cool #B5B6D8 orb glow used for the focus halo. */
 .app.gpt {
   --radius-s: 10px;
   --radius-m: 14px;
   --radius-l: 18px;
 }
 :root.gpt-root:not(.light-root) {
-  --bg: #212121;
-  --surface: #171717;
-  --surface-2: #2f2f2f;
-  --surface-3: #3a3a3a;
-  --line: #333333;
-  --line-strong: #4a4a4a;
-  --text: #ececec;
-  --text-2: #b4b4b4;
-  --text-3: #8e8e8e;
+  --bg: #000000;
+  --surface: #1f2125;
+  --surface-2: #282b30;
+  --surface-3: #33373d;
+  --line: #2c2f34;
+  --line-strong: #454a52;
+  --text: #fdfdfd;
+  --text-2: #b8bcc2;
+  --text-3: #8a8f96;
   --accent: #10a37f;
   --accent-ink: #ffffff;
   --accent-soft: #10a37f26;
-  --nav-active: #1b332c;
+  --nav-active: #16332b;
   --danger: #ef4146;
   --ok: #19c37d;
   --warn: #d9a45b;
+  --shadow-1: 0 1px 2px #00000066, 0 16px 38px #00000080;
 }
 :root.gpt-root.light-root {
-  --bg: #ffffff;
-  --surface: #f9f9f9;
-  --surface-2: #f4f4f4;
-  --surface-3: #ececec;
+  --bg: #fdfdfd;
+  --surface: #fcfcfe;
+  --surface-2: #f3f4f7;
+  --surface-3: #e9e9ec;
   --line: #e5e5e5;
-  --line-strong: #d4d4d4;
-  --text: #0d0d0d;
+  --line-strong: #c9cacd;
+  --text: #000000;
   --text-2: #5d5d5d;
-  --text-3: #8f8f8f;
+  --text-3: #6e757a;
   --accent: #0e8a6c;
   --accent-ink: #ffffff;
   --accent-soft: #0e8a6c1f;
@@ -150,6 +154,7 @@
   --danger: #d93a3f;
   --ok: #0f8a5f;
   --warn: #a97a12;
+  --shadow-1: 0 1px 2px #0000000a, 0 16px 36px #00000010;
 }
 
 /* AMOLED switch: absolute black on every dark theme, absolute white on every
@@ -1112,6 +1117,43 @@ textarea.field { resize: vertical; min-height: 84px; line-height: 1.55; }
   .message.streaming .message-text.markdown > :last-child,
   .context-menu, .modal, .modal-scrim { animation: none !important; }
 }
+
+/* GPT identity details adapted from the ChatGPT reference: pill primary
+   actions (the black pill Share button), large rounded composer and cards,
+   soft neutral user bubbles, a quick press highlight and a cool orb-tinted
+   focus halo on the composer. All glow is static for reduced motion. */
+.app.gpt .btn-primary,
+.app.gpt .new-chat,
+.app.gpt .composer-send { border-radius: 999px; }
+.app.gpt .card { border-radius: 20px; }
+.app.gpt .message.user .message-text {
+  background: var(--surface-2);
+  border-color: transparent;
+  border-radius: 20px 20px 6px 20px;
+  padding: 10px 15px;
+}
+.app.gpt .composer {
+  border-radius: 26px;
+  border-color: var(--line);
+}
+.app.gpt .composer:focus-within {
+  border-color: var(--line-strong);
+  box-shadow: 0 0 0 3px color-mix(in srgb, #b5b6d8 40%, transparent), 0 10px 28px #0000001f;
+}
+.app.gpt .btn:active,
+.app.gpt .nav-item:active,
+.app.gpt .text-btn:active { filter: brightness(1.14); }
+.app.gpt .btn:focus-visible,
+.app.gpt .nav-item:focus-visible,
+.app.gpt .composer-send:focus-visible,
+.app.gpt .text-btn:focus-visible,
+.app.gpt .select:focus-visible,
+.app.gpt .field:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.app.gpt ::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--text) 18%, transparent); background-clip: content-box; }
+.app.gpt ::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--text) 28%, transparent); background-clip: content-box; }
 
 /* Claude identity details that follow the shared structure: pill new-chat,
    rounded cards, warm user bubbles and the organic terracotta border glow

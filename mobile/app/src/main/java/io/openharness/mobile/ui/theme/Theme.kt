@@ -144,17 +144,21 @@ val ClaudeLightTokens = Tokens(
     serifTitles = true
 )
 
-/** ChatGPT: near-black neutrals and the signature green. */
+/**
+ * ChatGPT: near-black neutrals and the signature green. Palette from the
+ * Open UI ChatGPT reference: #000000 canvas, #1F2125 surfaces, #FDFDFD light
+ * canvas, #FCFCFE cards, #F3F4F7 fills, #6E757A secondary text.
+ */
 val GptDarkTokens = Tokens(
-    bg = Color(0xFF212121),
-    surface = Color(0xFF171717),
-    surface2 = Color(0xFF2F2F2F),
-    surface3 = Color(0xFF3A3A3A),
-    line = Color(0xFF333333),
-    lineStrong = Color(0xFF4A4A4A),
-    text = Color(0xFFECECEC),
-    text2 = Color(0xFFB4B4B4),
-    text3 = Color(0xFF8E8E8E),
+    bg = Color(0xFF000000),
+    surface = Color(0xFF1F2125),
+    surface2 = Color(0xFF282B30),
+    surface3 = Color(0xFF33373D),
+    line = Color(0xFF2C2F34),
+    lineStrong = Color(0xFF454A52),
+    text = Color(0xFFFDFDFD),
+    text2 = Color(0xFFB8BCC2),
+    text3 = Color(0xFF8A8F96),
     accent = Color(0xFF10A37F),
     accentSoft = Color(0x2610A37F),
     danger = Color(0xFFEF4146),
@@ -163,15 +167,15 @@ val GptDarkTokens = Tokens(
 )
 
 val GptLightTokens = Tokens(
-    bg = Color(0xFFFFFFFF),
-    surface = Color(0xFFF9F9F9),
-    surface2 = Color(0xFFF4F4F4),
-    surface3 = Color(0xFFECECEC),
+    bg = Color(0xFFFDFDFD),
+    surface = Color(0xFFFCFCFE),
+    surface2 = Color(0xFFF3F4F7),
+    surface3 = Color(0xFFE9E9EC),
     line = Color(0xFFE5E5E5),
-    lineStrong = Color(0xFFD4D4D4),
-    text = Color(0xFF0D0D0D),
+    lineStrong = Color(0xFFC9CACD),
+    text = Color(0xFF000000),
     text2 = Color(0xFF5D5D5D),
-    text3 = Color(0xFF8F8F8F),
+    text3 = Color(0xFF6E757A),
     accent = Color(0xFF0E8A6C),
     accentSoft = Color(0x1F0E8A6C),
     danger = Color(0xFFD93A3F),
