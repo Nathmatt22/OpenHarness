@@ -20,8 +20,9 @@ import {
   configureBrowser, browserNavigate, browserSnapshot, browserClick, browserType, browserPress,
   browserScroll, browserBack, browserForward, browserFind, browserReader, browserSelect,
   browserWaitFor, browserScreenshot, browserRequestUser, browserWait, closeBrowser,
-  browserStatus, showBrowser, hideBrowser, isBrowserTool
+  browserStatus, showBrowser, hideBrowser, isBrowserTool, browserSiteLogin
 } from './browser-agent';
+import { siteHost, normalizeLoginUrl, siteMatchesHost, pickAccount, type SiteAccountPublic } from './site-accounts';
 import {
   listWorkspace, readWorkspaceFile, writeWorkspaceFile, deleteWorkspaceEntry, mkdirWorkspace,
   parseWorkspaceRequests, parseFolderFlags, performWorkspaceAction, runApplication, isPolicy,
@@ -792,7 +793,8 @@ const NATIVE_TOOL_GUIDE = [
   '- Ne recopie pas de gros contenus de fichiers dans ta réponse : résume ce que tu as changé.',
   '- Pour un site interactif (formulaire, connexion, pagination, réservation), utilise browser_open puis browser_snapshot ; clique et saisis avec les références [eN] du dernier snapshot.',
   '- browser_screenshot te renvoie une vraie capture de la page : utilise-la quand le texte seul ne suffit pas (mise en page, image, résultat visuel).',
-  '- N’essaie JAMAIS de contourner un captcha ou une vérification : appelle browser_request_user, demande à l’utilisateur de la résoudre dans la fenêtre, puis reprends après sa confirmation.'
+  '- N’essaie JAMAIS de contourner un captcha ou une vérification : appelle browser_request_user, demande à l’utilisateur de la résoudre dans la fenêtre, puis reprends après sa confirmation.',
+  '- Pour un site où l’utilisateur a enregistré un compte (Paramètres → Comptes de sites), appelle list_site_accounts puis site_login : il ouvre la page, remplit identifiant et mot de passe et valide. Ne demande et n’écris jamais un mot de passe toi-même ; si une vérification (captcha, 2FA) apparaît, utilise browser_request_user.'
 ].join('\n');
 
 function settingValue(key: string, fallback: string): string {
@@ -909,6 +911,21 @@ function nativeToolSpecs(root: string, allowDelegate = true): { specs: ToolSpec[
       inputSchema: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] }
     },
     {
+      name: 'list_site_accounts',
+      description: 'List the site accounts the user saved in Settings (name, site, login page, username). Passwords are never shown. Use site_login to log in.',
+      inputSchema: { type: 'object', properties: {}, required: [] }
+    },
+    {
+      name: 'site_login',
+      description: 'Log in to a website in the agent browser with one of the user’s saved accounts: opens the account login page (or the given same-site url), fills username and password and submits. Never ask the user for their password.',
+      inputSchema: {
+        type: 'object', properties: {
+          account: { type: 'string', description: 'Account name, site domain or id (see list_site_accounts).' },
+          url: { type: 'string', description: 'Optional login page URL on the same site.' }
+        }, required: ['account']
+      }
+    },
+    {
       name: 'browser_open',
       description: 'Open an http(s) URL in the real agent browser and return the page text plus interactive elements with [eN] refs.',
       inputSchema: { type: 'object', properties: { url: { type: 'string' } }, required: ['url'] }
@@ -1014,7 +1031,7 @@ function nativeToolSpecs(root: string, allowDelegate = true): { specs: ToolSpec[
 /** Timeline kind and live activity for one native tool. */
 function toolPresentation(name: string): { kind: StepKind; activity: AgentActivity; detail: string } {
   if (name.startsWith(MCP_TOOL_PREFIX)) return { kind: 'mcp', activity: 'mcp', detail: name };
-  if (name === 'web_search' || name === 'web_read') return { kind: 'web', activity: 'web', detail: name };
+  if (name === 'web_search' || name === 'web_read' || name === 'site_login' || name === 'list_site_accounts') return { kind: 'web', activity: 'web', detail: name };
   if (name === 'use_skill') return { kind: 'skill', activity: 'skill', detail: name };
   if (name === 'run_command' || name.startsWith('git_')) return { kind: 'run', activity: 'running', detail: name };
   if (name === 'write_file' || name === 'edit_file' || name === 'delete_path' || name === 'remember') return { kind: 'write', activity: 'writing', detail: name };
@@ -1090,6 +1107,40 @@ async function executeNativeTool(
         id: call.id, name: call.name,
         output: `SKILL ${skill.name} (source : ${skill.source}${skill.files.length ? `, fichiers : ${skill.files.join(', ')}` : ''})\n${skill.body}`
       };
+    }
+    if (call.name === 'list_site_accounts') {
+      const rows = database().prepare('SELECT id,name,site,login_url,username,secret FROM site_accounts ORDER BY name').all() as any[];
+      if (!rows.length) {
+        return { id: call.id, name: call.name, output: 'Aucun compte de site enregistré. L’utilisateur peut en ajouter dans Paramètres → Comptes de sites.' };
+      }
+      const lines = rows.map((row) => `- ${row.name} — site : ${row.site} — page de connexion : ${row.login_url} — identifiant : ${row.username} — mot de passe enregistré : ${row.secret ? 'oui' : 'non'}`);
+      return { id: call.id, name: call.name, output: `Comptes de sites disponibles (les mots de passe ne sont jamais affichés) :\n${lines.join('\n')}` };
+    }
+    if (call.name === 'site_login') {
+      const query = String(input.account ?? '').trim();
+      if (!query) return failed('account est requis (nom du compte, domaine ou id).');
+      const rows = database().prepare('SELECT id,name,site,login_url,username,secret FROM site_accounts ORDER BY name').all() as any[];
+      if (!rows.length) return failed('Aucun compte de site enregistré. Demande à l’utilisateur d’en ajouter dans Paramètres → Comptes de sites.');
+      const account = pickAccount(rows, query);
+      if (!account) return failed(`Compte de site introuvable : ${query}. Comptes disponibles : ${rows.map((row) => `${row.name} (${row.site})`).join(', ')}.`);
+      if (!account.secret) return failed(`Le compte « ${account.name} » n’a pas de mot de passe enregistré. Utilise browser_request_user pour que l’utilisateur se connecte lui-même.`);
+      if (!safeStorage.isEncryptionAvailable()) return failed('Chiffrement système indisponible : impossible de lire le mot de passe.');
+      let password = '';
+      try { password = safeStorage.decryptString(Buffer.from(String(account.secret), 'base64')); } catch { password = ''; }
+      if (!password) return failed('Impossible de déchiffrer le mot de passe de ce compte.');
+      const requested = String(input.url ?? '').trim();
+      let url: string;
+      try {
+        url = requested ? normalizeLoginUrl(requested, account.site) : normalizeLoginUrl(account.login_url, account.site);
+      } catch (error) { return failed(error instanceof Error ? error.message : String(error)); }
+      if (!siteMatchesHost(url, account.site)) return failed(`Par sécurité, les identifiants de « ${account.name} » ne peuvent être saisis que sur ${account.site}.`);
+      const headed = settingValue('browser.headed', '1') !== '0';
+      const output = await browserSiteLogin(url, account.username, password, {
+        show: headed,
+        domains: settingValue('browser.domains', '').split(',').map((entry) => entry.trim()).filter(Boolean)
+      });
+      logEvent('agent', 'site.login', { accountId: account.id, site: account.site, url });
+      return { id: call.id, name: call.name, output };
     }
     if (isBrowserTool(call.name)) {
       const headed = settingValue('browser.headed', '1') !== '0';
@@ -1941,6 +1992,41 @@ app.whenReady().then(() => {
       setSetting('agent.approvedTools', allowedToolsValue(settingValue('agent.approvedTools', ''), data.tool));
     }
     return { ok: true };
+  });
+
+  /** Saved site accounts: public list and save/delete (passwords stay encrypted, main process only). */
+  const publicAccount = (row: any): SiteAccountPublic => ({
+    id: row.id, name: row.name, site: row.site, login_url: row.login_url, username: row.username,
+    notes: row.notes || '', hasPassword: !!row.secret, created_at: row.created_at
+  });
+  register('accounts:list', () => (d.prepare('SELECT id,name,site,login_url,username,notes,secret,created_at FROM site_accounts ORDER BY name').all() as any[]).map(publicAccount));
+  register('accounts:save', (p: any) => {
+    if (!isString(p?.name) || !p.name.trim()) fail('Nom du compte requis.');
+    if (!isString(p?.username) || !p.username.trim()) fail('Identifiant (e-mail ou nom d’utilisateur) requis.');
+    const site = siteHost(String(p?.site ?? ''));
+    const loginUrl = normalizeLoginUrl(String(p?.loginUrl ?? ''), site);
+    const notes = isString(p?.notes) ? p.notes.trim().slice(0, 500) : '';
+    const id = isString(p?.id) && p.id ? p.id : randomUUID();
+    const existing = d.prepare('SELECT secret FROM site_accounts WHERE id=?').get(id) as any;
+    let secret = isString(existing?.secret) ? existing.secret : '';
+    if (isString(p?.password) && p.password) {
+      if (p.password.length > 4000) fail('Mot de passe trop long.');
+      if (!safeStorage.isEncryptionAvailable()) fail('Chiffrement système indisponible.');
+      secret = safeStorage.encryptString(p.password).toString('base64');
+    }
+    if (!secret) fail('Mot de passe requis.');
+    d.prepare(`INSERT INTO site_accounts(id,name,site,login_url,username,secret,notes,created_at) VALUES(?,?,?,?,?,?,?,?)
+      ON CONFLICT(id) DO UPDATE SET name=excluded.name,site=excluded.site,login_url=excluded.login_url,
+      username=excluded.username,secret=excluded.secret,notes=excluded.notes`)
+      .run(id, p.name.trim().slice(0, 80), site, loginUrl, p.username.trim().slice(0, 200), secret, notes, new Date().toISOString());
+    logEvent('accounts', 'saved', { id, site, hasPassword: true });
+    return { id };
+  });
+  register('accounts:delete', (p: any) => {
+    if (!isString(p?.id)) fail('Compte requis.');
+    d.prepare('DELETE FROM site_accounts WHERE id=?').run(p.id);
+    logEvent('accounts', 'deleted', { id: p.id });
+    return true;
   });
 
   /** Agent browser: status and user-facing window controls. */

@@ -9,6 +9,8 @@ export interface SearchProviderInfo { id: string; label: string; endpoint: strin
 export interface SearchConfig { providers: SearchProviderInfo[]; provider: string; hasKey: boolean; }
 /** One per-turn file checkpoint shown in a chat. */
 export interface CheckpointInfo { id: string; label: string; created_at: string; files: number; skipped: number; reverted: boolean; }
+/** A saved site login the agent may use (the password never leaves the main process). */
+export interface SiteAccount { id: string; name: string; site: string; login_url: string; username: string; notes: string; hasPassword: boolean; created_at: string; }
 /** Agent browser window state. */
 export interface BrowserStatus { open: boolean; visible: boolean; url: string; title: string; }
 /** Human handoff requested by the agent browser (captcha, login…). */
@@ -117,6 +119,9 @@ export interface Invoke {
   (channel: 'search:config'): Promise<SearchConfig>;
   (channel: 'search:save', data: { provider: string; apiKey?: string; clearKey?: boolean }): Promise<{ provider: string; hasKey: boolean }>;
   (channel: 'search:test', data: { provider: string; apiKey?: string }): Promise<string>;
+  (channel: 'accounts:list'): Promise<SiteAccount[]>;
+  (channel: 'accounts:save', data: { id?: string; name: string; site: string; loginUrl?: string; username: string; password?: string; notes?: string }): Promise<{ id: string }>;
+  (channel: 'accounts:delete', data: { id: string }): Promise<boolean>;
   (channel: 'browser:status'): Promise<BrowserStatus>;
   (channel: 'browser:show'): Promise<BrowserStatus>;
   (channel: 'browser:hide'): Promise<BrowserStatus>;

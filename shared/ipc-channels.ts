@@ -21,6 +21,8 @@ export const INVOKE_CHANNELS = [
   'checkpoints:list', 'checkpoints:revert',
   'search:config', 'search:save', 'search:test',
   'browser:status', 'browser:show', 'browser:hide', 'browser:close',
+  // saved site accounts the agent may use to log in
+  'accounts:list', 'accounts:save', 'accounts:delete',
   'approval:respond',
   'debug:explain', 'debug:export', 'usage:summary',
   'chat:interrupted', 'chat:resume',

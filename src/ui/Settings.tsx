@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { PapIcon } from './icons';
-import { Agent, Connection, DebugLogInfo, DesktopUpdate, Endpoints, Team, Vme, McpStatus, SkillInfo, SearchConfig, BrowserStatus, UsageSummary, api } from './types';
+import { Agent, Connection, DebugLogInfo, DesktopUpdate, Endpoints, Team, Vme, McpStatus, SkillInfo, SearchConfig, BrowserStatus, SiteAccount, UsageSummary, api } from './types';
 import { parseFolderFlags, encodeFolderFlags } from '../../shared/workspace-flags';
 import { MATERIAL_SEEDS } from './material-color';
 import type { Lang, TFunction } from './i18n';
@@ -51,6 +51,10 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
   const [searchResult, setSearchResult] = useState('');
   // Agent browser: window state and “show while navigating” preference.
   const [browserInfo, setBrowserInfo] = useState<BrowserStatus | null>(null);
+  // Saved site accounts the agent may use to log in (passwords never come back here).
+  const [siteAccounts, setSiteAccounts] = useState<SiteAccount[]>([]);
+  const [editingAccount, setEditingAccount] = useState<SiteAccount | null>(null);
+  const accountFormRef = useRef<HTMLFormElement>(null);
   const [usage, setUsage] = useState<UsageSummary | null>(null);
   // In-app feedback: category + message, technical fields filled by the main process.
   const [feedbackCfg, setFeedbackCfg] = useState<{ configured: boolean; version: string; platform: string } | null>(null);
@@ -140,6 +144,40 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
   };
 
   useEffect(() => { void refreshUsage(); }, []);
+
+  const refreshAccounts = async () => {
+    try { setSiteAccounts(await api()('accounts:list')); } catch { /* no IPC (mobile companion) */ }
+  };
+
+  useEffect(() => { void refreshAccounts(); }, []);
+
+  const saveAccount = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const f = new FormData(e.currentTarget);
+    try {
+      await api()('accounts:save', {
+        id: editingAccount?.id,
+        name: String(f.get('name') || ''),
+        site: String(f.get('site') || ''),
+        loginUrl: String(f.get('loginUrl') || ''),
+        username: String(f.get('username') || ''),
+        password: String(f.get('password') || ''),
+        notes: String(f.get('notes') || '')
+      });
+      setEditingAccount(null);
+      accountFormRef.current?.reset();
+      await refreshAccounts();
+      setNotice(t('set.accountSaved'));
+    } catch (err) { setNotice(String(err instanceof Error ? err.message : err)); }
+  };
+
+  const deleteAccount = async (id: string) => {
+    try {
+      await api()('accounts:delete', { id });
+      if (editingAccount?.id === id) setEditingAccount(null);
+      await refreshAccounts();
+    } catch (err) { setNotice(String(err instanceof Error ? err.message : err)); }
+  };
 
   const refreshBrowser = async () => {
     try { setBrowserInfo(await api()('browser:status')); } catch { /* no IPC */ }
@@ -678,6 +716,7 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
             ['set-agent', t('set.agent')],
             ['set-websearch', t('set.websearch')],
             ['set-browser', t('browser.settings')],
+            ['set-accounts', t('set.accounts')],
             ['set-logs', t('set.logs')],
             ['set-feedback', t('feedback.title')],
             ['set-update', t('set.update')]
@@ -1273,6 +1312,67 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
                 <button type="button" className="btn btn-primary" onClick={() => { void (async () => { try { setBrowserInfo(await api()('browser:show')); } catch { /* no IPC */ } })(); }}>{t('browser.open')}</button>
                 <button type="button" className="btn" onClick={() => { void (async () => { try { setBrowserInfo(await api()('browser:close')); } catch { /* no IPC */ } })(); }}>{t('browser.close')}</button>
               </div>
+            </div>
+
+            <div className="card" id="set-accounts" onMouseEnter={() => { if (!siteAccounts.length) void refreshAccounts(); }}>
+              <h2>{t('set.accounts')}</h2>
+              <p className="card-sub">{t('set.accountsSub')}</p>
+              <form className="form" ref={accountFormRef} onSubmit={saveAccount} key={editingAccount?.id ?? 'new'}>
+                <div className="form-row">
+                  <label>{t('set.accountName')}
+                    <input className="field" name="name" required placeholder={t('set.accountNamePlaceholder')} defaultValue={editingAccount?.name ?? ''} />
+                  </label>
+                  <label>{t('set.accountSite')}
+                    <input className="field" name="site" required placeholder={t('set.accountSitePlaceholder')} defaultValue={editingAccount?.site ?? ''} />
+                  </label>
+                </div>
+                <label>{t('set.accountLoginUrl')}
+                  <input className="field" name="loginUrl" placeholder={t('set.accountLoginUrlPlaceholder')} defaultValue={editingAccount?.login_url ?? ''} />
+                </label>
+                <div className="form-row">
+                  <label>{t('set.accountUsername')}
+                    <input className="field" name="username" required autoComplete="off" defaultValue={editingAccount?.username ?? ''} />
+                  </label>
+                  <label>{t('set.accountPassword')}
+                    <input className="field" name="password" type="password" autoComplete="new-password" required={!editingAccount} placeholder={editingAccount ? t('set.accountPasswordKeep') : ''} />
+                  </label>
+                </div>
+                <label>{t('set.accountNotes')}
+                  <input className="field" name="notes" defaultValue={editingAccount?.notes ?? ''} />
+                </label>
+                <div className="form-actions">
+                  <button className="btn btn-primary">{editingAccount ? t('set.accountUpdate') : t('set.accountSave')}</button>
+                  {editingAccount && (
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      onClick={() => { setEditingAccount(null); accountFormRef.current?.reset(); }}
+                    >{t('set.cancel')}</button>
+                  )}
+                </div>
+              </form>
+              <div className="connection-list">
+                {siteAccounts.map((account) => (
+                  <div className="connection-row" key={account.id}>
+                    <div className="meta">
+                      <div className="name">{account.name} <span className="status-chip">{account.site}</span></div>
+                      <div className="sub">
+                        {account.username}{account.login_url ? ` · ${account.login_url}` : ''}{account.notes ? ` · ${account.notes}` : ''}
+                      </div>
+                    </div>
+                    <button
+                      className="text-btn"
+                      onClick={() => {
+                        setEditingAccount(account);
+                        document.getElementById('set-accounts')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                      }}
+                    >{t('set.edit')}</button>
+                    <button className="text-btn danger" onClick={() => { void deleteAccount(account.id); }}>{t('set.delete')}</button>
+                  </div>
+                ))}
+                {!siteAccounts.length && <p className="card-sub">{t('set.noAccounts')}</p>}
+              </div>
+              <p className="card-sub" style={{ marginTop: 8 }}>{t('set.accountHint')}</p>
             </div>
 
             <div className="card" id="set-logs" onMouseEnter={() => { if (!logInfo || !logTail) void refreshLogs(); }}>

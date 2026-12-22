@@ -17,6 +17,7 @@ const invokeChannels = new Set<string>([
   'checkpoints:list', 'checkpoints:revert',
   'search:config', 'search:save', 'search:test',
   'browser:status', 'browser:show', 'browser:hide', 'browser:close',
+  'accounts:list', 'accounts:save', 'accounts:delete',
   'approval:respond',
   'debug:explain', 'debug:export', 'usage:summary',
   'chat:interrupted', 'chat:resume',
