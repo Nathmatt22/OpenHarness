@@ -102,38 +102,43 @@ val LightTokens = Tokens(
     accentInk = Color(0xFFFFFFFF)
 )
 
-/** claude.ai: charcoal and oat, terracotta accent, serif display titles. */
+/**
+ * claude.ai: charcoal and oat, terracotta accent, serif display titles.
+ * Palette from the Open UI Claude reference: light paper #F5F5F3 / #FCFCFC
+ * cards, #E8E6E2 fills, #C9C9C8 borders, terracotta #D96F4D / #FAE5DA; dark
+ * #191919 / #262221 surfaces.
+ */
 val ClaudeDarkTokens = Tokens(
-    bg = Color(0xFF262624),
-    surface = Color(0xFF30302E),
-    surface2 = Color(0xFF3A3A36),
-    surface3 = Color(0xFF45453F),
-    line = Color(0xFF3E3E3A),
-    lineStrong = Color(0xFF57574F),
-    text = Color(0xFFF0EEE6),
-    text2 = Color(0xFFB9B5AB),
-    text3 = Color(0xFF8C887E),
+    bg = Color(0xFF21201E),
+    surface = Color(0xFF191919),
+    surface2 = Color(0xFF262221),
+    surface3 = Color(0xFF302D2A),
+    line = Color(0xFF34322F),
+    lineStrong = Color(0xFF4A4743),
+    text = Color(0xFFF5F4EF),
+    text2 = Color(0xFFC2C1BC),
+    text3 = Color(0xFF91908A),
     accent = Color(0xFFD97757),
     accentSoft = Color(0x26D97757),
-    danger = Color(0xFFE57366),
+    danger = Color(0xFFE2604C),
     ok = Color(0xFF7FB069),
     accentInk = Color(0xFFFFFFFF),
     serifTitles = true
 )
 
 val ClaudeLightTokens = Tokens(
-    bg = Color(0xFFFAF9F5),
-    surface = Color(0xFFFFFFFF),
-    surface2 = Color(0xFFF0EEE6),
-    surface3 = Color(0xFFE9E5DA),
-    line = Color(0xFFE4E0D4),
-    lineStrong = Color(0xFFCFCABA),
+    bg = Color(0xFFF5F5F3),
+    surface = Color(0xFFFCFCFC),
+    surface2 = Color(0xFFEBEBE9),
+    surface3 = Color(0xFFE8E6E2),
+    line = Color(0xFFE3E1DD),
+    lineStrong = Color(0xFFC9C9C8),
     text = Color(0xFF1F1E1D),
-    text2 = Color(0xFF5C5A55),
-    text3 = Color(0xFF8F8B82),
+    text2 = Color(0xFF5F5E59),
+    text3 = Color(0xFF6B6B6B),
     accent = Color(0xFFC96442),
-    accentSoft = Color(0x1FC96442),
-    danger = Color(0xFFBF4B43),
+    accentSoft = Color(0x1FD96F4D),
+    danger = Color(0xFFB4483A),
     ok = Color(0xFF3F7D4E),
     accentInk = Color(0xFFFFFFFF),
     serifTitles = true

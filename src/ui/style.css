@@ -60,48 +60,53 @@
   --shadow-1: 0 1px 2px #16211e0f, 0 14px 34px #16211e12;
 }
 
-/* Claude identity: warm charcoal / oat paper, terracotta accent, serif titles. */
+/* Claude identity: warm charcoal / oat paper, terracotta accent, serif titles.
+   Palette adapted from the Open UI Claude reference: light paper #F5F5F3 and
+   #FCFCFC cards, #E8E6E2 fills, #C9C9C8 borders, terracotta #D96F4D/#FAE5DA;
+   dark #191919/#262221 surfaces with the same warm canvas. */
 .app.claude {
-  --font-display: ui-serif, Georgia, 'Times New Roman', serif;
+  --font-display: 'Iowan Old Style', 'Palatino Linotype', ui-serif, Georgia, 'Times New Roman', serif;
   --radius-s: 10px;
   --radius-m: 14px;
   --radius-l: 18px;
 }
 :root.claude-root:not(.light-root) {
-  --bg: #262624;
-  --surface: #1f1e1d;
-  --surface-2: #30302e;
-  --surface-3: #3a3a37;
-  --line: #3b3a38;
-  --line-strong: #4d4c49;
+  --bg: #21201e;
+  --surface: #191919;
+  --surface-2: #262221;
+  --surface-3: #302d2a;
+  --line: #34322f;
+  --line-strong: #4a4743;
   --text: #f5f4ef;
   --text-2: #c2c1bc;
   --text-3: #91908a;
   --accent: #d97757;
   --accent-ink: #ffffff;
-  --accent-soft: #d977571f;
+  --accent-soft: #d9775726;
   --nav-active: #3a2d27;
   --danger: #e2604c;
   --ok: #7fb069;
   --warn: #d9a45b;
+  --shadow-1: 0 1px 2px #00000040, 0 16px 38px #0000004a;
 }
 :root.claude-root.light-root {
-  --bg: #f5f4ee;
-  --surface: #faf9f5;
-  --surface-2: #f0eee6;
-  --surface-3: #e6e3da;
-  --line: #e5e2d9;
-  --line-strong: #d3d0c4;
-  --text: #3d3929;
-  --text-2: #6e6d64;
-  --text-3: #6f6d5f;
+  --bg: #f5f5f3;
+  --surface: #fcfcfc;
+  --surface-2: #ebebe9;
+  --surface-3: #e8e6e2;
+  --line: #e3e1dd;
+  --line-strong: #c9c9c8;
+  --text: #1f1e1d;
+  --text-2: #5f5e59;
+  --text-3: #6b6b6b;
   --accent: #c96442;
   --accent-ink: #ffffff;
-  --accent-soft: #d9775717;
-  --nav-active: #efe3d8;
+  --accent-soft: #d96f4d1f;
+  --nav-active: #fae5da;
   --danger: #b4483a;
   --ok: #3f7d4e;
   --warn: #a97a12;
+  --shadow-1: 0 1px 2px #1f1e1d0a, 0 16px 36px #1f1e1d12;
 }
 
 /* GPT identity: ChatGPT neutrals with the signature green. */
@@ -1108,9 +1113,38 @@ textarea.field { resize: vertical; min-height: 84px; line-height: 1.55; }
   .context-menu, .modal, .modal-scrim { animation: none !important; }
 }
 
-/* Claude identity details that follow the shared structure. */
+/* Claude identity details that follow the shared structure: pill new-chat,
+   rounded cards, warm user bubbles and the organic terracotta border glow
+   around the focused composer (static, so reduced motion is unaffected). */
 .app.claude .btn-primary { color: var(--accent-ink); }
 .app.claude .nav-item.active { color: var(--accent); }
+.app.claude .new-chat { border-radius: 999px; }
+.app.claude .card { border-radius: var(--radius-l); }
+.app.claude .message.user .message-text {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 22%, var(--line));
+  border-radius: 16px 16px 4px 16px;
+  padding: 10px 15px;
+}
+.app.claude .composer {
+  border-radius: 22px;
+  box-shadow: 0 10px 28px color-mix(in srgb, var(--accent) 7%, transparent);
+}
+.app.claude .composer:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--line-strong));
+  box-shadow: 0 0 0 4px var(--accent-soft), 0 12px 32px color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.app.claude .btn:focus-visible,
+.app.claude .nav-item:focus-visible,
+.app.claude .composer-send:focus-visible,
+.app.claude .text-btn:focus-visible,
+.app.claude .select:focus-visible,
+.app.claude .field:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.app.claude ::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--text) 18%, transparent); background-clip: content-box; }
+.app.claude ::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--text) 28%, transparent); background-clip: content-box; }
 
 /* ── Responsive ────────────────────────────────────────────────────────── */
 @media (max-width: 1120px) {
