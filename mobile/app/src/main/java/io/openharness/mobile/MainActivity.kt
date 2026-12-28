@@ -6,10 +6,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -25,13 +23,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -291,12 +287,9 @@ private fun Topbar(state: io.openharness.mobile.ui.UiState, vm: AppViewModel, on
 }
 
 /** Drawer: one primary action, the spaces, the agents, the recents, then settings. */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun Sidebar(state: io.openharness.mobile.ui.UiState, vm: AppViewModel, close: () -> Unit) {
     val tokens = LocalTokens.current
-    // Long press opens the actions for one conversation (export, delete).
-    var actionsFor by remember { mutableStateOf<io.openharness.mobile.data.Conversation?>(null) }
     val connection = state.data.connections.firstOrNull()
     val soloActive = state.screen == Screen.CHAT && !state.teamMode
 
@@ -406,10 +399,7 @@ private fun Sidebar(state: io.openharness.mobile.ui.UiState, vm: AppViewModel, c
                     .padding(vertical = 1.dp)
                     .clip(tokens.shape(if (tokens.material) 20.dp else 8.dp))
                     .background(if (active) tokens.surface2 else Color.Transparent)
-                    .combinedClickable(
-                        onClick = { vm.openConversation(conversation.id) },
-                        onLongClick = { actionsFor = conversation }
-                    )
+                    .clickable { vm.openConversation(conversation.id) }
                     .padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp)
             ) {
                 Icon(
@@ -477,26 +467,6 @@ private fun Sidebar(state: io.openharness.mobile.ui.UiState, vm: AppViewModel, c
             )
         }
         Spacer(Modifier.height(14.dp))
-
-        actionsFor?.let { conversation ->
-            AlertDialog(
-                onDismissRequest = { actionsFor = null },
-                title = { Text(conversation.title.ifEmpty { vm.t("side.newChat") }) },
-                text = { Text(vm.t("side.exportHint")) },
-                confirmButton = {
-                    TextButton(onClick = {
-                        vm.exportConversation(conversation.id)
-                        actionsFor = null
-                    }) { Text(vm.t("side.export")) }
-                },
-                dismissButton = {
-                    TextButton(onClick = {
-                        vm.deleteConversation(conversation.id)
-                        actionsFor = null
-                    }) { Text(vm.t("side.delete")) }
-                }
-            )
-        }
     }
 }
 
