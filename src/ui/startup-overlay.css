@@ -136,17 +136,13 @@
   transform: translateY(10px);
 }
 
-/* « Harness » : italique et dégradé éclairé, lisible sur Encre. Même tracé que le wordmark. */
+/* « Harness » : italique monochrome, même blanc que « Open » sur Encre. */
 .oh-startup__harness {
   font-style: italic;
   letter-spacing: -0.012em;
   padding: 0.05em 0.07em 0.08em 0.01em;
   margin: -0.05em -0.07em -0.08em 0.023em;
-  background: linear-gradient(102deg, #9A8BFF 0%, #FF8298 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  -webkit-text-fill-color: transparent;
+  color: #FFFFFF;
   transform: translateY(10px);
 }
 

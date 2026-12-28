@@ -205,7 +205,7 @@ private fun HarnessApp(vm: AppViewModel = viewModel()) {
             }
         }
         if (showStartup) {
-            StartupOverlay(appReady = appReady) { showStartup = false }
+            StartupOverlay(appReady = appReady, onFinished = { showStartup = false })
         }
         }
     }

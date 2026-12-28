@@ -1,24 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Fallback icon for API 24-25: full Le Pont tile and mark. -->
+<!-- Fallback icon for API 24-25: Encre rounded tile with the white monochrome Le Pont mark. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="512"
     android:viewportHeight="512">
-    <path android:pathData="M116,0 H396 A116,116 0 0 1 512,116 V396 A116,116 0 0 1 396,512 H116 A116,116 0 0 1 0,396 V116 A116,116 0 0 1 116,0 Z">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:startX="0"
-                android:startY="0"
-                android:endX="512"
-                android:endY="512"
-                android:type="linear">
-                <item android:offset="0" android:color="#FFF6F3FF" />
-                <item android:offset="1" android:color="#FFE6EBFF" />
-            </gradient>
-        </aapt:attr>
-    </path>
+    <path
+        android:pathData="M116,0 H396 A116,116 0 0 1 512,116 V396 A116,116 0 0 1 396,512 H116 A116,116 0 0 1 0,396 V116 A116,116 0 0 1 116,0 Z"
+        android:fillColor="#FF0C0D11" />
     <path
         android:pathData="M180,112 L180,400"
         android:fillColor="#00000000"
@@ -36,19 +25,8 @@
     <path
         android:pathData="M180,288 Q256,196 332,288"
         android:fillColor="#00000000"
+        android:strokeColor="#FFFFFFFF"
         android:strokeWidth="48"
         android:strokeLineCap="round"
-        android:strokeLineJoin="round">
-        <aapt:attr name="android:strokeColor">
-            <gradient
-                android:startX="180"
-                android:startY="242"
-                android:endX="332"
-                android:endY="288"
-                android:type="linear">
-                <item android:offset="0" android:color="#FF5A4BDB" />
-                <item android:offset="1" android:color="#FFE45873" />
-            </gradient>
-        </aapt:attr>
-    </path>
+        android:strokeLineJoin="round" />
 </vector>

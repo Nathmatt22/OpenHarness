@@ -96,7 +96,7 @@ object HarnessIcons {
                 strokeLineCap = StrokeCap.Round,
                 strokeLineJoin = StrokeJoin.Round
             ) {
-                moveTo(8f, 13.5f); quadraticBezierTo(12f, 9f, 16f, 13.5f)
+                moveTo(8f, 13.5f); curveTo(10.67f, 10.5f, 13.33f, 10.5f, 16f, 13.5f)
             }
         }.build()
     }

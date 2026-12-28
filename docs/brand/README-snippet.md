@@ -1,6 +1,6 @@
-<!-- Logo OpenHarness « Le Pont » — prêt à coller en tête du README.
-     Copier le dossier readme/ du pack dans docs/brand/ (ou tout dossier du dépôt),
-     puis adapter les chemins ci-dessous. GitHub choisit la version claire ou sombre. -->
+<!-- Logo OpenHarness « Le Pont » monochrome — prêt à coller en tête du README.
+     Les deux SVG sont le lockup monochrome : Encre sur fond clair, blanc sur
+     fond sombre. GitHub choisit la version selon son thème. -->
 
 <p align="center">
   <picture>
@@ -10,16 +10,4 @@
   </picture>
 </p>
 
-<!-- Variante PNG (si le rendu SVG n’est pas souhaité) :
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/openharness-logo-dark.png">
-    <source media="(prefers-color-scheme: light)" srcset="docs/brand/openharness-logo.png">
-    <img src="docs/brand/openharness-logo.png" alt="OpenHarness" width="420">
-  </picture>
-</p>
--->
-
-<!-- Markdown simple, sans HTML :
-![OpenHarness](docs/brand/openharness-logo.png)
--->
+<!-- Wordmark seul, même logique monochrome : docs/brand/openharness-wordmark-mono.svg -->

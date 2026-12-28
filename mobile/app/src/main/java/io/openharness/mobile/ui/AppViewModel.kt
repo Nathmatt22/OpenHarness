@@ -40,6 +40,7 @@ import io.openharness.mobile.net.RemoteServer
 import io.openharness.mobile.net.RemoteSnapshot
 import io.openharness.mobile.net.WireMessage
 import io.openharness.mobile.util.Titles
+import io.openharness.mobile.util.Continuation
 import io.openharness.mobile.util.Design
 import io.openharness.mobile.util.I18n
 import io.openharness.mobile.util.Lang
@@ -1265,12 +1266,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             messages += history
 
             var finishReason = ""
-            fun showStreaming() {
+            fun showStreaming(text: String = streamed.toString()) {
                 _state.update {
-                    it.copy(streaming = Workspace.stripReadRequests(ToolCall.visible(streamed.toString())))
+                    it.copy(streaming = Workspace.stripReadRequests(ToolCall.visible(text)))
                 }
             }
-            suspend fun pump(extra: List<WireMessage> = emptyList()): String {
+            suspend fun pump(extra: List<WireMessage> = emptyList(), base: String? = null): String {
                 val reply = StringBuilder()
                 finishReason = ""
                 Providers.stream(
@@ -1278,39 +1279,47 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     onFinish = { reason -> finishReason = reason }
                 ).collect { delta ->
                     reply.append(delta)
-                    streamed.append(delta)
-                    showStreaming()
+                    if (base == null) {
+                        streamed.append(delta)
+                        showStreaming()
+                    } else {
+                        // Preview through the same safe merge: a restarted answer
+                        // or repeated block never appears in the live stream.
+                        showStreaming(Continuation.merge(base, reply.toString()))
+                    }
                 }
                 return reply.toString()
             }
-            fun wasCut() = Regex("^(length|max_tokens)$", RegexOption.IGNORE_CASE)
-                .matches(finishReason.trim())
-            fun hasOpenFence(text: String): Boolean =
-                text.split("\n").count { Regex("^\\s*```").containsMatchIn(it) } % 2 == 1
-            // A cut answer (token limit) is continued transparently so long
-            // code or files stay complete instead of ending mid-rule or mid-tag.
-            // An unclosed code fence is also continued even when the provider
-            // wrongly reports a normal stop: the user must get the whole file.
-            // The base conversation is never mutated: each continuation sends
-            // the full answer so far plus the continue instruction, as desktop does.
+            // A cut answer (token limit) or an unclosed code fence is continued
+            // transparently so long code or pages stay complete. The continuation
+            // is merged safely: exact overlap is trimmed, a restarted document
+            // (second <!DOCTYPE html>, reopened block) is rejected instead of being
+            // mixed with the original text.
             suspend fun answerWithContinuation(): String {
                 var full = pump()
                 var continuation = 0
-                while (continuation < 5 && ToolCall.parse(full) == null && full.isNotBlank() &&
-                    (wasCut() || hasOpenFence(full))
+                while (continuation < 5 && ToolCall.parse(full) == null &&
+                    Continuation.shouldContinue(finishReason, full)
                 ) {
                     continuation += 1
                     val next = pump(
                         listOf(
                             WireMessage("assistant", full),
-                            WireMessage(
-                                "user",
-                                "Ta réponse s’est arrêtée avant la fin (limite de tokens ou bloc de code non fermé). Continue exactement là où tu t’es arrêté, sans rien répéter et sans rouvrir un bloc déjà commencé, et termine le bloc de code."
-                            )
-                        )
+                            WireMessage("user", Continuation.PROMPT)
+                        ),
+                        base = full
                     )
                     if (next.isEmpty()) break
-                    full += next
+                    val merged = Continuation.merge(full, next)
+                    if (merged == full) {
+                        // Restart or empty suffix: keep the clean original answer.
+                        showStreaming()
+                        break
+                    }
+                    full = merged
+                    streamed.setLength(0)
+                    streamed.append(full)
+                    showStreaming()
                 }
                 return full
             }

@@ -1,15 +1,12 @@
-/* OpenHarness · Le Pont — wordmark « OpenHarness » (Newsreader Display, OFL).
+/* OpenHarness · Le Pont — wordmark monochrome « OpenHarness » (Newsreader Display, OFL).
    Les @font-face sont déclarés dans startup-overlay.css (même dossier ./fonts).
-   Le parent choisit les couleurs : sombre par défaut dans l'app, clair sous .light. */
+   Une seule couleur : currentColor suit automatiquement les thèmes clair et sombre. */
 
 .oh-wordmark {
-  --oh-wm-open: #FFFFFF;
-  --oh-wm-from: #9A8BFF;
-  --oh-wm-to: #FF8298;
   display: inline-flex;
   align-items: baseline;
   white-space: nowrap;
-  color: var(--oh-wm-open);
+  color: currentColor;
   font-family: "OpenHarness Display", "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
   font-weight: 400;
   font-style: normal;
@@ -22,14 +19,6 @@
 }
 .oh-wordmark + .oh-wordmark { margin-left: 0; }
 
-.app.light .oh-wordmark,
-.oh-theme-light .oh-wordmark,
-[data-theme="light"] .oh-wordmark {
-  --oh-wm-open: #0C0D11;
-  --oh-wm-from: #5A4BDB;
-  --oh-wm-to: #E45873;
-}
-
 .oh-wordmark__open {
   display: inline-block;
   letter-spacing: -0.018em;
@@ -41,21 +30,12 @@
   letter-spacing: -0.012em;
   padding: 0.05em 0.07em 0.08em 0.01em;
   margin: -0.05em -0.07em -0.08em 0.023em;
-  background: linear-gradient(102deg, var(--oh-wm-from) 0%, var(--oh-wm-to) 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  -webkit-text-fill-color: transparent;
+  color: inherit;
 }
 
 .oh-wordmark--sidebar { --oh-wm-size: 28px; }
 .oh-wordmark--md { --oh-wm-size: 44px; }
 .oh-wordmark--display { --oh-wm-size: 72px; }
 
-.oh-wordmark--mono .oh-wordmark__harness {
-  background: none;
-  -webkit-background-clip: border-box;
-  background-clip: border-box;
-  color: currentColor;
-  -webkit-text-fill-color: currentColor;
-}
+/* Alias historique : la variante monochrome est désormais le tracé par défaut. */
+.oh-wordmark--mono .oh-wordmark__harness { color: inherit; }

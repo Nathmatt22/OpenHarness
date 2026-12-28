@@ -39,16 +39,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
@@ -260,54 +257,33 @@ fun AttachmentNames(attachments: List<Attachment>, tokens: Tokens) {
 
 @Composable
 fun BrandMark(tokens: Tokens, size: Int = 34) {
-    // Le Pont sign: cream tile, white stems, iris-to-coral arch.
+    // Le Pont monochrome sign, no tile: currentColor follows the light/dark theme.
     Box(
-        modifier = Modifier
-            .size(size.dp)
-            .clip(tokens.shape((size / 3.4).dp)),
+        modifier = Modifier.size(size.dp),
         contentAlignment = Alignment.Center
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val u = this.size.minDimension / 512f
-            drawRoundRect(
-                brush = Brush.linearGradient(
-                    colors = listOf(Color(0xFFF6F3FF), Color(0xFFE6EBFF)),
-                    start = Offset.Zero,
-                    end = Offset(this.size.width, this.size.height)
-                ),
-                cornerRadius = CornerRadius(116f * u, 116f * u)
-            )
+            val ink = tokens.text
             val stem = Stroke(width = 56f * u, cap = StrokeCap.Round)
-            drawLine(Color.White, Offset(180f * u, 112f * u), Offset(180f * u, 400f * u), strokeWidth = stem.width, cap = StrokeCap.Round)
-            drawLine(Color.White, Offset(332f * u, 112f * u), Offset(332f * u, 400f * u), strokeWidth = stem.width, cap = StrokeCap.Round)
+            drawLine(ink, Offset(180f * u, 112f * u), Offset(180f * u, 400f * u), strokeWidth = stem.width, cap = StrokeCap.Round)
+            drawLine(ink, Offset(332f * u, 112f * u), Offset(332f * u, 400f * u), strokeWidth = stem.width, cap = StrokeCap.Round)
             val arch = Path().apply {
                 moveTo(180f * u, 288f * u)
                 quadraticBezierTo(256f * u, 196f * u, 332f * u, 288f * u)
             }
             drawPath(
                 path = arch,
-                brush = Brush.linearGradient(
-                    colors = listOf(Color(0xFF5A4BDB), Color(0xFFE45873)),
-                    start = Offset(180f * u, 242f * u),
-                    end = Offset(332f * u, 288f * u)
-                ),
+                color = ink,
                 style = Stroke(width = 48f * u, cap = StrokeCap.Round, join = StrokeJoin.Round)
             )
         }
     }
 }
 
-/** Wordmark « OpenHarness »: Open roman, Harness italic with the Pont gradient. */
-@OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
+/** Wordmark « OpenHarness » monochrome: Open roman, Harness italic, theme text colour. */
 @Composable
 fun BrandBlock(tokens: Tokens) {
-    val dark = tokens.text.luminance() > 0.5f
-    val openColor = if (dark) Color.White else Color(0xFF0C0D11)
-    val gradient = if (dark) {
-        listOf(Color(0xFF9A8BFF), Color(0xFFFF8298))
-    } else {
-        listOf(Color(0xFF5A4BDB), Color(0xFFE45873))
-    }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
             "Open",
@@ -317,7 +293,7 @@ fun BrandBlock(tokens: Tokens) {
                 fontSize = 28.sp,
                 lineHeight = 28.sp,
                 letterSpacing = (-0.018f * 28f).sp,
-                color = openColor
+                color = tokens.text
             ),
             modifier = Modifier.alignByBaseline()
         )
@@ -329,7 +305,7 @@ fun BrandBlock(tokens: Tokens) {
                 fontSize = 28.sp,
                 lineHeight = 28.sp,
                 letterSpacing = (-0.012f * 28f).sp,
-                brush = Brush.linearGradient(gradient)
+                color = tokens.text
             ),
             modifier = Modifier.alignByBaseline().padding(start = 1.dp)
         )

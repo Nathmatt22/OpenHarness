@@ -214,20 +214,10 @@ export function StartupOverlay({ appReady, onFinished, forceReducedMotion = null
     <div ref={rootRef} className="oh-startup" aria-hidden="true">
       <div className="oh-startup__lockup">
         <svg className="oh-startup__icon" viewBox="0 0 512 512" focusable="false">
-          <defs>
-            <linearGradient id="oh-startup-tile" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0" stopColor="#F6F3FF" />
-              <stop offset="1" stopColor="#E6EBFF" />
-            </linearGradient>
-            <linearGradient id="oh-startup-arch" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0" stopColor="#5A4BDB" />
-              <stop offset="1" stopColor="#E45873" />
-            </linearGradient>
-          </defs>
-          <rect width="512" height="512" rx="116" fill="url(#oh-startup-tile)" />
+          {/* Le Pont monochrome : une seule couleur blanche, sans tuile. */}
           <path className="oh-startup__stem oh-startup__stem--left" pathLength={1} d="M180 112 V400" fill="none" stroke="#FFFFFF" strokeWidth={56} strokeLinecap="round" />
           <path className="oh-startup__stem oh-startup__stem--right" pathLength={1} d="M332 112 V400" fill="none" stroke="#FFFFFF" strokeWidth={56} strokeLinecap="round" />
-          <path className="oh-startup__arch" pathLength={1} d="M180 288 Q256 196 332 288" fill="none" stroke="url(#oh-startup-arch)" strokeWidth={48} strokeLinecap="round" />
+          <path className="oh-startup__arch" pathLength={1} d="M180 288 Q256 196 332 288" fill="none" stroke="#FFFFFF" strokeWidth={48} strokeLinecap="round" />
           <circle className="oh-startup__halo" cx={256} cy={242} r={26} fill="#FFFFFF" />
         </svg>
         <div className="oh-startup__word" role="img" aria-label="OpenHarness">

@@ -1,7 +1,4 @@
-@file:OptIn(
-    androidx.compose.ui.graphics.ExperimentalGraphicsApi::class,
-    androidx.compose.ui.text.ExperimentalTextApi::class,
-)
+@file:OptIn(androidx.compose.ui.graphics.ExperimentalGraphicsApi::class)
 
 package io.openharness.mobile.ui
 
@@ -59,10 +56,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathMeasure
@@ -108,12 +102,6 @@ private val TRACE: Easing = CubicBezierEasing(0.65f, 0f, 0.35f, 1f)
 private val EXIT: Easing = CubicBezierEasing(0.4f, 0f, 0.2f, 1f)
 
 private const val OVERLAY_BG = 0xFF0C0D11
-private const val TILE_A = 0xFFF6F3FF
-private const val TILE_B = 0xFFE6EBFF
-private const val ARCH_A = 0xFF5A4BDB
-private const val ARCH_B = 0xFFE45873
-private const val WORD_A = 0xFF9A8BFF
-private const val WORD_B = 0xFFFF8298
 
 private fun clamp01(v: Float): Float = v.coerceIn(0f, 1f)
 private fun progress(t: Float, delayMs: Float, durationMs: Float): Float = clamp01((t - delayMs) / durationMs)
@@ -200,18 +188,7 @@ fun StartupOverlay(
                     },
             ) {
                 val u = size.minDimension / 512f
-                // Tuile claire #F6F3FF → #E6EBFF, coins 116 / 512.
-                drawRoundRect(
-                    brush = Brush.linearGradient(
-                        colors = listOf(Color(TILE_A), Color(TILE_B)),
-                        start = Offset.Zero,
-                        end = Offset(size.width, size.height),
-                    ),
-                    topLeft = Offset.Zero,
-                    size = Size(size.width, size.height),
-                    cornerRadius = CornerRadius(116f * u, 116f * u),
-                )
-
+                // Le Pont monochrome : une seule couleur blanche, sans tuile.
                 val stroke = Stroke(width = 56f * u, cap = StrokeCap.Round, join = StrokeJoin.Round)
 
                 // Montants gauche et droit, simultanés, de haut en bas.
@@ -241,11 +218,7 @@ fun StartupOverlay(
                     pm.getSegment(0f, pm.length * archP, dst, true)
                     drawPath(
                         path = dst,
-                        brush = Brush.linearGradient(
-                            colors = listOf(Color(ARCH_A), Color(ARCH_B)),
-                            start = Offset(180f * u, 242f * u),
-                            end = Offset(332f * u, 288f * u),
-                        ),
+                        color = Color.White,
                         style = Stroke(width = 48f * u, cap = StrokeCap.Round, join = StrokeJoin.Round),
                     )
                 }
@@ -287,9 +260,7 @@ fun StartupOverlay(
                         fontSize = 31.sp,
                         lineHeight = 31.sp,
                         letterSpacing = (-0.012f * 31f).sp,
-                        // Dégradé éclairé pour l’italique sur fond Encre.
-                        // Par défaut, le dégradé couvre la largeur du texte.
-                        brush = Brush.linearGradient(colors = listOf(Color(WORD_A), Color(WORD_B))),
+                        color = Color.White,
                     ),
                     modifier = Modifier
                         .alignByBaseline()

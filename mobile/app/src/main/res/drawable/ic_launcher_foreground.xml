@@ -1,12 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Le Pont · 108 × 108 dp · marque 512 → 108 : translate(13.55 13.55) scale(0.158) -->
-    <!-- Montants : 8,848 dp · arche : 7,584 dp · zone sûre : 66 dp centrée -->
+    <!-- Le Pont monochrome · 108 × 108 dp · marque 512 → 108 : translate(13.55 13.55) scale(0.158) -->
+    <!-- Montants : 8,848 dp · arche : 7,584 dp · une seule couleur blanche. -->
     <path
         android:pathData="M41.990,31.246 L41.990,76.750"
         android:fillColor="#00000000"
@@ -24,19 +23,8 @@
     <path
         android:pathData="M41.990,59.054 Q53.998,44.518 66.006,59.054"
         android:fillColor="#00000000"
+        android:strokeColor="#FFFFFFFF"
         android:strokeWidth="7.584"
         android:strokeLineCap="round"
-        android:strokeLineJoin="round">
-        <aapt:attr name="android:strokeColor">
-            <gradient
-                android:startX="41.990"
-                android:startY="51.786"
-                android:endX="66.006"
-                android:endY="59.054"
-                android:type="linear">
-                <item android:offset="0" android:color="#FF5A4BDB" />
-                <item android:offset="1" android:color="#FFE45873" />
-            </gradient>
-        </aapt:attr>
-    </path>
+        android:strokeLineJoin="round" />
 </vector>
