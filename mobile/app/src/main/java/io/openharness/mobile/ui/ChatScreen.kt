@@ -6,6 +6,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -36,11 +38,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -54,6 +58,42 @@ import io.openharness.mobile.ui.theme.ThemeStyle
 import io.openharness.mobile.ui.theme.fontFamilyFor
 import io.openharness.mobile.ui.theme.shape
 import io.openharness.mobile.ui.theme.circleShape
+
+/**
+ * Follows the tail of the thread without restarting a scroll animation on every
+ * token. Only one cheap scroll is issued per displayed update, and only when
+ * the reader is already near the bottom (or a new message was appended).
+ */
+@Composable
+fun FollowChatTail(listState: LazyListState, itemCount: Int, streamingLength: Int) {
+    val threshold = with(LocalDensity.current) { 280.dp.toPx() }
+    var lastCount by remember { mutableStateOf(itemCount) }
+    LaunchedEffect(itemCount, streamingLength) {
+        if (itemCount == 0) {
+            lastCount = itemCount
+            return@LaunchedEffect
+        }
+        // Wait for the layout of this update before measuring the last item.
+        withFrameNanos { }
+        val layout = listState.layoutInfo
+        val last = layout.totalItemsCount - 1
+        if (last < 0) return@LaunchedEffect
+        val isNewMessage = itemCount > lastCount
+        lastCount = itemCount
+        val visible = layout.visibleItemsInfo.lastOrNull()
+        val gap = if (visible == null) 0f else
+            visible.offset + visible.size + layout.afterContentPadding - layout.viewportEndOffset
+        val nearBottom = visible == null || visible.index < last || gap <= threshold
+        if (!isNewMessage && !nearBottom) return@LaunchedEffect
+        val lastInfo = layout.visibleItemsInfo.lastOrNull { it.index == last }
+        if (lastInfo == null) {
+            listState.scrollToItem(last)
+        } else {
+            val delta = lastInfo.offset + lastInfo.size + layout.afterContentPadding - layout.viewportEndOffset
+            if (delta > 0f) listState.scrollBy(delta)
+        }
+    }
+}
 
 /** Each theme wears its own interface, not just its own palette. */
 @Composable
@@ -92,9 +132,7 @@ private fun HarnessChat(
         else -> state.messages.filter { !(it.role == "assistant" && it.content.isEmpty()) }
     }
 
-    LaunchedEffect(visible.size, state.streaming.length) {
-        if (visible.isNotEmpty()) listState.animateScrollToItem(visible.lastIndex)
-    }
+    FollowChatTail(listState, visible.size, state.streaming.length)
 
     Column(Modifier.fillMaxSize().background(tokens.bg)) {
         if (showNavRow) ChatAgentBar(state, vm, onMenu)

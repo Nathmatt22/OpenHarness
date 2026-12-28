@@ -86,21 +86,26 @@ object Workspace {
         }
     }
 
+    private val fenceLine = Regex("^\\s*```")
+    private val blankRuns = Regex("\\n{3,}")
     private val readLine = Regex("^[ \\t]*READ[ \\t]*[:：][ \\t]+(.+?)[ \\t]*$", RegexOption.IGNORE_CASE)
 
     /** Extract file requests the model expressed as "READ: <relative path>" lines (outside code fences). */
-    fun parseReadRequests(content: String, limit: Int = 5): List<String> =
-        maskFencedCode(content).split("\n").mapNotNull { line -> readLine.find(line)?.groupValues?.get(1)?.trim() }
+    fun parseReadRequests(content: String, limit: Int = 5): List<String> {
+        if (!content.contains("READ", ignoreCase = true)) return emptyList()
+        return maskFencedCode(content).split("\n").mapNotNull { line -> readLine.find(line)?.groupValues?.get(1)?.trim() }
             .filter { it.isNotEmpty() }.take(limit)
+    }
 
     /** Remove READ request lines outside fenced code blocks from the visible answer. */
     fun stripReadRequests(content: String): String {
+        if (!content.contains("READ", ignoreCase = true)) return content.trim()
         var fenced = false
         val kept = content.split("\n").map { line ->
-            if (Regex("^\\s*```").containsMatchIn(line)) { fenced = !fenced; line }
+            if (fenceLine.containsMatchIn(line)) { fenced = !fenced; line }
             else if (fenced) line
             else if (readLine.containsMatchIn(line)) "" else line
         }
-        return kept.joinToString("\n").replace(Regex("\\n{3,}"), "\n\n").trim()
+        return kept.joinToString("\n").replace(blankRuns, "\n\n").trim()
     }
 }

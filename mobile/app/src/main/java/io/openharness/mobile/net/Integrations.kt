@@ -461,15 +461,18 @@ Si aucun outil ne convient, réponds normalement sans MTOOL.
 object ToolCall {
 
     private val marker = Regex("""^[ \t]*MTOOL:[ \t]*([A-Za-z0-9_.\-]+)[ \t]*\|[ \t]*(\{.*\})[ \t]*$""")
+    private val fenceLine = Regex("^\\s*```")
+    private val blankRuns = Regex("\\n{3,}")
 
     /**
      * Blank out fenced code blocks (``` … ```). Action markers inside a code
      * block are code the user asked for, never a tool call.
      */
     fun maskFencedCode(text: String): String {
+        if (!text.contains("```")) return text
         var fenced = false
         return text.split("\n").joinToString("\n") { line ->
-            if (Regex("^\\s*```").containsMatchIn(line)) {
+            if (fenceLine.containsMatchIn(line)) {
                 fenced = !fenced
                 line
             } else if (fenced) "" else line
@@ -486,13 +489,14 @@ object ToolCall {
 
     /** What the user should see while tokens arrive (drops a half-written call outside code). */
     fun visible(text: String): String {
+        if (!text.contains("MTOOL:")) return text
         val masked = maskFencedCode(text)
         val lines = text.split("\n")
         val maskedLines = masked.split("\n")
         var fenced = false
         for (i in lines.indices) {
             val line = maskedLines.getOrElse(i) { "" }
-            if (Regex("^\\s*```").containsMatchIn(lines[i])) { fenced = !fenced; continue }
+            if (fenceLine.containsMatchIn(lines[i])) { fenced = !fenced; continue }
             if (fenced) continue
             if (line.contains("MTOOL:")) {
                 // Keep lines before the call; a partially written marker on this line is hidden.
@@ -505,12 +509,13 @@ object ToolCall {
     }
 
     fun strip(text: String): String {
+        if (!text.contains("MTOOL:")) return text.trim()
         var fenced = false
         val kept = text.split("\n").filter { line ->
-            if (Regex("^\\s*```").containsMatchIn(line)) { fenced = !fenced; true }
+            if (fenceLine.containsMatchIn(line)) { fenced = !fenced; true }
             else if (fenced) true
             else !marker.containsMatchIn(line)
         }
-        return kept.joinToString("\n").replace(Regex("\\n{3,}"), "\n\n").trim()
+        return kept.joinToString("\n").replace(blankRuns, "\n\n").trim()
     }
 }

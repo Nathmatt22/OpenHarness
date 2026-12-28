@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -102,6 +104,8 @@ private fun ArtifactInline(
 ) {
     var showCode by remember(part.index) { mutableStateOf(false) }
     var heightDp by remember(part.index) { mutableStateOf(220f) }
+    val lineCount = remember(part.code) { part.code.count { it == '\n' } + 1 }
+    val autoPreview = remember(part.code) { Artifacts.shouldAutoPreview(part, lineCount) }
     val webView = remember { mutableStateOf<WebView?>(null) }
 
     DisposableEffect(Unit) {
@@ -144,7 +148,7 @@ private fun ArtifactInline(
                     maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    "${part.lang.uppercase()} · ${part.code.lines().size} ${t("artifact.lines")}",
+                    "${part.lang.uppercase()} · $lineCount ${t("artifact.lines")}",
                     color = tokens.text3, fontSize = 9.5.sp, fontFamily = FontFamily.Monospace
                 )
             }
@@ -160,20 +164,39 @@ private fun ArtifactInline(
                 color = tokens.text3, fontSize = 12.sp,
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 14.dp)
             )
-            showCode -> Column(
-                Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 220.dp)
-                    .verticalScroll(rememberScrollState())
-                    .padding(12.dp)
-            ) {
-                Text(
-                    part.code,
-                    color = tokens.text, fontSize = 11.5.sp, lineHeight = 16.sp,
-                    fontFamily = FontFamily.Monospace
-                )
+            showCode -> if (lineCount > 120) {
+                // Lazy code viewer: a 600-line block must not lay out as one Text.
+                val codeLines = remember(part.code) { part.code.split('\n') }
+                LazyColumn(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(220.dp)
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    items(codeLines) { line ->
+                        Text(
+                            line.ifEmpty { " " },
+                            color = tokens.text, fontSize = 11.5.sp, lineHeight = 16.sp,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
+                }
+            } else {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 220.dp)
+                        .verticalScroll(rememberScrollState())
+                        .padding(12.dp)
+                ) {
+                    Text(
+                        part.code,
+                        color = tokens.text, fontSize = 11.5.sp, lineHeight = 16.sp,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
             }
-            else -> AndroidView(
+            autoPreview -> AndroidView(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(heightDp.dp),
@@ -190,6 +213,11 @@ private fun ArtifactInline(
                         )
                     }
                 }
+            )
+            else -> Text(
+                t("artifact.largePreview"),
+                color = tokens.text3, fontSize = 12.sp,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 14.dp)
             )
         }
     }

@@ -42,6 +42,8 @@ import io.openharness.mobile.net.WireMessage
 import io.openharness.mobile.util.Titles
 import io.openharness.mobile.util.Continuation
 import io.openharness.mobile.util.Design
+import io.openharness.mobile.util.StreamPreview
+import io.openharness.mobile.util.StreamThrottle
 import io.openharness.mobile.util.I18n
 import io.openharness.mobile.util.Lang
 import io.openharness.mobile.ui.theme.ThemeStyle
@@ -1266,28 +1268,32 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             messages += history
 
             var finishReason = ""
+            val throttle = StreamThrottle()
             fun showStreaming(text: String = streamed.toString()) {
                 _state.update {
-                    it.copy(streaming = Workspace.stripReadRequests(ToolCall.visible(text)))
+                    it.copy(streaming = StreamPreview.visible(text))
                 }
             }
             suspend fun pump(extra: List<WireMessage> = emptyList(), base: String? = null): String {
                 val reply = StringBuilder()
                 finishReason = ""
+                throttle.reset()
                 Providers.stream(
                     provider, messages + extra, maxTokens = 8192,
                     onFinish = { reason -> finishReason = reason }
                 ).collect { delta ->
                     reply.append(delta)
-                    if (base == null) {
-                        streamed.append(delta)
-                        showStreaming()
-                    } else {
-                        // Preview through the same safe merge: a restarted answer
-                        // or repeated block never appears in the live stream.
-                        showStreaming(Continuation.merge(base, reply.toString()))
+                    if (base == null) streamed.append(delta)
+                    // Coalesce tokens: the UI relayouts at most every 60 ms instead
+                    // of on every token, which kept the main thread busy on long code.
+                    if (throttle.shouldEmit(System.nanoTime())) {
+                        if (base == null) showStreaming()
+                        else showStreaming(Continuation.merge(base, reply.toString()))
                     }
                 }
+                // Flush the last tokens that arrived inside the throttle window.
+                if (base == null) showStreaming()
+                else showStreaming(Continuation.merge(base, reply.toString()))
                 return reply.toString()
             }
             // A cut answer (token limit) or an unclosed code fence is continued

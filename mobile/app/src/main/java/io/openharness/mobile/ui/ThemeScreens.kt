@@ -12,23 +12,27 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,12 +45,16 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.openharness.mobile.data.ChatMessage
+import io.openharness.mobile.data.Connection
 import io.openharness.mobile.util.MessagePart
+import io.openharness.mobile.util.ModelCatalog
+import io.openharness.mobile.util.ModelChoice
 import io.openharness.mobile.ui.theme.LocalTokens
 import io.openharness.mobile.ui.theme.Tokens
 import io.openharness.mobile.ui.theme.shape
@@ -83,9 +91,7 @@ fun ClaudeChat(
     val agent = state.data.agents.firstOrNull { it.id == state.agentId } ?: state.data.agents.firstOrNull()
     var openArtifact by remember { mutableStateOf<MessagePart.Artifact?>(null) }
 
-    LaunchedEffect(messages.size, state.streaming.length) {
-        if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
-    }
+    FollowChatTail(listState, messages.size, state.streaming.length)
 
     Column(Modifier.fillMaxSize().background(tokens.bg)) {
         if (showNavRow) ChatAgentBar(state, vm, onMenu)
@@ -306,9 +312,7 @@ fun GptChat(
     val messages = chatMessages(state)
     var openArtifact by remember { mutableStateOf<MessagePart.Artifact?>(null) }
 
-    LaunchedEffect(messages.size, state.streaming.length) {
-        if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
-    }
+    FollowChatTail(listState, messages.size, state.streaming.length)
 
     Column(Modifier.fillMaxSize().background(tokens.bg)) {
         if (showNavRow) ChatAgentBar(state, vm, onMenu)
@@ -608,80 +612,430 @@ fun ModelButton(
                 modifier = Modifier.size(15.dp)
             )
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            DropdownMenuItem(
-                text = {
-                    Text(
-                        vm.t("chat.autoMode"),
-                        color = if (state.autoModel) tokens.accent else tokens.text,
-                        fontSize = 14.sp
-                    )
-                },
-                onClick = {
-                    open = false
-                    if (!state.autoModel) vm.toggleAutoModel()
-                }
+        if (open) {
+            ModelPickerSheet(state, vm, tokens, onDismiss = { open = false })
+        }
+    }
+}
+
+/**
+ * Model picker bottom sheet: search across every provider, with provider name,
+ * provider type, base URL, default/current/auto badges and API-listed models.
+ * Styled only from [tokens], so it follows the OpenHarness, Claude and ChatGPT
+ * themes as well as light, dark and AMOLED palettes.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ModelPickerSheet(
+    state: UiState,
+    vm: AppViewModel,
+    tokens: Tokens,
+    onDismiss: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var query by remember { mutableStateOf("") }
+    val activeConnection = state.data.connections.firstOrNull { it.id == state.chosenConnectionId }
+        ?: state.data.connections.firstOrNull()
+    val activeId = state.chosenConnectionId.ifEmpty { activeConnection?.id.orEmpty() }
+    val typeLabels = remember(state.lang) {
+        mapOf(
+            "claude" to "Claude",
+            "openai" to "OpenAI",
+            "custom" to vm.t("set.custom")
+        )
+    }
+    fun typeLabel(type: String): String = typeLabels[type] ?: type.replaceFirstChar { it.uppercase() }
+    val choices = remember(state.data.connections, state.chosenConnectionId, state.models) {
+        ModelCatalog.choices(state.data.connections, state.chosenConnectionId, state.models)
+    }
+    val filtered = remember(choices, query, typeLabels) {
+        choices.filter { choice ->
+            ModelCatalog.matches(choice, query, typeLabels[choice.providerType] ?: choice.providerType)
+        }
+    }
+    val groups = remember(filtered) { filtered.groupBy { it.connectionId } }
+    val providerOrder = state.data.connections.mapNotNull { conn ->
+        groups[conn.id]?.let { conn to it }
+    }
+    val autoWords = query.trim().lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
+    val autoHay = (vm.t("chat.autoMode") + " " + vm.t("chat.auto") + " auto automatique").lowercase()
+    val autoMatches = autoWords.all { autoHay.contains(it) }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = tokens.surface,
+        contentColor = tokens.text,
+        shape = tokens.shape(22.dp),
+        tonalElevation = 0.dp,
+        dragHandle = {
+            Box(
+                Modifier
+                    .padding(top = 10.dp, bottom = 6.dp)
+                    .width(42.dp)
+                    .height(4.dp)
+                    .clip(tokens.shape(99.dp))
+                    .background(tokens.lineStrong)
             )
-            state.data.connections.forEach { conn ->
-                val isCurrent = conn.id == connection?.id
-                val configured = conn.modelList()
-                val extra = if (isCurrent) state.models.filter { it !in configured } else emptyList()
-                DropdownMenuItem(
-                    text = {
+        }
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(start = 16.dp, end = 16.dp, bottom = 10.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        vm.t("chat.modelSheetTitle"),
+                        color = tokens.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        vm.t("chat.modelCount", mapOf("count" to filtered.size.toString())),
+                        color = tokens.text3, fontSize = 11.sp
+                    )
+                }
+                Box(
+                    Modifier
+                        .size(34.dp)
+                        .clip(tokens.circleShape)
+                        .background(tokens.surface2)
+                        .clickable { vm.loadModels() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        HarnessIcons.of("refresh"),
+                        contentDescription = vm.t("chat.modelRefresh"),
+                        tint = if (state.modelsLoading) tokens.accent else tokens.text2,
+                        modifier = Modifier.size(17.dp)
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(tokens.shape(12.dp))
+                    .background(tokens.surface2)
+                    .border(1.dp, tokens.line, tokens.shape(12.dp))
+                    .padding(horizontal = 10.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    HarnessIcons.of("search"), contentDescription = null,
+                    tint = tokens.text3, modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Box(Modifier.weight(1f).padding(vertical = 10.dp)) {
+                    if (query.isEmpty()) {
                         Text(
-                            vm.t("chat.provider") + " · " + conn.name,
-                            color = if (isCurrent) tokens.accent else tokens.text2,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            vm.t("chat.modelSearch"),
+                            color = tokens.text3, fontSize = 13.sp, maxLines = 1
                         )
-                    },
-                    onClick = {
-                        open = false
-                        val first = configured.firstOrNull()
-                        if (first != null) vm.selectConnectionModel(conn.id, first)
                     }
-                )
-                val options = configured + extra
-                options.forEach { id ->
-                    val current = !state.autoModel && id == state.manualModel && conn.id == state.chosenConnectionId
-                    DropdownMenuItem(
-                        text = {
-                            Text(
-                                "  " + id,
-                                color = if (current) tokens.accent else tokens.text,
-                                fontSize = 13.5.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        },
-                        onClick = {
-                            open = false
-                            vm.selectConnectionModel(conn.id, id)
+                    BasicTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        singleLine = true,
+                        textStyle = TextStyle(color = tokens.text, fontSize = 13.sp),
+                        cursorBrush = SolidColor(tokens.accent),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                if (query.isNotEmpty()) {
+                    Box(
+                        Modifier
+                            .size(28.dp)
+                            .clip(tokens.circleShape)
+                            .clickable { query = "" },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            HarnessIcons.of("close"),
+                            contentDescription = vm.t("chat.modelSearchClear"),
+                            tint = tokens.text3, modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            LazyColumn(
+                Modifier.fillMaxWidth().heightIn(max = 480.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 6.dp)
+            ) {
+                if (autoMatches) {
+                    item(key = "auto") {
+                        AutoOptionRow(state, vm, tokens) {
+                            if (!state.autoModel) vm.toggleAutoModel()
+                            onDismiss()
                         }
-                    )
+                    }
                 }
-                if (isCurrent && state.modelsLoading) {
-                    DropdownMenuItem(
-                        text = { Text(vm.t("chat.modelsLoading"), color = tokens.text3, fontSize = 12.sp) },
-                        onClick = {}
-                    )
+                if (activeConnection != null && state.modelsLoading) {
+                    item(key = "loading") {
+                        Text(
+                            vm.t("chat.modelsLoading"),
+                            color = tokens.text3, fontSize = 12.sp,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+                val currentModel = state.manualModel.ifEmpty { activeConnection?.model.orEmpty() }
+                providerOrder.forEach { (conn, models) ->
+                    item(key = "provider-${conn.id}") {
+                        ProviderHeader(
+                            conn, typeLabel(conn.type), conn.id == activeId,
+                            models.size, vm, tokens
+                        )
+                    }
+                    items(models, key = { "${it.connectionId}:${it.model}" }) { choice ->
+                        val current = !state.autoModel && choice.connectionId == activeId &&
+                            choice.model == currentModel
+                        val autoPicked = state.autoModel && choice.connectionId == activeId &&
+                            choice.model == state.autoPicked
+                        ModelChoiceRow(
+                            choice = choice,
+                            providerLabel = typeLabel(choice.providerType),
+                            current = current,
+                            autoPicked = autoPicked,
+                            vm = vm,
+                            tokens = tokens
+                        ) {
+                            vm.selectConnectionModel(choice.connectionId, choice.model)
+                            onDismiss()
+                        }
+                    }
+                }
+                if (state.data.connections.isEmpty()) {
+                    item(key = "empty") {
+                        Text(
+                            vm.t("chat.modelsNone"),
+                            color = tokens.text3, fontSize = 13.sp,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp)
+                        )
+                    }
+                } else if (!autoMatches && filtered.isEmpty() && !state.modelsLoading) {
+                    item(key = "no-match") {
+                        Text(
+                            vm.t("chat.modelNoMatch", mapOf("query" to query.trim())),
+                            color = tokens.text3, fontSize = 13.sp,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp)
+                        )
+                    }
+                }
+                item(key = "configure") {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(top = 6.dp)
+                            .clip(tokens.shape(10.dp))
+                            .background(tokens.surface2)
+                            .clickable { onDismiss(); vm.openSettings("connections") }
+                            .padding(horizontal = 12.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            HarnessIcons.of("settings"), contentDescription = null,
+                            tint = tokens.text2, modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            vm.t("chat.configureModels"),
+                            color = tokens.text2, fontSize = 12.5.sp, fontWeight = FontWeight.Medium
+                        )
+                    }
                 }
             }
-            if (state.data.connections.isEmpty()) {
-                DropdownMenuItem(
-                    text = { Text(vm.t("chat.modelsNone"), color = tokens.text3, fontSize = 13.sp) },
-                    onClick = { open = false; vm.openSettings("connections") }
+        }
+    }
+}
+
+@Composable
+private fun AutoOptionRow(
+    state: UiState,
+    vm: AppViewModel,
+    tokens: Tokens,
+    onPick: () -> Unit
+) {
+    val selected = state.autoModel
+    val shape = tokens.shape(12.dp)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(if (selected) tokens.accentSoft else tokens.surface2)
+            .border(1.dp, if (selected) tokens.accent else tokens.line, shape)
+            .clickable { onPick() }
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        SelectionDot(selected, tokens)
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                vm.t("chat.autoMode"),
+                color = if (selected) tokens.accent else tokens.text,
+                fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                vm.t("chat.modelAutoSub"),
+                color = tokens.text3, fontSize = 11.sp, lineHeight = 15.sp
+            )
+            if (selected && state.autoPicked.isNotEmpty()) {
+                Text(
+                    vm.t("chat.modelAutoTag") + " · " + state.autoPicked,
+                    color = tokens.text2, fontSize = 11.sp, fontFamily = FontFamily.Monospace,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
             }
-            Box(Modifier.fillMaxWidth().padding(vertical = 4.dp)) { Box(Modifier.fillMaxWidth().height(1.dp).background(tokens.line)) }
-            DropdownMenuItem(
-                text = { Text(vm.t("chat.configureModels"), color = tokens.text2, fontSize = 12.5.sp) },
-                onClick = { open = false; vm.openSettings("connections") }
+        }
+    }
+}
+
+@Composable
+private fun SelectionDot(selected: Boolean, tokens: Tokens) {
+    Box(
+        Modifier
+            .size(22.dp)
+            .clip(tokens.circleShape)
+            .background(if (selected) tokens.accent else Color.Transparent)
+            .border(1.dp, if (selected) tokens.accent else tokens.lineStrong, tokens.circleShape),
+        contentAlignment = Alignment.Center
+    ) {
+        if (selected) {
+            Icon(
+                HarnessIcons.of("check"), contentDescription = null,
+                tint = tokens.accentInk, modifier = Modifier.size(14.dp)
             )
         }
     }
+}
+
+@Composable
+private fun ProviderHeader(
+    connection: Connection,
+    providerLabel: String,
+    active: Boolean,
+    modelCount: Int,
+    vm: AppViewModel,
+    tokens: Tokens
+) {
+    Column(
+        Modifier.fillMaxWidth().padding(start = 3.dp, end = 3.dp, top = 8.dp, bottom = 1.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                HarnessIcons.of("globe"), contentDescription = null,
+                tint = if (active) tokens.accent else tokens.text3,
+                modifier = Modifier.size(13.dp)
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                connection.name,
+                color = tokens.text, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                providerLabel,
+                color = tokens.text2, fontSize = 10.5.sp,
+                modifier = Modifier
+                    .clip(tokens.shape(6.dp))
+                    .background(tokens.surface2)
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
+            )
+            if (active) {
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    vm.t("chat.modelActiveProvider"),
+                    color = tokens.accent, fontSize = 10.sp, fontWeight = FontWeight.Medium
+                )
+            }
+            Spacer(Modifier.width(6.dp))
+            Text(
+                vm.t("chat.modelCount", mapOf("count" to modelCount.toString())),
+                color = tokens.text3, fontSize = 10.sp
+            )
+        }
+        if (connection.baseUrl.isNotEmpty()) {
+            Spacer(Modifier.height(2.dp))
+            Text(
+                connection.baseUrl,
+                color = tokens.text3, fontSize = 10.5.sp, fontFamily = FontFamily.Monospace,
+                maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun ModelChoiceRow(
+    choice: ModelChoice,
+    providerLabel: String,
+    current: Boolean,
+    autoPicked: Boolean,
+    vm: AppViewModel,
+    tokens: Tokens,
+    onPick: () -> Unit
+) {
+    val shape = tokens.shape(11.dp)
+    val details = buildString {
+        append(choice.connectionName).append(" · ").append(providerLabel)
+        if (choice.baseUrl.isNotEmpty()) append(" · ").append(choice.baseUrl)
+        if (!choice.configured) append(" · ").append(vm.t("chat.modelLive"))
+    }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(if (current) tokens.accentSoft else tokens.surface2)
+            .border(1.dp, if (current) tokens.accent else tokens.line, shape)
+            .clickable { onPick() }
+            .padding(horizontal = 11.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        SelectionDot(current, tokens)
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    choice.model,
+                    color = if (current) tokens.accent else tokens.text,
+                    fontSize = 13.sp,
+                    fontWeight = if (current) FontWeight.SemiBold else FontWeight.Medium,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (choice.isDefault) ModelBadge(vm.t("chat.modelDefault"), tokens)
+                if (current) ModelBadge(vm.t("chat.modelCurrent"), tokens, accent = true)
+                if (autoPicked) ModelBadge(vm.t("chat.modelAutoTag"), tokens, accent = true)
+            }
+            Spacer(Modifier.height(2.dp))
+            Text(
+                details,
+                color = tokens.text3, fontSize = 10.5.sp, lineHeight = 14.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun ModelBadge(label: String, tokens: Tokens, accent: Boolean = false) {
+    Spacer(Modifier.width(5.dp))
+    Text(
+        label,
+        color = if (accent) tokens.accent else tokens.text2,
+        fontSize = 9.sp, fontWeight = FontWeight.SemiBold,
+        modifier = Modifier
+            .clip(tokens.shape(5.dp))
+            .background(if (accent) tokens.accentSoft else tokens.surface3)
+            .padding(horizontal = 5.dp, vertical = 2.dp)
+    )
 }
 
 // ── sidebars ──────────────────────────────────────────────────────────────

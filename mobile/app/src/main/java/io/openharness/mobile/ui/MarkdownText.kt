@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.ClickableText
@@ -148,6 +150,7 @@ private fun QuoteBlock(
 
 @Composable
 private fun CodeBlock(lang: String, code: String, tokens: Tokens) {
+    val lines = remember(code) { code.split('\n') }
     Column(
         Modifier
             .fillMaxWidth()
@@ -166,14 +169,30 @@ private fun CodeBlock(lang: String, code: String, tokens: Tokens) {
             )
             Spacer(Modifier.height(4.dp))
         }
-        Text(
-            code,
-            color = tokens.text,
-            fontSize = 12.sp,
-            lineHeight = 17.sp,
-            fontFamily = FontFamily.Monospace,
-            modifier = Modifier.horizontalScroll(rememberScrollState())
-        )
+        if (lines.size > 40) {
+            // Long code blocks are laid out lazily in a bounded box: a single
+            // 600-line Text relayout on every token froze the chat UI.
+            LazyColumn(Modifier.fillMaxWidth().height(320.dp)) {
+                items(lines) { line ->
+                    Text(
+                        line.ifEmpty { " " },
+                        color = tokens.text,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+            }
+        } else {
+            Text(
+                code,
+                color = tokens.text,
+                fontSize = 12.sp,
+                lineHeight = 17.sp,
+                fontFamily = FontFamily.Monospace,
+                modifier = Modifier.horizontalScroll(rememberScrollState())
+            )
+        }
     }
 }
 
