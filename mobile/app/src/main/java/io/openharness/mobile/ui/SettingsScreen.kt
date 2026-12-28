@@ -109,6 +109,7 @@ fun SettingsScreen(
         DebugCard(state, vm)
 
         Spacer(Modifier.height(24.dp))
+    }
 }
 
 /** “Think before answering”, mirrored from the desktop composer. */
@@ -165,7 +166,6 @@ private fun DebugCard(state: UiState, vm: AppViewModel) {
             maxLines = 16, lineHeight = 14.sp
         )
     }
-}
 }
 
 /** Checks this repository's releases, downloads the APK and hands it to Android. */
