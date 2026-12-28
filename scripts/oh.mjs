@@ -113,9 +113,9 @@ export function resolveConfig(options) {
   if (!['openai', 'claude', 'custom'].includes(connection)) {
     throw new UsageError(`Connexion inconnue : ${connection} (openai, claude ou custom).`);
   }
-  const key = connection === 'claude'
+  const key = (connection === 'claude'
     ? env.ANTHROPIC_API_KEY || env.OPENHARNESS_API_KEY
-    : env.OPENAI_API_KEY || env.OPENHARNESS_API_KEY;
+    : env.OPENAI_API_KEY || env.OPENHARNESS_API_KEY) || '';
   if (!key && connection !== 'custom') {
     throw new UsageError(`Clé API manquante : définissez ${connection === 'claude' ? 'ANTHROPIC_API_KEY' : 'OPENAI_API_KEY'} ou OPENHARNESS_API_KEY.`);
   }
