@@ -49,6 +49,8 @@ import io.openharness.mobile.data.ChatMessage
 import io.openharness.mobile.util.MessagePart
 import io.openharness.mobile.ui.theme.LocalTokens
 import io.openharness.mobile.ui.theme.Tokens
+import io.openharness.mobile.ui.theme.shape
+import io.openharness.mobile.ui.theme.circleShape
 
 /**
  * Claude and ChatGPT are not just palettes: each one gets the layout its users
@@ -135,9 +137,9 @@ private fun ClaudeGreeting(tokens: Tokens, vm: AppViewModel) {
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(tokens.shape(14.dp))
                     .background(tokens.surface)
-                    .border(1.dp, tokens.line, RoundedCornerShape(14.dp))
+                    .border(1.dp, tokens.line, tokens.shape(14.dp))
                     .clickable { vm.setInput(suggestion) }
                     .padding(horizontal = 14.dp, vertical = 12.dp)
             ) {
@@ -161,18 +163,21 @@ private fun ClaudeMessage(
             Box(
                 Modifier
                     .fillMaxWidth(0.86f)
-                    .clip(RoundedCornerShape(18.dp))
+                    .clip(tokens.shape(18.dp))
                     .background(tokens.surface2)
                     .padding(horizontal = 15.dp, vertical = 12.dp)
             ) {
-                MessageContent(
-                    content = message.content,
-                    tokens = tokens,
-                    fontSize = 14.5.sp,
-                    lineHeight = 21.sp,
-                    t = { key -> vm.t(key) },
-                    onOpenArtifact = onOpenArtifact
-                )
+                Column {
+                    MessageContent(
+                        content = message.content,
+                        tokens = tokens,
+                        fontSize = 14.5.sp,
+                        lineHeight = 21.sp,
+                        t = { key -> vm.t(key) },
+                        onOpenArtifact = onOpenArtifact
+                    )
+                    AttachmentNames(message.attachments, tokens)
+                }
             }
         }
         return
@@ -181,7 +186,7 @@ private fun ClaudeMessage(
         Box(
             Modifier
                 .size(24.dp)
-                .clip(RoundedCornerShape(7.dp))
+                .clip(tokens.shape(7.dp))
                 .background(tokens.accentSoft),
             contentAlignment = Alignment.Center
         ) {
@@ -227,12 +232,13 @@ private fun ClaudeComposer(state: UiState, vm: AppViewModel) {
         Box(
             Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
+                .clip(tokens.shape(18.dp))
                 .background(tokens.surface)
-                .border(1.dp, tokens.line, RoundedCornerShape(18.dp))
+                .border(1.dp, tokens.line, tokens.shape(18.dp))
                 .padding(start = 14.dp, end = 10.dp, top = 12.dp, bottom = 8.dp)
         ) {
             Column {
+                PendingAttachments(state, vm, tokens)
                 BasicTextField(
                     value = state.input,
                     onValueChange = vm::setInput,
@@ -259,12 +265,14 @@ private fun ClaudeComposer(state: UiState, vm: AppViewModel) {
                         AutoChipSmall(state, vm)
                     }
                     Spacer(Modifier.width(8.dp))
+                    AttachButton(vm, tokens)
+                    Spacer(Modifier.width(6.dp))
                     SendButton(
                         tokens = tokens,
                         busy = state.busy,
-                        enabled = state.busy || state.input.isNotBlank(),
+                        enabled = state.busy || state.input.isNotBlank() || state.attachments.isNotEmpty(),
                         size = 32.dp,
-                        shape = RoundedCornerShape(10.dp),
+                        shape = tokens.shape(10.dp),
                         onClick = { if (state.busy) vm.stopChat() else vm.send() }
                     )
                 }
@@ -313,8 +321,8 @@ fun GptChat(state: UiState, vm: AppViewModel) {
                         listOf(vm.t("gpt.s1"), vm.t("gpt.s2")).forEach { suggestion ->
                             Box(
                                 Modifier
-                                    .clip(RoundedCornerShape(20.dp))
-                                    .border(1.dp, tokens.lineStrong, RoundedCornerShape(20.dp))
+                                    .clip(tokens.shape(20.dp))
+                                    .border(1.dp, tokens.lineStrong, tokens.shape(20.dp))
                                     .clickable { vm.setInput(suggestion) }
                                     .padding(horizontal = 14.dp, vertical = 9.dp)
                             ) {
@@ -360,18 +368,21 @@ private fun GptMessage(
             Box(
                 Modifier
                     .fillMaxWidth(0.84f)
-                    .clip(RoundedCornerShape(24.dp))
+                    .clip(tokens.shape(24.dp))
                     .background(tokens.surface2)
                     .padding(horizontal = 16.dp, vertical = 11.dp)
             ) {
-                MessageContent(
-                    content = message.content,
-                    tokens = tokens,
-                    fontSize = 15.sp,
-                    lineHeight = 22.sp,
-                    t = { key -> vm.t(key) },
-                    onOpenArtifact = onOpenArtifact
-                )
+                Column {
+                    MessageContent(
+                        content = message.content,
+                        tokens = tokens,
+                        fontSize = 15.sp,
+                        lineHeight = 22.sp,
+                        t = { key -> vm.t(key) },
+                        onOpenArtifact = onOpenArtifact
+                    )
+                    AttachmentNames(message.attachments, tokens)
+                }
             }
         }
         return
@@ -415,33 +426,38 @@ private fun GptComposer(state: UiState, vm: AppViewModel) {
         Box(
             Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(26.dp))
+                .clip(tokens.shape(26.dp))
                 .background(tokens.surface2)
                 .padding(start = 18.dp, end = 6.dp, top = 12.dp, bottom = 6.dp)
         ) {
-            Row(verticalAlignment = Alignment.Bottom) {
-                BasicTextField(
-                    value = state.input,
-                    onValueChange = vm::setInput,
-                    textStyle = TextStyle(color = tokens.text, fontSize = 15.sp, lineHeight = 21.sp),
-                    cursorBrush = SolidColor(tokens.accent),
-                    maxLines = 5,
-                    modifier = Modifier.weight(1f)
-                ) { inner ->
-                    if (state.input.isEmpty()) {
-                        Text(vm.t("chat.placeholder"), color = tokens.text3, fontSize = 15.sp)
+            Column {
+                PendingAttachments(state, vm, tokens)
+                Row(verticalAlignment = Alignment.Bottom) {
+                    BasicTextField(
+                        value = state.input,
+                        onValueChange = vm::setInput,
+                        textStyle = TextStyle(color = tokens.text, fontSize = 15.sp, lineHeight = 21.sp),
+                        cursorBrush = SolidColor(tokens.accent),
+                        maxLines = 5,
+                        modifier = Modifier.weight(1f)
+                    ) { inner ->
+                        if (state.input.isEmpty()) {
+                            Text(vm.t("chat.placeholder"), color = tokens.text3, fontSize = 15.sp)
+                        }
+                        inner()
                     }
-                    inner()
+                    Spacer(Modifier.width(8.dp))
+                    AttachButton(vm, tokens, size = 28.dp, shape = tokens.circleShape)
+                    Spacer(Modifier.width(6.dp))
+                    SendButton(
+                        tokens = tokens,
+                        busy = state.busy,
+                        enabled = state.busy || state.input.isNotBlank() || state.attachments.isNotEmpty(),
+                        size = 34.dp,
+                        shape = tokens.circleShape,
+                        onClick = { if (state.busy) vm.stopChat() else vm.send() }
+                    )
                 }
-                Spacer(Modifier.width(8.dp))
-                SendButton(
-                    tokens = tokens,
-                    busy = state.busy,
-                    enabled = state.busy || state.input.isNotBlank(),
-                    size = 34.dp,
-                    shape = CircleShape,
-                    onClick = { if (state.busy) vm.stopChat() else vm.send() }
-                )
             }
         }
         Spacer(Modifier.height(7.dp))
@@ -467,7 +483,7 @@ private fun ChatError(state: UiState, tokens: Tokens) {
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 14.dp, vertical = 4.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(tokens.shape(10.dp))
             .background(tokens.danger.copy(alpha = 0.12f))
             .padding(11.dp)
     ) {
@@ -512,7 +528,7 @@ private fun AutoChipSmall(state: UiState, vm: AppViewModel) {
     val tokens = LocalTokens.current
     Box(
         Modifier
-            .clip(RoundedCornerShape(99.dp))
+            .clip(tokens.shape(99.dp))
             .background(if (state.autoModel) tokens.accentSoft else tokens.surface3)
             .clickable { vm.toggleAutoModel() }
             .padding(horizontal = 9.dp, vertical = 3.dp)
@@ -550,7 +566,7 @@ private fun ModelButton(
     Box(modifier) {
         Row(
             Modifier
-                .clip(RoundedCornerShape(9.dp))
+                .clip(tokens.shape(9.dp))
                 .clickable {
                     if (!open) vm.loadModels()
                     open = true
@@ -676,10 +692,11 @@ fun GptTopbar(state: UiState, vm: AppViewModel, onMenu: () -> Unit, onNewChat: (
 
 @Composable
 private fun TopbarIcon(name: String, tint: Color, description: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val tokens = io.openharness.mobile.ui.theme.LocalTokens.current
     Box(
         modifier
             .size(38.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(tokens.shape(10.dp))
             .clickable { onClick() },
         contentAlignment = Alignment.Center
     ) {
@@ -689,6 +706,8 @@ private fun TopbarIcon(name: String, tint: Color, description: String, onClick: 
 
 private fun screenTitle(state: UiState, vm: AppViewModel): String = when (state.screen) {
     Screen.SETTINGS -> vm.t("top.settings")
+    Screen.STUDY -> vm.t("study.pageTitle")
+    Screen.CODE -> vm.t("code.pageTitle")
     Screen.TEAM -> vm.t("top.team")
     Screen.REMOTE -> vm.t("top.remote")
     else -> vm.t("side.newChat")
@@ -707,6 +726,7 @@ fun ClaudeSidebar(state: UiState, vm: AppViewModel, close: () -> Unit) {
         Text("Claude", color = tokens.text, fontSize = 21.sp, fontFamily = FontFamily.Serif)
         Spacer(Modifier.height(16.dp))
         SidebarAction("plus", vm.t("side.newChat"), tokens) { vm.newChat(); close() }
+        SidebarAction("code", vm.t("code.newProject"), tokens, primary = true) { vm.openCodeWizard(); close() }
         Spacer(Modifier.height(14.dp))
         SidebarModes(state, vm, tokens, close)
         Spacer(Modifier.height(18.dp))
@@ -741,6 +761,7 @@ fun GptSidebar(state: UiState, vm: AppViewModel, close: () -> Unit) {
         Text("ChatGPT", color = tokens.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(14.dp))
         SidebarAction("plus", vm.t("side.newChat"), tokens, primary = true) { vm.newChat(); close() }
+        SidebarAction("code", vm.t("code.newProject"), tokens) { vm.openCodeWizard(); close() }
         Spacer(Modifier.height(14.dp))
         SidebarModes(state, vm, tokens, close)
         Spacer(Modifier.height(16.dp))
@@ -775,6 +796,12 @@ private fun SidebarModes(state: UiState, vm: AppViewModel, tokens: Tokens, close
     SidebarModeRow("chat", vm.t("side.solo"), state.screen == Screen.CHAT, tokens) {
         vm.go(Screen.CHAT); close()
     }
+    SidebarModeRow("code", vm.t("side.code"), state.screen == Screen.CODE, tokens) {
+        vm.go(Screen.CODE); close()
+    }
+    SidebarModeRow("study", vm.t("side.study"), state.screen == Screen.STUDY, tokens) {
+        vm.go(Screen.STUDY); close()
+    }
     SidebarModeRow("users", vm.t("side.team"), state.screen == Screen.TEAM, tokens) {
         vm.go(Screen.TEAM); close()
     }
@@ -794,7 +821,7 @@ private fun SidebarModeRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
+            .clip(tokens.shape(8.dp))
             .background(if (active) tokens.surface2 else tokens.bg)
             .clickable { onClick() }
             .padding(horizontal = 10.dp, vertical = 9.dp),
@@ -815,7 +842,7 @@ private fun SidebarModeRow(
             modifier = Modifier.weight(1f)
         )
         if (active) {
-            Box(Modifier.size(5.dp).clip(CircleShape).background(tokens.accent))
+            Box(Modifier.size(5.dp).clip(tokens.circleShape).background(tokens.accent))
         }
     }
     Spacer(Modifier.height(2.dp))
@@ -832,7 +859,7 @@ private fun SidebarAction(
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
+            .clip(tokens.shape(10.dp))
             .background(if (primary) tokens.surface2 else tokens.bg)
             .clickable { onClick() }
             .padding(horizontal = 10.dp, vertical = 10.dp),
@@ -852,14 +879,22 @@ private fun SidebarHistory(state: UiState, vm: AppViewModel, tokens: Tokens, clo
         return
     }
     state.data.conversations.take(24).forEach { conversation ->
+        val isCode = state.codeProjects.any { it.conversationId == conversation.id }
         Row(
             Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(8.dp))
+                .clip(tokens.shape(8.dp))
                 .clickable { vm.openConversation(conversation.id); close() }
                 .padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            if (isCode) {
+                Icon(
+                    HarnessIcons.of("code"), contentDescription = vm.t("code.codeTag"),
+                    tint = tokens.accent, modifier = Modifier.size(12.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+            }
             Text(
                 conversation.title.ifEmpty { vm.t("side.newChat") },
                 color = tokens.text2,
@@ -878,7 +913,7 @@ private fun SidebarAgents(state: UiState, vm: AppViewModel, tokens: Tokens, clos
         Row(
             Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(8.dp))
+                .clip(tokens.shape(8.dp))
                 .background(if (active) tokens.surface2 else tokens.bg)
                 .clickable { vm.selectAgent(agent.id); close() }
                 .padding(horizontal = 10.dp, vertical = 8.dp),

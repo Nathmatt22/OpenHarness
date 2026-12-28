@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { PapIcon } from './icons';
-import { Agent, Connection, DebugLogInfo, DesktopUpdate, Endpoints, Team, Vme, McpStatus, SkillInfo, SearchConfig, BrowserStatus, UsageSummary, api } from './types';
+import { Agent, Connection, DebugLogInfo, DesktopUpdate, Endpoints, Team, Vme, McpStatus, SkillInfo, SearchConfig, BrowserStatus, SiteAccount, UsageSummary, api } from './types';
 import { parseFolderFlags, encodeFolderFlags } from '../../shared/workspace-flags';
+import { MATERIAL_SEEDS } from './material-color';
 import type { Lang, TFunction } from './i18n';
 
 const SETTINGS_SECTIONS = [
   'appearance', 'connections', 'teams', 'vme', 'mcp', 'skills',
-  'agent', 'websearch', 'browser', 'usage', 'logs', 'update'
+  'agent', 'websearch', 'browser', 'accounts', 'usage', 'logs', 'feedback', 'update'
 ] as const;
 type SettingsSection = typeof SETTINGS_SECTIONS[number];
 
@@ -17,12 +18,13 @@ function modelsOf(connection: Connection): string[] {
   return connection.model ? [connection.model] : [];
 }
 
-export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangChange, t, theme, onThemeChange, showUsage, onShowUsageChange, amoled, onAmoledChange, anchor, onBack }: {
+export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangChange, t, theme, onThemeChange, showUsage, onShowUsageChange, amoled, onAmoledChange, materialColor, onMaterialColorChange, anchor, onBack }: {
   data: any; refresh: () => Promise<void>; notice: string; setNotice: (n: string) => void;
   lang: Lang; onLangChange: (l: Lang) => void; t: TFunction;
-  theme?: string; onThemeChange?: (theme: 'dark' | 'light' | 'claude-dark' | 'claude-light' | 'gpt-dark' | 'gpt-light') => void;
+  theme?: string; onThemeChange?: (theme: 'dark' | 'light' | 'claude-dark' | 'claude-light' | 'gpt-dark' | 'gpt-light' | 'material-dark' | 'material-light' | 'cli') => void;
   showUsage?: boolean; onShowUsageChange?: (next: boolean) => void;
   amoled?: boolean; onAmoledChange?: (next: boolean) => void;
+  materialColor?: string; onMaterialColorChange?: (next: string) => void;
   anchor?: string;
   /** Return to the view the user was on before opening Settings. */
   onBack?: () => void;
@@ -70,7 +72,17 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
   const [searchResult, setSearchResult] = useState('');
   // Agent browser: window state and “show while navigating” preference.
   const [browserInfo, setBrowserInfo] = useState<BrowserStatus | null>(null);
+  // Saved site accounts the agent may use to log in (passwords never come back here).
+  const [siteAccounts, setSiteAccounts] = useState<SiteAccount[]>([]);
+  const [editingAccount, setEditingAccount] = useState<SiteAccount | null>(null);
+  const accountFormRef = useRef<HTMLFormElement>(null);
   const [usage, setUsage] = useState<UsageSummary | null>(null);
+  // In-app feedback: category + message, technical fields filled by the main process.
+  const [feedbackCfg, setFeedbackCfg] = useState<{ configured: boolean; version: string; platform: string } | null>(null);
+  const [feedbackCategory, setFeedbackCategory] = useState<'' | 'bug' | 'suggestion'>('');
+  const [feedbackMessage, setFeedbackMessage] = useState('');
+  const [feedbackBusy, setFeedbackBusy] = useState(false);
+  const [feedbackResult, setFeedbackResult] = useState<{ ok: boolean; text: string } | null>(null);
   const [browserHeaded, setBrowserHeaded] = useState(data?.settings?.['browser.headed'] !== '0');
   const [browserDomains, setBrowserDomains] = useState(data?.settings?.['browser.domains'] ?? '');
   const endpoints: Endpoints | undefined = data.endpoints;
@@ -106,11 +118,88 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
 
   useEffect(() => { setBrowserHeaded(data?.settings?.['browser.headed'] !== '0'); }, [data?.settings?.['browser.headed']]);
 
+  useEffect(() => {
+    void (async () => {
+      try { setFeedbackCfg(await api()('feedback:config')); } catch { /* no IPC (mobile companion) */ }
+    })();
+  }, []);
+
+  const feedbackErrorText = (err: unknown) => {
+    const raw = String(err instanceof Error ? err.message : err);
+    if (raw.includes('FEEDBACK_NOT_CONFIGURED')) return t('feedback.errNotConfigured');
+    if (raw.includes('FEEDBACK_CATEGORY_REQUIRED')) return t('feedback.errCategory');
+    if (raw.includes('FEEDBACK_MESSAGE_REQUIRED')) return t('feedback.errMessage');
+    if (raw.includes('FEEDBACK_MESSAGE_TOO_LONG')) return t('feedback.errTooLong');
+    if (raw.includes('FEEDBACK_NETWORK') || raw.includes('FEEDBACK_HTTP')) return t('feedback.errSend');
+    return raw;
+  };
+
+  const sendFeedback = async () => {
+    if (feedbackCategory !== 'bug' && feedbackCategory !== 'suggestion') {
+      setFeedbackResult({ ok: false, text: t('feedback.errCategory') });
+      return;
+    }
+    const message = feedbackMessage.trim();
+    if (!message) {
+      setFeedbackResult({ ok: false, text: t('feedback.errMessage') });
+      return;
+    }
+    if (feedbackCfg && !feedbackCfg.configured) {
+      setFeedbackResult({ ok: false, text: t('feedback.errNotConfigured') });
+      return;
+    }
+    setFeedbackBusy(true);
+    setFeedbackResult(null);
+    try {
+      await api()('feedback:send', { category: feedbackCategory, message });
+      setFeedbackMessage('');
+      setFeedbackResult({ ok: true, text: t('feedback.sent') });
+    } catch (err) {
+      setFeedbackResult({ ok: false, text: feedbackErrorText(err) });
+    } finally {
+      setFeedbackBusy(false);
+    }
+  };
+
   const refreshUsage = async () => {
     try { setUsage(await api()('usage:summary')); } catch { /* no IPC */ }
   };
 
   useEffect(() => { void refreshUsage(); }, []);
+
+  const refreshAccounts = async () => {
+    try { setSiteAccounts(await api()('accounts:list')); } catch { /* no IPC (mobile companion) */ }
+  };
+
+  useEffect(() => { void refreshAccounts(); }, []);
+
+  const saveAccount = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const f = new FormData(e.currentTarget);
+    try {
+      await api()('accounts:save', {
+        id: editingAccount?.id,
+        name: String(f.get('name') || ''),
+        site: String(f.get('site') || ''),
+        loginUrl: String(f.get('loginUrl') || ''),
+        username: String(f.get('username') || ''),
+        password: String(f.get('password') || ''),
+        notes: String(f.get('notes') || '')
+      });
+      setEditingAccount(null);
+      accountFormRef.current?.reset();
+      await refreshAccounts();
+      setNotice(t('set.accountSaved'));
+    } catch (err) { setNotice(String(err instanceof Error ? err.message : err)); }
+  };
+
+  const deleteAccount = async (id: string) => {
+    try {
+      await api()('accounts:delete', { id });
+      if (editingAccount?.id === id) setEditingAccount(null);
+      await refreshAccounts();
+    } catch (err) { setNotice(String(err instanceof Error ? err.message : err)); }
+  };
 
   const refreshBrowser = async () => {
     try { setBrowserInfo(await api()('browser:status')); } catch { /* no IPC */ }
@@ -131,7 +220,7 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
     const f = new FormData(e.currentTarget);
     const values: [string, string][] = [
       ['agent.maxTokens', String(f.get('maxTokens') || '8192')],
-      ['agent.maxRounds', String(f.get('maxRounds') || '12')],
+      ['agent.maxRounds', String(f.get('maxRounds') || '16')],
       ['agent.verifyCommand', String(f.get('verifyCommand') || '')],
       ['agent.nativeTools', f.get('nativeTools') ? '1' : '0'],
       ['agent.sandbox', String(f.get('sandbox') || 'auto')],
@@ -606,8 +695,10 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
     ['agent', t('set.agent'), 'code'],
     ['websearch', t('set.websearch'), 'globe'],
     ['browser', t('browser.settings'), 'search'],
+    ['accounts', t('set.accounts'), 'shield'],
     ['usage', t('set.usage'), 'chart'],
     ['logs', t('set.logs'), 'edit'],
+    ['feedback', t('feedback.title'), 'chat'],
     ['update', t('set.update'), 'clock']
   ];
 
@@ -653,14 +744,17 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
                     <select
                       className="select mini"
                       value={theme}
-                      onChange={(e) => onThemeChange?.(e.target.value as 'dark' | 'light' | 'claude-dark' | 'claude-light' | 'gpt-dark' | 'gpt-light')}
+                      onChange={(e) => onThemeChange?.(e.target.value as 'dark' | 'light' | 'claude-dark' | 'claude-light' | 'gpt-dark' | 'gpt-light' | 'material-dark' | 'material-light' | 'cli')}
                     >
+                      <option value="material-dark">{t('set.themeMaterialDark')}</option>
+                      <option value="material-light">{t('set.themeMaterialLight')}</option>
                       <option value="dark">{t('set.themeDefaultDark')}</option>
                       <option value="light">{t('set.themeDefaultLight')}</option>
                       <option value="claude-dark">{t('set.themeClaudeDark')}</option>
                       <option value="claude-light">{t('set.themeClaudeLight')}</option>
                       <option value="gpt-dark">{t('set.themeGptDark')}</option>
                       <option value="gpt-light">{t('set.themeGptLight')}</option>
+                      <option value="cli">{t('set.themeCli')}</option>
                     </select>
                   </div>
                   <label className="check-item" title={t('set.amoledSub')}>
@@ -684,6 +778,44 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
                     <span className="card-sub" style={{ fontSize: 10.5 }}>{t('set.languageInstall')}</span>
                   </div>
                 </div>
+                {theme?.startsWith('material') && (
+                  <div className="material-palette" title={t('set.materialColorSub')}>
+                    <span className="material-palette-label">{t('set.materialColor')}</span>
+                    <button
+                      type="button"
+                      className={`material-swatch material-swatch-default ${!materialColor ? 'active' : ''}`}
+                      title={t('set.materialColorDefault')}
+                      aria-label={t('set.materialColorDefault')}
+                      onClick={() => onMaterialColorChange?.('')}
+                    />
+                    {MATERIAL_SEEDS.map((seed) => {
+                      const active = materialColor?.toLowerCase() === seed.hex;
+                      return (
+                        <button
+                          key={seed.id}
+                          type="button"
+                          className={`material-swatch ${active ? 'active' : ''}`}
+                          style={{ background: seed.hex }}
+                          title={t(`set.materialColor_${seed.id}`)}
+                          aria-label={t(`set.materialColor_${seed.id}`)}
+                          onClick={() => onMaterialColorChange?.(seed.hex)}
+                        />
+                      );
+                    })}
+                    <label
+                      className={`material-custom ${materialColor && !MATERIAL_SEEDS.some((s) => s.hex === materialColor.toLowerCase()) ? 'active' : ''}`}
+                      title={t('set.materialColorCustom')}
+                    >
+                      <input
+                        type="color"
+                        value={materialColor || '#6750a4'}
+                        aria-label={t('set.materialColorCustom')}
+                        onChange={(e) => onMaterialColorChange?.(e.target.value)}
+                      />
+                      <span>{t('set.materialColorCustom')}</span>
+                    </label>
+                  </div>
+                )}
               </section>
 
               <section className="card" id="set-connections" hidden={section !== 'connections'}>
@@ -1143,7 +1275,7 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
                   </label>
                   <label style={{ display: 'grid', gap: 6, fontSize: 12 }}>
                     {t('set.maxRounds')}
-                    <input className="field" type="number" name="maxRounds" min={2} max={40} defaultValue={data?.settings?.['agent.maxRounds'] ?? '12'} />
+                    <input className="field" type="number" name="maxRounds" min={2} max={40} defaultValue={data?.settings?.['agent.maxRounds'] ?? '16'} />
                   </label>
                 </div>
                 <label style={{ display: 'grid', gap: 6, fontSize: 12 }}>
@@ -1291,6 +1423,67 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
               </div>
             </div>
 
+            <div className="card" id="set-accounts" hidden={section !== 'accounts'} onMouseEnter={() => { if (!siteAccounts.length) void refreshAccounts(); }}>
+              <h2>{t('set.accounts')}</h2>
+              <p className="card-sub">{t('set.accountsSub')}</p>
+              <form className="form" ref={accountFormRef} onSubmit={saveAccount} key={editingAccount?.id ?? 'new'}>
+                <div className="form-row">
+                  <label>{t('set.accountName')}
+                    <input className="field" name="name" required placeholder={t('set.accountNamePlaceholder')} defaultValue={editingAccount?.name ?? ''} />
+                  </label>
+                  <label>{t('set.accountSite')}
+                    <input className="field" name="site" required placeholder={t('set.accountSitePlaceholder')} defaultValue={editingAccount?.site ?? ''} />
+                  </label>
+                </div>
+                <label>{t('set.accountLoginUrl')}
+                  <input className="field" name="loginUrl" placeholder={t('set.accountLoginUrlPlaceholder')} defaultValue={editingAccount?.login_url ?? ''} />
+                </label>
+                <div className="form-row">
+                  <label>{t('set.accountUsername')}
+                    <input className="field" name="username" required autoComplete="off" defaultValue={editingAccount?.username ?? ''} />
+                  </label>
+                  <label>{t('set.accountPassword')}
+                    <input className="field" name="password" type="password" autoComplete="new-password" required={!editingAccount} placeholder={editingAccount ? t('set.accountPasswordKeep') : ''} />
+                  </label>
+                </div>
+                <label>{t('set.accountNotes')}
+                  <input className="field" name="notes" defaultValue={editingAccount?.notes ?? ''} />
+                </label>
+                <div className="form-actions">
+                  <button className="btn btn-primary">{editingAccount ? t('set.accountUpdate') : t('set.accountSave')}</button>
+                  {editingAccount && (
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      onClick={() => { setEditingAccount(null); accountFormRef.current?.reset(); }}
+                    >{t('set.cancel')}</button>
+                  )}
+                </div>
+              </form>
+              <div className="connection-list">
+                {siteAccounts.map((account) => (
+                  <div className="connection-row" key={account.id}>
+                    <div className="meta">
+                      <div className="name">{account.name} <span className="status-chip">{account.site}</span></div>
+                      <div className="sub">
+                        {account.username}{account.login_url ? ` · ${account.login_url}` : ''}{account.notes ? ` · ${account.notes}` : ''}
+                      </div>
+                    </div>
+                    <button
+                      className="text-btn"
+                      onClick={() => {
+                        setEditingAccount(account);
+                        document.getElementById('set-accounts')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                      }}
+                    >{t('set.edit')}</button>
+                    <button className="text-btn danger" onClick={() => { void deleteAccount(account.id); }}>{t('set.delete')}</button>
+                  </div>
+                ))}
+                {!siteAccounts.length && <p className="card-sub">{t('set.noAccounts')}</p>}
+              </div>
+              <p className="card-sub" style={{ marginTop: 8 }}>{t('set.accountHint')}</p>
+            </div>
+
             <div className="card" id="set-logs" hidden={section !== 'logs'} onMouseEnter={() => { if (!logInfo || !logTail) void refreshLogs(); }}>
               <h2>{t('set.logs')}</h2>
               <p className="card-sub">{t('set.logsSub')}</p>
@@ -1332,6 +1525,57 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
               {debugExplain && <pre className="skill-preview log-preview">{debugExplain}</pre>}
               <pre className="skill-preview log-preview">{logTail || t('set.logsEmpty')}</pre>
               <p className="card-sub" style={{ marginTop: 8 }}>{t('set.logsHint')}</p>
+            </div>
+            <div className="card" id="set-feedback" hidden={section !== 'feedback'}>
+              <h2>{t('feedback.title')}</h2>
+              <p className="card-sub">{t('feedback.sub')}</p>
+              {feedbackCfg && !feedbackCfg.configured && (
+                <div className="notice error" style={{ marginBottom: 10 }}>{t('feedback.notConfigured')}</div>
+              )}
+              <div className="form">
+                <div>
+                  <span className="field-label">{t('feedback.category')}</span>
+                  <div className="form-actions" role="group" aria-label={t('feedback.category')}>
+                    <button
+                      type="button"
+                      className={`btn ${feedbackCategory === 'bug' ? 'btn-primary' : ''}`}
+                      aria-pressed={feedbackCategory === 'bug'}
+                      onClick={() => { setFeedbackCategory('bug'); setFeedbackResult(null); }}
+                    >{t('feedback.categoryBug')}</button>
+                    <button
+                      type="button"
+                      className={`btn ${feedbackCategory === 'suggestion' ? 'btn-primary' : ''}`}
+                      aria-pressed={feedbackCategory === 'suggestion'}
+                      onClick={() => { setFeedbackCategory('suggestion'); setFeedbackResult(null); }}
+                    >{t('feedback.categorySuggestion')}</button>
+                  </div>
+                </div>
+                <label>{t('feedback.message')}
+                  <textarea
+                    className="field"
+                    rows={5}
+                    maxLength={4000}
+                    value={feedbackMessage}
+                    placeholder={t('feedback.messagePlaceholder')}
+                    onChange={(e) => { setFeedbackMessage(e.target.value); setFeedbackResult(null); }}
+                  />
+                </label>
+                <p className="card-sub" style={{ marginTop: 0 }}>
+                  {t('feedback.techInfo')}{' '}
+                  {`v${feedbackCfg?.version ?? data.version ?? '—'} · ${feedbackCfg?.platform ?? '—'} · ${new Date().toLocaleDateString(lang === 'fr' ? 'fr-FR' : 'en-US')}`}
+                </p>
+                <div className="form-actions">
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={!feedbackCategory || !feedbackMessage.trim() || feedbackBusy || feedbackCfg?.configured === false}
+                    onClick={() => { void sendFeedback(); }}
+                  >{feedbackBusy ? t('feedback.sending') : t('feedback.send')}</button>
+                </div>
+                {feedbackResult && (
+                  <div className={`notice ${feedbackResult.ok ? '' : 'error'}`}>{feedbackResult.text}</div>
+                )}
+              </div>
             </div>
             <div className="card" id="set-update" hidden={section !== 'update'}>
               <h2>{t('set.update')}</h2>

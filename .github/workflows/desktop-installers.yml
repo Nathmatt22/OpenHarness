@@ -15,6 +15,11 @@ on:
       - '.github/workflows/desktop-installers.yml'
       - '.github/workflows/release.yml'
   workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to fill in (leave empty for the version in package.json)'
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -36,9 +41,10 @@ jobs:
       - id: resolve
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REQUESTED_TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
-          tag="v$(node -p "require('./package.json').version")"
+          tag="${REQUESTED_TAG:-v$(node -p "require('./package.json').version")}"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           # The Android job publishes the release a few minutes after this push.
           for attempt in $(seq 1 40); do
@@ -54,7 +60,7 @@ jobs:
           names="$(node -e "console.log(require('./release.json').assets.map(a => a.name).join('\n'))")"
           echo "assets already on $tag:"
           echo "$names"
-          if echo "$names" | grep -q '\.exe$' && echo "$names" | grep -q '\.AppImage$' && echo "$names" | grep -q '\.dmg$'; then
+          if echo "$names" | grep -q '\.exe$' && echo "$names" | grep -q '\.AppImage$' && echo "$names" | grep -q -- '-x64\.dmg$' && echo "$names" | grep -q -- '-arm64\.dmg$'; then
             echo "needed=false" >> "$GITHUB_OUTPUT"
             echo "Desktop installers already attached: nothing to do."
           else
@@ -72,20 +78,20 @@ jobs:
         include:
           - os: windows-latest
             label: Windows installer
-            command: build:win
+            build: npm run build:win
             asset: release/*.exe
           - os: ubuntu-latest
             label: Linux AppImage
-            command: build:linux
+            build: npm run build:linux
             asset: release/*.AppImage
-          - os: macos-latest
-            label: macOS dmg (Intel x64)
-            command: build:mac:x64
-            asset: release/*-x64.dmg
-          - os: macos-latest
-            label: macOS dmg (Apple Silicon arm64)
-            command: build:mac:arm64
-            asset: release/*-arm64.dmg
+          # Both dmgs are built on one Intel runner. GitHub's arm64 macOS
+          # runners are often capacity-constrained and leave jobs queued until
+          # they are cancelled; the Intel runner can cross-build arm64 and
+          # keeps the two architectures in the same job.
+          - os: macos-26-intel
+            label: macOS dmgs (Intel x64 and Apple Silicon arm64)
+            build: npm run build:mac:x64 && npm run build:mac:arm64
+            asset: release/*-x64.dmg release/*-arm64.dmg
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -99,7 +105,7 @@ jobs:
 
       - run: npm test
 
-      - run: npm run ${{ matrix.command }}
+      - run: ${{ matrix.build }}
 
       - name: Attach the installer to the release
         shell: bash

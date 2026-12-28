@@ -35,6 +35,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,7 +46,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -54,6 +57,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import io.openharness.mobile.ui.AppViewModel
 import io.openharness.mobile.ui.BrandBlock
 import io.openharness.mobile.ui.ChatScreen
+import io.openharness.mobile.ui.CodeScreen
 import io.openharness.mobile.ui.ClaudeSidebar
 import io.openharness.mobile.ui.ClaudeTopbar
 import io.openharness.mobile.ui.Eyebrow
@@ -64,12 +68,16 @@ import io.openharness.mobile.ui.HarnessIcons
 import io.openharness.mobile.ui.RemoteScreen
 import io.openharness.mobile.ui.Screen
 import io.openharness.mobile.ui.SettingsScreen
+import io.openharness.mobile.ui.StudyScreen
 import io.openharness.mobile.ui.TeamScreen
 import io.openharness.mobile.ui.theme.HarnessTheme
 import io.openharness.mobile.ui.theme.LocalTokens
 import io.openharness.mobile.ui.theme.ThemeStyle
 import io.openharness.mobile.ui.theme.Tokens
+import androidx.core.view.WindowCompat
 import kotlinx.coroutines.launch
+import io.openharness.mobile.ui.theme.shape
+import io.openharness.mobile.ui.theme.circleShape
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -82,13 +90,26 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun HarnessApp(vm: AppViewModel = viewModel()) {
     val state by vm.state.collectAsState()
-    HarnessTheme(light = state.light, style = state.theme, amoled = state.amoled) {
+    HarnessTheme(light = state.light, style = state.theme, amoled = state.amoled, materialColor = state.materialColor) {
         val tokens = LocalTokens.current
+        // Material 3 system bars follow the active palette, dark or light.
+        val view = LocalView.current
+        SideEffect {
+            val window = (view.context as? android.app.Activity)?.window ?: return@SideEffect
+            window.statusBarColor = tokens.bg.toArgb()
+            window.navigationBarColor = tokens.bg.toArgb()
+            val lightBars = state.light && state.theme != ThemeStyle.CLI
+            WindowCompat.getInsetsController(window, view).apply {
+                isAppearanceLightStatusBars = lightBars
+                isAppearanceLightNavigationBars = lightBars
+            }
+        }
         val drawer = rememberDrawerState(DrawerValue.Closed)
         val scope = rememberCoroutineScope()
         val appContext = LocalContext.current
         var pendingFolders by remember { mutableStateOf(listOf<String>()) }
         var pendingTeamId by remember { mutableStateOf<String?>(null) }
+        var pendingCodeFolder by remember { mutableStateOf(false) }
 
         val folderPicker = rememberLauncherForActivityResult(
             ActivityResultContracts.OpenDocumentTree()
@@ -100,11 +121,16 @@ private fun HarnessApp(vm: AppViewModel = viewModel()) {
                     )
                 }
                 val target = pendingTeamId
-                if (target != null) {
-                    vm.addFolderToTeam(target, uri.toString())
-                } else {
-                    pendingFolders = (pendingFolders + uri.toString()).distinct()
+                when {
+                    pendingCodeFolder -> {
+                        pendingCodeFolder = false
+                        vm.setCodeWizardFolder(uri.toString())
+                    }
+                    target != null -> vm.addFolderToTeam(target, uri.toString())
+                    else -> pendingFolders = (pendingFolders + uri.toString()).distinct()
                 }
+            } else {
+                pendingCodeFolder = false
             }
         }
 
@@ -129,7 +155,7 @@ private fun HarnessApp(vm: AppViewModel = viewModel()) {
                     when (state.theme) {
                         ThemeStyle.CLAUDE -> ClaudeSidebar(state, vm, close)
                         ThemeStyle.GPT -> GptSidebar(state, vm, close)
-                        ThemeStyle.HARNESS -> Sidebar(state, vm, close)
+                        ThemeStyle.HARNESS, ThemeStyle.MATERIAL, ThemeStyle.CLI -> Sidebar(state, vm, close)
                     }
                 }
             }
@@ -146,11 +172,16 @@ private fun HarnessApp(vm: AppViewModel = viewModel()) {
                         onMenu = { scope.launch { drawer.open() } },
                         onNewChat = { vm.newChat() }
                     )
-                    ThemeStyle.HARNESS -> Topbar(state, vm, onMenu = { scope.launch { drawer.open() } })
+                    ThemeStyle.HARNESS, ThemeStyle.MATERIAL, ThemeStyle.CLI -> Topbar(state, vm, onMenu = { scope.launch { drawer.open() } })
                 }
                 Box(Modifier.fillMaxWidth().weight(1f)) {
                     when (state.screen) {
                         Screen.CHAT -> ChatScreen(state, vm)
+                        Screen.CODE -> CodeScreen(state, vm, onPickFolder = {
+                            pendingCodeFolder = true
+                            folderPicker.launch(null)
+                        })
+                        Screen.STUDY -> StudyScreen(state, vm)
                         Screen.TEAM -> TeamScreen(state, vm)
                         Screen.REMOTE -> RemoteScreen(state, vm)
                         Screen.SETTINGS -> SettingsScreen(
@@ -178,12 +209,16 @@ private fun Topbar(state: io.openharness.mobile.ui.UiState, vm: AppViewModel, on
     val connection = state.data.connections.firstOrNull()
     val title = when (state.screen) {
         Screen.SETTINGS -> vm.t("top.settings")
+        Screen.STUDY -> vm.t("study.pageTitle")
+        Screen.CODE -> vm.t("code.pageTitle")
         Screen.TEAM -> vm.t("top.team")
         Screen.REMOTE -> vm.t("top.remote")
         else -> if (state.teamMode) vm.t("tchat.title") else agent?.name ?: "OpenHarness"
     }
     val subtitle = when (state.screen) {
         Screen.SETTINGS -> vm.t("set.lede")
+        Screen.STUDY -> vm.t("study.topSub")
+        Screen.CODE -> state.codeProjects.firstOrNull { it.id == state.activeCodeProjectId }?.name ?: vm.t("code.pageSub")
         Screen.TEAM -> vm.t("team.eyebrow")
         Screen.REMOTE -> vm.t("top.remote")
         else -> connection?.let { "${it.name} · ${it.model}" } ?: vm.t("top.noConnectionApi")
@@ -204,7 +239,7 @@ private fun Topbar(state: io.openharness.mobile.ui.UiState, vm: AppViewModel, on
             Box(
                 Modifier
                     .size(40.dp)
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(if (tokens.material) tokens.circleShape else tokens.shape(10.dp))
                     .clickable { onMenu() },
                 contentAlignment = Alignment.Center
             ) {
@@ -228,7 +263,7 @@ private fun Topbar(state: io.openharness.mobile.ui.UiState, vm: AppViewModel, on
                 Box(
                     Modifier
                         .size(40.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(if (tokens.material) tokens.circleShape else tokens.shape(10.dp))
                         .clickable { vm.newChat() },
                     contentAlignment = Alignment.Center
                 ) {
@@ -241,7 +276,7 @@ private fun Topbar(state: io.openharness.mobile.ui.UiState, vm: AppViewModel, on
             Box(
                 Modifier
                     .size(40.dp)
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(if (tokens.material) tokens.circleShape else tokens.shape(10.dp))
                     .clickable { vm.go(Screen.SETTINGS) },
                 contentAlignment = Alignment.Center
             ) {
@@ -280,10 +315,23 @@ private fun Sidebar(state: io.openharness.mobile.ui.UiState, vm: AppViewModel, c
             onClick = { vm.newChat(); close() },
             modifier = Modifier.fillMaxWidth()
         )
+        Spacer(Modifier.height(8.dp))
+        HarnessButton(
+            vm.t("code.newProject"), tokens,
+            icon = HarnessIcons.of("code"),
+            onClick = { vm.openCodeWizard(); close() },
+            modifier = Modifier.fillMaxWidth()
+        )
         Spacer(Modifier.height(18.dp))
 
         SideNavItem(vm.t("side.chat"), "chat", soloActive, tokens) {
             vm.go(Screen.CHAT); close()
+        }
+        SideNavItem(vm.t("side.code"), "code", state.screen == Screen.CODE, tokens) {
+            vm.go(Screen.CODE); close()
+        }
+        SideNavItem(vm.t("side.study"), "study", state.screen == Screen.STUDY, tokens) {
+            vm.go(Screen.STUDY); close()
         }
         SideNavItem(vm.t("side.team"), "workflow", state.screen == Screen.TEAM, tokens) {
             vm.go(Screen.TEAM); close()
@@ -305,7 +353,7 @@ private fun Sidebar(state: io.openharness.mobile.ui.UiState, vm: AppViewModel, c
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(vertical = 1.dp)
-                    .clip(RoundedCornerShape(9.dp))
+                    .clip(tokens.shape(if (tokens.material) 16.dp else 9.dp))
                     .background(if (active) tokens.surface2 else Color.Transparent)
                     .clickable { vm.selectAgent(agent.id); close() }
                     .padding(horizontal = 10.dp, vertical = 9.dp)
@@ -347,14 +395,16 @@ private fun Sidebar(state: io.openharness.mobile.ui.UiState, vm: AppViewModel, c
         if (state.data.conversations.isEmpty()) {
             Text(vm.t("side.noConversations"), color = tokens.text3, fontSize = 11.5.sp)
         }
+        val codeConvIds = state.codeProjects.map { it.conversationId }.toSet()
         state.data.conversations.take(30).forEach { conversation ->
             val active = conversation.id == state.conversationId
+            val isCode = conversation.id in codeConvIds
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(vertical = 1.dp)
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(tokens.shape(if (tokens.material) 20.dp else 8.dp))
                     .background(if (active) tokens.surface2 else Color.Transparent)
                     .combinedClickable(
                         onClick = { vm.openConversation(conversation.id) },
@@ -363,8 +413,8 @@ private fun Sidebar(state: io.openharness.mobile.ui.UiState, vm: AppViewModel, c
                     .padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp)
             ) {
                 Icon(
-                    HarnessIcons.of("chat"), contentDescription = null,
-                    tint = tokens.text3, modifier = Modifier.size(12.dp)
+                    HarnessIcons.of(if (isCode) "code" else "chat"), contentDescription = if (isCode) vm.t("code.codeTag") else null,
+                    tint = if (isCode) tokens.accent else tokens.text3, modifier = Modifier.size(12.dp)
                 )
                 Spacer(Modifier.width(9.dp))
                 Text(
@@ -373,10 +423,17 @@ private fun Sidebar(state: io.openharness.mobile.ui.UiState, vm: AppViewModel, c
                     maxLines = 1,
                     modifier = Modifier.weight(1f)
                 )
+                if (isCode) {
+                    Text(
+                        vm.t("code.codeTag"), color = tokens.accent, fontSize = 9.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Spacer(Modifier.width(4.dp))
+                }
                 Box(
                     Modifier
                         .size(24.dp)
-                        .clip(RoundedCornerShape(6.dp))
+                        .clip(tokens.shape(6.dp))
                         .clickable { vm.deleteConversation(conversation.id) },
                     contentAlignment = Alignment.Center
                 ) {
@@ -397,7 +454,7 @@ private fun Sidebar(state: io.openharness.mobile.ui.UiState, vm: AppViewModel, c
             Box(
                 Modifier
                     .size(8.dp)
-                    .clip(CircleShape)
+                    .clip(tokens.circleShape)
                     .background(if (connection != null) tokens.ok else tokens.danger)
             )
             Spacer(Modifier.width(8.dp))
@@ -410,7 +467,7 @@ private fun Sidebar(state: io.openharness.mobile.ui.UiState, vm: AppViewModel, c
         Box(
             Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(8.dp))
+                .clip(tokens.shape(if (tokens.material) 20.dp else 8.dp))
                 .clickable { vm.toggleTheme() }
                 .padding(horizontal = 10.dp, vertical = 8.dp)
         ) {
@@ -456,7 +513,7 @@ private fun SideNavItem(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 1.dp)
-            .clip(RoundedCornerShape(8.dp))
+            .clip(tokens.shape(if (tokens.material) 20.dp else 8.dp))
             .background(if (active) tokens.accentSoft else Color.Transparent)
             .clickable { onClick() }
             .padding(horizontal = 10.dp, vertical = 10.dp),

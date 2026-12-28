@@ -1,3 +1,6 @@
+import type { StudyKind, StudyMaterial } from '../../shared/study';
+export type { StudyKind, StudyMaterial } from '../../shared/study';
+
 export interface Agent { id: string; name: string; description: string; instructions: string; icon: string; tools: string; custom: number; }
 export interface Connection { id: string; name: string; type: string; base_url: string; model: string; models?: string[]; created_at: string; }
 export interface Conversation { id: string; title: string; agent_id: string; connection_id: string | null; model?: string | null; team_id?: string | null; folder_id?: string | null; project_path?: string | null; created_at: string; }
@@ -6,6 +9,8 @@ export interface SearchProviderInfo { id: string; label: string; endpoint: strin
 export interface SearchConfig { providers: SearchProviderInfo[]; provider: string; hasKey: boolean; }
 /** One per-turn file checkpoint shown in a chat. */
 export interface CheckpointInfo { id: string; label: string; created_at: string; files: number; skipped: number; reverted: boolean; }
+/** A saved site login the agent may use (the password never leaves the main process). */
+export interface SiteAccount { id: string; name: string; site: string; login_url: string; username: string; notes: string; hasPassword: boolean; created_at: string; }
 /** Agent browser window state. */
 export interface BrowserStatus { open: boolean; visible: boolean; url: string; title: string; }
 /** Human handoff requested by the agent browser (captcha, login…). */
@@ -74,6 +79,11 @@ export interface SkillInfo {
 }
 
 export interface SkillSource { source: string; dir: string; exists: boolean; }
+/** One entry of the code-mode file panel. */
+export interface ProjectEntry { path: string; folder: boolean; }
+/** One command run in the code-mode terminal. */
+export interface TerminalRun { command: string; output: string; isError: boolean; }
+
 /** Local debug journal exposed in settings. */
 export interface DebugLogInfo { enabled: boolean; path: string; exists: boolean; size: number; }
 
@@ -102,11 +112,17 @@ export interface Invoke {
   (channel: 'conversation:setProject', data: { id: string; projectPath: string | null; agentId?: string }): Promise<boolean>;
   (channel: 'conversation:setModel', data: { id: string; connectionId?: string | null; model?: string | null }): Promise<boolean>;
   (channel: 'project:pick'): Promise<string | null>;
+  (channel: 'project:files', data: { path: string }): Promise<ProjectEntry[]>;
+  (channel: 'project:read', data: { path: string; relative: string }): Promise<string>;
+  (channel: 'project:run', data: { path: string; command: string }): Promise<{ output: string; isError: boolean }>;
   (channel: 'checkpoints:list', data: { conversationId: string }): Promise<CheckpointInfo[]>;
   (channel: 'checkpoints:revert', data: { id: string }): Promise<{ restored: number; deleted: number; skipped: number }>;
   (channel: 'search:config'): Promise<SearchConfig>;
   (channel: 'search:save', data: { provider: string; apiKey?: string; clearKey?: boolean }): Promise<{ provider: string; hasKey: boolean }>;
   (channel: 'search:test', data: { provider: string; apiKey?: string }): Promise<string>;
+  (channel: 'accounts:list'): Promise<SiteAccount[]>;
+  (channel: 'accounts:save', data: { id?: string; name: string; site: string; loginUrl?: string; username: string; password?: string; notes?: string }): Promise<{ id: string }>;
+  (channel: 'accounts:delete', data: { id: string }): Promise<boolean>;
   (channel: 'browser:status'): Promise<BrowserStatus>;
   (channel: 'browser:show'): Promise<BrowserStatus>;
   (channel: 'browser:hide'): Promise<BrowserStatus>;
@@ -136,6 +152,7 @@ export interface Invoke {
   (channel: 'folders:delete', data: { id: string }): Promise<boolean>;
   (channel: 'conversation:messages', data: { id: string }): Promise<ChatMessage[]>;
   (channel: 'chat:send', data: { conversationId: string; agentId: string; content: string; attachments?: Attachment[]; think?: boolean; connectionId?: string | null; model?: string | null }): Promise<{ content: string }>;
+  (channel: 'study:generate', data: { kind: StudyKind; topic: string; level?: string; count?: number; days?: number; notes?: string; attachments?: Attachment[]; connectionId?: string | null; lang?: 'fr' | 'en' }): Promise<{ material: StudyMaterial; model: string }>;
   (channel: 'chat:stop', data: { id: string }): Promise<boolean>;
   (channel: 'agent:save', data: { id?: string; name: string; description?: string; instructions: string }): Promise<{ id: string }>;
   (channel: 'agent:delete', data: { id: string }): Promise<boolean>;

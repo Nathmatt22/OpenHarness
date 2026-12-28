@@ -1,22 +1,28 @@
 package io.openharness.mobile.ui
 
 import android.app.Application
-import android.content.ContentValues
 import android.content.Context
+import android.net.Uri
 import android.os.Build
-import android.os.Environment
-import android.provider.MediaStore
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.openharness.mobile.BuildConfig
 import io.openharness.mobile.data.AppData
+import io.openharness.mobile.data.Attachment
+import io.openharness.mobile.data.AttachmentException
+import io.openharness.mobile.data.AttachmentReader
 import io.openharness.mobile.data.Automation
+import io.openharness.mobile.data.CodeProject
 import io.openharness.mobile.data.FolderListing
 import io.openharness.mobile.data.HarnessDb
 import io.openharness.mobile.data.Integration
 import io.openharness.mobile.data.Prompts
 import io.openharness.mobile.data.ProviderInput
 import io.openharness.mobile.data.SecretStore
+import io.openharness.mobile.data.Study
+import io.openharness.mobile.data.StudyItem
+import io.openharness.mobile.data.StudyKind
+import io.openharness.mobile.data.StudyParseException
 import io.openharness.mobile.data.Team
 import io.openharness.mobile.data.VeilleScheduler
 import io.openharness.mobile.net.IntegrationTarget
@@ -33,11 +39,12 @@ import io.openharness.mobile.net.RemoteMessage
 import io.openharness.mobile.net.RemoteServer
 import io.openharness.mobile.net.RemoteSnapshot
 import io.openharness.mobile.net.WireMessage
-import io.openharness.mobile.util.DebugLog
+import io.openharness.mobile.util.Design
 import io.openharness.mobile.util.I18n
 import io.openharness.mobile.util.Lang
 import io.openharness.mobile.ui.theme.ThemeStyle
 import io.openharness.mobile.util.Workspace
+import io.openharness.mobile.widget.WidgetStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -53,7 +60,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
-enum class Screen { CHAT, TEAM, REMOTE, SETTINGS }
+enum class Screen { CHAT, STUDY, CODE, TEAM, REMOTE, SETTINGS }
 
 /** State of the LAN remote-control server (another device drives the chat). */
 data class RemoteState(
@@ -119,6 +126,15 @@ data class PeerState(
     )
 }
 
+/** Study workspace: generated material, local history and staged files. */
+data class StudyState(
+    val attachments: List<Attachment> = emptyList(),
+    val busy: Boolean = false,
+    val error: String = "",
+    val current: StudyItem? = null,
+    val history: List<StudyItem> = emptyList()
+)
+
 data class UiState(
     val data: AppData = AppData(),
     val screen: Screen = Screen.CHAT,
@@ -127,6 +143,8 @@ data class UiState(
     val conversationId: String = "",
     val messages: List<io.openharness.mobile.data.ChatMessage> = emptyList(),
     val input: String = "",
+    /** Files picked for the next message (cleared once it is sent). */
+    val attachments: List<Attachment> = emptyList(),
     val streaming: String = "",
     val busy: Boolean = false,
     val error: String = "",
@@ -134,15 +152,10 @@ data class UiState(
     val light: Boolean = false,
     val lang: Lang = Lang.FR,
     val drawerOpen: Boolean = false,
-    val theme: ThemeStyle = ThemeStyle.HARNESS,
+    val theme: ThemeStyle = ThemeStyle.MATERIAL,
     val amoled: Boolean = false,
-    // optional “think before answering” mode (same setting as the desktop app)
-    val think: Boolean = false,
-    // local diagnostic journal (same idea as the desktop debug log)
-    val logEnabled: Boolean = true,
-    val logTail: String = "",
-    val logPath: String = "",
-    val logSize: Long = 0L,
+    /** Material You source colour (`#rrggbb`), empty = wallpaper / default palette. */
+    val materialColor: String = "",
     // automatic model mode: pick the strongest model the API serves
     val autoModel: Boolean = false,
     val autoPicked: String = "",
@@ -153,6 +166,8 @@ data class UiState(
     val modelsLoading: Boolean = false,
     // remote control from another device
     val remote: RemoteState = RemoteState(),
+    // revision sheets, quizzes, flashcards and study plans
+    val study: StudyState = StudyState(),
     // this device driving another one, from inside the app
     val peer: PeerState = PeerState(),
     // in-app update
@@ -164,12 +179,35 @@ data class UiState(
     val missionDone: String = "",
     val missionEvents: List<io.openharness.mobile.data.MissionEvent> = emptyList(),
     val workspace: List<FolderListing> = emptyList(),
+    // code mode: projects, creation wizard and the open project's panels
+    val codeProjects: List<CodeProject> = emptyList(),
+    val activeCodeProjectId: String = "",
+    val codeWizardOpen: Boolean = false,
+    val codeWizardStep: Int = 0,
+    val codeWizardFolder: String = "",
+    val codeWizardName: String = "",
+    val codeError: String = "",
+    val codeFiles: List<FolderListing> = emptyList(),
+    val codeFilesError: String = "",
+    val codeFilesOpen: Boolean = false,
+    val codeTerminalOpen: Boolean = false,
     // settings form feedback
     val testingId: String = "",
     val testResults: Map<String, Boolean> = emptyMap(),
     val integrationTesting: String = "",
     val ready: Boolean = false
 )
+
+/** Accepts `#rgb` / `#rrggbb` (shared `ui.materialColor` setting), returns lowercase `#rrggbb` or empty. */
+internal fun normalizeMaterialColor(value: String?): String {
+    val raw = value?.trim()?.removePrefix("#")?.lowercase() ?: return ""
+    val full = when (raw.length) {
+        3 -> raw.map { "$it$it" }.joinToString("")
+        6 -> raw
+        else -> return ""
+    }
+    return if (Regex("^[0-9a-f]{6}$").matches(full)) "#$full" else ""
+}
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
 
@@ -195,9 +233,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val modelKey = "chat.model"
     private val themeKey = "ui.theme"
     private val amoledKey = "ui.amoled"
-    private val thinkKey = "ui.think"
-    private val logKey = "debug.logging"
+    private val materialColorKey = "ui.materialColor"
     private val peerKey = "remote.address"
+    private val studyHistoryKey = "study.history.v1"
 
     init {
         viewModelScope.launch { load() }
@@ -205,8 +243,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ── app:init ────────────────────────────────────────────────────────────
     private suspend fun load() {
-        DebugLog.init(context)
         val data = db.appData()
+        val savedStudy = Study.decodeHistory(data.settings[studyHistoryKey])
         val stored = data.settings[langKey]
         val lang = when (stored) {
             "en" -> Lang.EN
@@ -216,7 +254,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val theme = when (data.settings[themeKey]) {
             "claude" -> ThemeStyle.CLAUDE
             "gpt" -> ThemeStyle.GPT
-            else -> ThemeStyle.HARNESS
+            "harness" -> ThemeStyle.HARNESS
+            "cli" -> ThemeStyle.CLI
+            else -> ThemeStyle.MATERIAL
         }
         _state.update {
             it.copy(
@@ -225,18 +265,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 lang = lang,
                 theme = theme,
                 amoled = data.settings[amoledKey] == "1",
-                think = data.settings[thinkKey] == "1",
-                logEnabled = data.settings[logKey] != "0",
-                logPath = DebugLog.path(),
-                logSize = DebugLog.size(),
+                materialColor = normalizeMaterialColor(data.settings[materialColorKey]),
                 autoModel = data.settings[autoKey] == "1",
                 manualModel = data.settings[modelKey].orEmpty(),
                 peer = it.peer.copy(address = data.settings[peerKey].orEmpty()),
+                study = it.study.copy(history = savedStudy),
+                codeProjects = db.codeProjects(),
+                activeCodeProjectId = it.activeCodeProjectId.takeIf { id -> db.codeProjects().any { p -> p.id == id } } ?: "",
                 agentId = it.agentId.ifEmpty { data.agents.firstOrNull()?.id ?: "" },
                 selectedTeamId = it.selectedTeamId.ifEmpty { data.teams.firstOrNull()?.id ?: "" }
             )
         }
-        DebugLog.enabled = data.settings[logKey] != "0"
         VeilleScheduler.sync(context, data.automations.any { it.enabled })
         refreshWorkspace()
         // One quiet check per launch: the card in Settings is the only UI.
@@ -250,6 +289,145 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun setNotice(message: String) = _state.update { it.copy(notice = message) }
     fun clearNotice() = _state.update { it.copy(notice = "") }
 
+    // ── code mode ──────────────────────────────────────────────────────────
+    private fun activeCodeProject(): CodeProject? {
+        val s = _state.value
+        return s.codeProjects.firstOrNull { it.id == s.activeCodeProjectId }
+    }
+
+    /** Code home: the “Nouveau projet” button and the list of code projects. */
+    fun openCodeHome() = _state.update {
+        it.copy(
+            screen = Screen.CODE, drawerOpen = false, error = "",
+            codeWizardOpen = false, codeError = "",
+            activeCodeProjectId = "", codeFiles = emptyList(), codeFilesError = "",
+            codeFilesOpen = false, codeTerminalOpen = false
+        )
+    }
+
+    fun openCodeWizard() = _state.update {
+        it.copy(
+            screen = Screen.CODE, drawerOpen = false, error = "",
+            codeWizardOpen = true, codeWizardStep = 0,
+            codeWizardFolder = "", codeWizardName = "", codeError = ""
+        )
+    }
+
+    fun cancelCodeWizard() = _state.update {
+        it.copy(codeWizardOpen = false, codeWizardStep = 0, codeWizardFolder = "", codeWizardName = "", codeError = "")
+    }
+
+    fun setCodeWizardFolder(uri: String) = _state.update {
+        val display = Workspace.display(uri)
+        it.copy(
+            codeWizardFolder = uri,
+            codeWizardStep = if (it.codeWizardStep == 0) 1 else it.codeWizardStep,
+            codeWizardName = if (it.codeWizardName.isBlank() && display.isNotBlank()) display else it.codeWizardName,
+            codeError = ""
+        )
+    }
+
+    fun setCodeWizardName(name: String) = _state.update { it.copy(codeWizardName = name.take(80), codeError = "") }
+
+    /** Moves between the three wizard steps; the name is required before confirming. */
+    fun setCodeWizardStep(step: Int) = _state.update {
+        val target = step.coerceIn(0, 2)
+        if (target > it.codeWizardStep && it.codeWizardStep == 1 && it.codeWizardName.trim().isEmpty()) {
+            it.copy(codeError = t("code.errorName"))
+        } else {
+            it.copy(codeWizardStep = target, codeError = "")
+        }
+    }
+
+    fun createCodeProject() = viewModelScope.launch {
+        val s = _state.value
+        val name = s.codeWizardName.trim().take(80)
+        if (name.isEmpty()) {
+            _state.update { it.copy(codeError = t("code.errorName")) }
+            return@launch
+        }
+        val agentId = s.agentId.ifEmpty { s.data.agents.firstOrNull()?.id.orEmpty() }
+        if (agentId.isEmpty()) {
+            _state.update { it.copy(codeError = t("code.errorAgent")) }
+            return@launch
+        }
+        val convId = db.createConversation(agentId, s.data.connections.firstOrNull()?.id, name)
+        val projectId = db.createCodeProject(name, s.codeWizardFolder, convId)
+        load()
+        _state.update {
+            it.copy(
+                screen = Screen.CODE, drawerOpen = false, conversationId = convId, messages = emptyList(),
+                input = "", attachments = emptyList(), streaming = "", busy = false, error = "",
+                activeCodeProjectId = projectId,
+                codeWizardOpen = false, codeWizardStep = 0, codeWizardFolder = "", codeWizardName = "",
+                codeError = "", codeFiles = emptyList(), codeFilesError = "",
+                codeFilesOpen = true, codeTerminalOpen = false
+            )
+        }
+        refreshCodeFiles()
+    }
+
+    fun openCodeProject(id: String) = viewModelScope.launch {
+        val project = _state.value.codeProjects.firstOrNull { it.id == id } ?: return@launch
+        val conv = _state.value.data.conversations.firstOrNull { it.id == project.conversationId }
+        _state.update {
+            it.copy(
+                screen = Screen.CODE, teamMode = false, drawerOpen = false, error = "",
+                conversationId = project.conversationId,
+                messages = db.messages(project.conversationId),
+                agentId = conv?.agentId ?: it.agentId,
+                streaming = "", activeCodeProjectId = project.id,
+                codeWizardOpen = false, codeError = "",
+                codeFiles = emptyList(), codeFilesError = "",
+                codeFilesOpen = true, codeTerminalOpen = false
+            )
+        }
+        refreshCodeFiles()
+    }
+
+    fun deleteCodeProject(id: String) = viewModelScope.launch {
+        val project = _state.value.codeProjects.firstOrNull { it.id == id } ?: return@launch
+        db.deleteConversation(project.conversationId)
+        if (_state.value.conversationId == project.conversationId) {
+            _state.update {
+                it.copy(
+                    conversationId = "", messages = emptyList(), activeCodeProjectId = "",
+                    codeFiles = emptyList(), codeFilesError = ""
+                )
+            }
+        }
+        load()
+    }
+
+    fun toggleCodeFiles() {
+        val open = !_state.value.codeFilesOpen
+        _state.update { it.copy(codeFilesOpen = open) }
+        if (open) refreshCodeFiles()
+    }
+
+    fun toggleCodeTerminal() = _state.update { it.copy(codeTerminalOpen = !it.codeTerminalOpen) }
+
+    /** Lists the chosen SAF folder (read-only). Empty folder = clear explanation in the panel. */
+    fun refreshCodeFiles() = viewModelScope.launch(Dispatchers.IO) {
+        val folder = activeCodeProject()?.folderUri.orEmpty()
+        if (folder.isEmpty()) {
+            _state.update { it.copy(codeFiles = emptyList(), codeFilesError = "") }
+            return@launch
+        }
+        val result = runCatching { Workspace.list(context, listOf(folder)) }
+        _state.update { current ->
+            result.fold(
+                onSuccess = { listing -> current.copy(codeFiles = listing, codeFilesError = "") },
+                onFailure = { e ->
+                    current.copy(
+                        codeFiles = emptyList(),
+                        codeFilesError = e.message?.takeIf { it.isNotBlank() } ?: t("code.filesReadOnly")
+                    )
+                }
+            )
+        }
+    }
+
     // ── navigation ──────────────────────────────────────────────────────────
     fun openDrawer() = _state.update { it.copy(drawerOpen = true) }
     fun closeDrawer() = _state.update { it.copy(drawerOpen = false) }
@@ -257,14 +435,25 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun toggleTheme() = _state.update { it.copy(light = !it.light) }
 
     fun go(screen: Screen) = _state.update {
-        it.copy(screen = screen, drawerOpen = false, teamMode = screen == Screen.TEAM, error = "")
+        it.copy(
+            screen = screen, drawerOpen = false, teamMode = screen == Screen.TEAM, error = "",
+            codeWizardOpen = if (screen == Screen.CODE) it.codeWizardOpen else false,
+            codeError = "",
+            // “Discuter” leaves code mode; the project stays in the list.
+            activeCodeProjectId = if (screen == Screen.CHAT) "" else it.activeCodeProjectId,
+            codeFiles = if (screen == Screen.CODE) it.codeFiles else emptyList(),
+            codeFilesError = if (screen == Screen.CODE) it.codeFilesError else "",
+            codeFilesOpen = if (screen == Screen.CODE) it.codeFilesOpen else false,
+            codeTerminalOpen = if (screen == Screen.CODE) it.codeTerminalOpen else false
+        )
     }
 
     fun selectAgent(id: String) {
         _state.update {
             it.copy(
                 agentId = id, teamMode = false, screen = Screen.CHAT, conversationId = "",
-                messages = emptyList(), streaming = "", error = "", drawerOpen = false
+                messages = emptyList(), streaming = "", error = "", drawerOpen = false,
+                activeCodeProjectId = "", codeWizardOpen = false, codeFiles = emptyList(), codeFilesError = ""
             )
         }
     }
@@ -272,31 +461,228 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun newChat() = _state.update {
         it.copy(
             teamMode = false, screen = Screen.CHAT, conversationId = "",
-            messages = emptyList(), streaming = "", error = "", drawerOpen = false
+            messages = emptyList(), attachments = emptyList(),
+            streaming = "", error = "", drawerOpen = false,
+            activeCodeProjectId = "", codeWizardOpen = false, codeFiles = emptyList(), codeFilesError = ""
         )
     }
 
     fun openConversation(id: String) = viewModelScope.launch {
         val conv = _state.value.data.conversations.firstOrNull { it.id == id }
+        val project = db.codeProjectForConversation(id)
         _state.update {
             it.copy(
-                screen = Screen.CHAT, teamMode = false, conversationId = id,
+                screen = if (project != null) Screen.CODE else Screen.CHAT,
+                teamMode = false, conversationId = id,
                 streaming = "", error = "", drawerOpen = false,
                 agentId = conv?.agentId ?: it.agentId,
-                messages = db.messages(id)
+                messages = db.messages(id),
+                activeCodeProjectId = project?.id ?: "",
+                codeWizardOpen = false, codeError = "",
+                codeFiles = emptyList(), codeFilesError = "",
+                codeFilesOpen = project != null,
+                codeTerminalOpen = false
             )
         }
+        if (project != null) refreshCodeFiles()
     }
 
     fun deleteConversation(id: String) = viewModelScope.launch {
         db.deleteConversation(id)
         if (_state.value.conversationId == id) {
-            _state.update { it.copy(conversationId = "", messages = emptyList()) }
+            _state.update {
+                it.copy(
+                    conversationId = "", messages = emptyList(),
+                    activeCodeProjectId = "", codeFiles = emptyList(), codeFilesError = ""
+                )
+            }
         }
         load()
     }
 
     fun setInput(text: String) = _state.update { it.copy(input = text) }
+
+    /**
+     * Reads the files the system picker returned, on a background thread, and
+     * adds them to the next message. Unsupported or oversized files are named
+     * in the notice; the rest still go through.
+     */
+    fun addAttachments(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val room = AttachmentReader.MAX_FILES - _state.value.attachments.size
+            if (room <= 0) {
+                setNotice(t("chat.attachmentLimit"))
+                return@launch
+            }
+            val added = mutableListOf<Attachment>()
+            val problems = mutableListOf<String>()
+            for (uri in uris.take(room)) {
+                try {
+                    added += AttachmentReader.read(context, uri)
+                } catch (e: AttachmentException) {
+                    problems += when (e.reason) {
+                        AttachmentException.Reason.TOO_LARGE ->
+                            t("chat.attachmentTooLarge", mapOf("name" to e.fileName))
+                        AttachmentException.Reason.UNSUPPORTED ->
+                            t("chat.attachmentUnsupported", mapOf("name" to e.fileName))
+                        AttachmentException.Reason.UNREADABLE ->
+                            t("chat.attachmentUnreadable", mapOf("name" to e.fileName))
+                    }
+                } catch (_: Throwable) {
+                    problems += t("chat.attachmentUnreadable")
+                }
+            }
+            if (added.isNotEmpty()) _state.update { it.copy(attachments = it.attachments + added) }
+            val notice = problems.firstOrNull()
+                ?: if (uris.size > room) t("chat.attachmentLimit") else ""
+            if (notice.isNotEmpty()) setNotice(notice)
+        }
+    }
+
+    fun removeAttachment(index: Int) = _state.update {
+        it.copy(attachments = it.attachments.filterIndexed { i, _ -> i != index })
+    }
+
+    fun clearAttachments() = _state.update { it.copy(attachments = emptyList()) }
+
+    // ── study workspace ─────────────────────────────────────────────────────
+    /** Reads picked files for the study form (same limits as chat attachments). */
+    fun addStudyAttachments(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val room = AttachmentReader.MAX_FILES - _state.value.study.attachments.size
+            if (room <= 0) {
+                _state.update { it.copy(study = it.study.copy(error = t("chat.attachmentLimit"))) }
+                return@launch
+            }
+            val added = mutableListOf<Attachment>()
+            val problems = mutableListOf<String>()
+            for (uri in uris.take(room)) {
+                try {
+                    added += AttachmentReader.read(context, uri)
+                } catch (e: AttachmentException) {
+                    problems += when (e.reason) {
+                        AttachmentException.Reason.TOO_LARGE ->
+                            t("chat.attachmentTooLarge", mapOf("name" to e.fileName))
+                        AttachmentException.Reason.UNSUPPORTED ->
+                            t("chat.attachmentUnsupported", mapOf("name" to e.fileName))
+                        AttachmentException.Reason.UNREADABLE ->
+                            t("chat.attachmentUnreadable", mapOf("name" to e.fileName))
+                    }
+                } catch (_: Throwable) {
+                    problems += t("chat.attachmentUnreadable")
+                }
+            }
+            val notice = problems.firstOrNull()
+                ?: if (uris.size > room) t("chat.attachmentLimit") else ""
+            _state.update {
+                it.copy(
+                    study = it.study.copy(
+                        attachments = if (added.isNotEmpty()) it.study.attachments + added else it.study.attachments,
+                        error = notice
+                    )
+                )
+            }
+        }
+    }
+
+    fun removeStudyAttachment(index: Int) = _state.update {
+        it.copy(study = it.study.copy(attachments = it.study.attachments.filterIndexed { i, _ -> i != index }))
+    }
+
+    fun clearStudyAttachments() = _state.update {
+        it.copy(study = it.study.copy(attachments = emptyList()))
+    }
+
+    fun openStudyItem(item: StudyItem) = _state.update {
+        it.copy(study = it.study.copy(current = item, error = "", attachments = emptyList()))
+    }
+
+    fun deleteStudyItem(id: String) = viewModelScope.launch {
+        val updated = _state.value.study.history.filterNot { it.id == id }
+        runCatching { db.setSetting(studyHistoryKey, Study.encodeHistory(updated)) }
+        _state.update { current ->
+            val cleared = current.study.current?.id == id
+            current.copy(
+                study = current.study.copy(
+                    history = updated,
+                    current = if (cleared) null else current.study.current
+                )
+            )
+        }
+    }
+
+    /**
+     * Real generation: the configured provider answers the strict JSON prompt,
+     * the answer is normalised by Study, then the material joins the local
+     * history (last 20, persisted in the settings table).
+     */
+    fun generateStudy(
+        kind: StudyKind,
+        topic: String,
+        level: String = "",
+        count: Int? = null,
+        days: Int? = null,
+        notes: String = "",
+        connectionId: String? = null
+    ) = viewModelScope.launch {
+        val s = _state.value
+        val cleanTopic = topic.trim().take(600)
+        if (cleanTopic.isEmpty() || s.study.busy) return@launch
+        val connection = connectionId?.let { id -> s.data.connections.firstOrNull { it.id == id } }
+            ?: s.data.connections.firstOrNull()
+        if (connection == null) {
+            _state.update { it.copy(study = it.study.copy(error = t("study.noConnection"))) }
+            return@launch
+        }
+        val files = s.study.attachments
+        _state.update { it.copy(study = it.study.copy(busy = true, error = "")) }
+        try {
+            val provider = providerForTurn(connection.id)
+            val langCode = if (s.lang == Lang.EN) "en" else "fr"
+            val prompt = Study.buildPrompt(
+                kind = kind,
+                topic = cleanTopic,
+                level = Study.normalizeLevel(level),
+                count = count ?: 10,
+                days = days ?: 7,
+                notes = notes,
+                lang = langCode
+            )
+            val raw = Providers.complete(
+                provider,
+                listOf(
+                    WireMessage("system", prompt.system),
+                    WireMessage("user", prompt.user, files)
+                ),
+                maxTokens = 8192
+            )
+            val material = Study.parseResponse(kind, raw)
+            val item = StudyItem(
+                id = "${System.currentTimeMillis()}-${java.util.UUID.randomUUID().toString().take(6)}",
+                createdAt = java.time.Instant.now().toString(),
+                topic = cleanTopic,
+                level = Study.normalizeLevel(level),
+                model = provider.model,
+                material = material
+            )
+            val history = (listOf(item) + _state.value.study.history).take(Study.HISTORY_LIMIT)
+            runCatching { db.setSetting(studyHistoryKey, Study.encodeHistory(history)) }
+            _state.update {
+                it.copy(study = it.study.copy(busy = false, error = "", current = item, history = history))
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            val message = if (e is StudyParseException) {
+                t(e.messageKey)
+            } else {
+                e.message?.takeIf { it.isNotBlank() } ?: t("study.errorJson")
+            }
+            _state.update { it.copy(study = it.study.copy(busy = false, error = message)) }
+        }
+    }
 
     fun setLang(lang: Lang) = viewModelScope.launch {
         _state.update { it.copy(lang = lang) }
@@ -309,6 +695,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             ThemeStyle.CLAUDE -> "claude"
             ThemeStyle.GPT -> "gpt"
             ThemeStyle.HARNESS -> "harness"
+            ThemeStyle.MATERIAL -> "material"
+            ThemeStyle.CLI -> "cli"
         }
         db.setSetting(themeKey, stored)
     }
@@ -319,115 +707,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         db.setSetting(amoledKey, if (enabled) "1" else "0")
     }
 
-    /** “Think before answering”, shared with the desktop setting (`ui.think`). */
-    fun toggleThink() = viewModelScope.launch {
-        val enabled = !_state.value.think
-        _state.update { it.copy(think = enabled) }
-        db.setSetting(thinkKey, if (enabled) "1" else "0")
-    }
-
-    /** Diagnostic journal: enable, refresh, clear and export. */
-    fun refreshLogs() {
-        _state.update {
-            it.copy(logPath = DebugLog.path(), logSize = DebugLog.size(), logTail = DebugLog.tail())
-        }
-    }
-
-    fun toggleLogs(enabled: Boolean) = viewModelScope.launch {
-        DebugLog.enabled = enabled
-        _state.update { it.copy(logEnabled = enabled) }
-        db.setSetting(logKey, if (enabled) "1" else "0")
-        DebugLog.write("debug", if (enabled) "enabled" else "disabled")
-        refreshLogs()
-    }
-
-    fun clearLogs() {
-        DebugLog.clear()
-        DebugLog.write("debug", "cleared")
-        refreshLogs()
-    }
-
-    fun exportLogs() = viewModelScope.launch(Dispatchers.IO) {
-        try {
-            val payload = JSONObject()
-                .put("format", "openharness.diagnostic")
-                .put("version", 1)
-                .put("exportedAt", java.time.Instant.now().toString())
-                .put("platform", "android")
-                .put("log", DebugLog.tail(2_000_000))
-                .toString(2)
-            val name = "openharness-diagnostic-${System.currentTimeMillis()}.json"
-            val saved = saveToDownloads(name, "application/json", payload)
-            _state.update { it.copy(notice = "✓ ${t("set.debugExported")} $saved") }
-        } catch (e: Throwable) {
-            _state.update { it.copy(notice = e.message ?: "Export impossible.") }
-        }
-    }
-
-    /**
-     * One conversation and all of its messages as JSON, written to Downloads
-     * (or the app's own Downloads folder on Android 9 and older).
-     */
-    fun exportConversation(id: String) = viewModelScope.launch(Dispatchers.IO) {
-        try {
-            val data = db.appData()
-            val conv = data.conversations.firstOrNull { it.id == id }
-                ?: throw IllegalStateException("Conversation introuvable.")
-            val messages = db.messages(id)
-            val root = JSONObject()
-                .put("format", "openharness.conversation")
-                .put("version", 1)
-                .put("exportedAt", java.time.Instant.now().toString())
-            val meta = JSONObject()
-                .put("id", conv.id)
-                .put("title", conv.title)
-                .put("agentId", conv.agentId)
-                .put("connectionId", conv.connectionId ?: JSONObject.NULL)
-                .put("createdAt", conv.createdAt)
-            val list = org.json.JSONArray()
-            messages.forEach { message ->
-                list.put(
-                    JSONObject()
-                        .put("id", message.id)
-                        .put("role", message.role)
-                        .put("content", message.content)
-                )
-            }
-            root.put("conversation", meta)
-            root.put("messages", list)
-            val slug = conv.title.lowercase()
-                .replace(Regex("[^a-z0-9._-]+"), "-")
-                .trim('-', '.')
-                .take(60)
-                .ifEmpty { "conversation" }
-            val saved = saveToDownloads("$slug.json", "application/json", root.toString(2))
-            DebugLog.write("conversation", "export", "id=$id messages=${messages.size}")
-            _state.update { it.copy(notice = "✓ ${t("side.exported")} $saved") }
-        } catch (e: Throwable) {
-            DebugLog.write("conversation", "export.failed", e.message)
-            _state.update { it.copy(notice = e.message ?: "Export impossible.") }
-        }
-    }
-
-    private fun saveToDownloads(name: String, mime: String, text: String): String {
-        val bytes = text.toByteArray(Charsets.UTF_8)
-        return if (Build.VERSION.SDK_INT >= 29) {
-            val values = ContentValues().apply {
-                put(MediaStore.MediaColumns.DISPLAY_NAME, name)
-                put(MediaStore.MediaColumns.MIME_TYPE, mime)
-                put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/OpenHarness")
-            }
-            val uri = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-                ?: error("Dossier Téléchargements indisponible.")
-            context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
-                ?: error("Écriture impossible.")
-            "Téléchargements/OpenHarness/$name"
-        } else {
-            val dir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.filesDir
-            dir.mkdirs()
-            File(dir, name).writeBytes(bytes)
-            "${dir.absolutePath}/$name"
-        }
+    /** Material You source colour (`ui.materialColor`, shared with desktop). Empty = wallpaper. */
+    fun setMaterialColor(hex: String) = viewModelScope.launch {
+        val clean = normalizeMaterialColor(hex)
+        _state.update { it.copy(materialColor = clean) }
+        db.setSetting(materialColorKey, clean)
     }
 
     // ── connections ─────────────────────────────────────────────────────────
@@ -715,11 +999,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ── chat ────────────────────────────────────────────────────────────────
     fun send() {
         val s = _state.value
-        val content = s.input.trim()
-        if (content.isEmpty() || s.busy) return
+        val files = s.attachments
+        var content = s.input.trim()
+        if ((content.isEmpty() && files.isEmpty()) || s.busy) return
+        // Attachment-only message: keep a readable line in the history.
+        if (content.isEmpty()) content = t("chat.attachmentOnly")
         val agentId = s.agentId.ifEmpty { s.data.agents.firstOrNull()?.id ?: return }
-        _state.update { it.copy(input = "", error = "") }
-        chatJob = viewModelScope.launch { runTurn(content, agentId) }
+        _state.update { it.copy(input = "", attachments = emptyList(), error = "") }
+        chatJob = viewModelScope.launch { runTurn(content, agentId, files) }
     }
 
     /**
@@ -727,20 +1014,28 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * devices drive the very same conversation: the message is persisted, the
      * answer streamed into the UI, and the conversation list refreshed.
      */
-    private suspend fun runTurn(content: String, agentId: String): String {
+    private suspend fun runTurn(
+        content: String,
+        agentId: String,
+        attachments: List<Attachment> = emptyList()
+    ): String {
         val agent = db.agent(agentId) ?: return ""
-        DebugLog.write("chat", "turn", "agent=${agent.name} think=${_state.value.think}")
         val current = _state.value
         var convId = current.conversationId
         val created = convId.isEmpty()
+        val title = if (attachments.isNotEmpty() && content == t("chat.attachmentOnly")) {
+            attachments.first().name
+        } else {
+            content
+        }
         if (created) {
             convId = db.createConversation(
                 agentId,
                 current.data.connections.firstOrNull()?.id,
-                content.take(60)
+                title.take(60)
             )
         }
-        db.saveMessage(convId, "user", content)
+        db.saveMessage(convId, "user", content, attachments)
         val firstMessage = created || current.messages.isEmpty()
         _state.update {
             it.copy(
@@ -749,11 +1044,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 error = "",
                 busy = true,
                 streaming = "",
-                messages = it.messages + io.openharness.mobile.data.ChatMessage("u", "user", content)
+                messages = it.messages + io.openharness.mobile.data.ChatMessage("u", "user", content, attachments)
             )
         }
 
         val streamed = StringBuilder()
+        // Code mode: the project linked to this conversation and its read-only folder.
+        val codeProject = db.codeProjectForConversation(convId)
+        val codeFolders = codeProject?.folderUri?.takeIf { it.isNotEmpty() }?.let { listOf(it) } ?: emptyList()
         try {
             val conversation = _state.value.data.conversations.firstOrNull { it.id == convId }
             val chosen = conversation?.connectionId ?: _state.value.data.connections.firstOrNull()?.id
@@ -768,16 +1066,47 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             } catch (_: Throwable) {
                 emptyList()
             }
-            val think = if (_state.value.think) Prompts.think else ""
-            val system = listOf(agent.instructions, Prompts.responseStyle, think, Integrations.promptSection(tools))
-                .filter { it.isNotBlank() }
-                .joinToString("\n\n")
-            val history = db.messages(convId).map { WireMessage(it.role, it.content) }
+            val widgetRule = Prompts.widgetGuide(
+                androidVersion = Build.VERSION.RELEASE ?: "",
+                sdkInt = Build.VERSION.SDK_INT,
+                locale = java.util.Locale.getDefault().toLanguageTag(),
+                is24Hour = android.text.format.DateFormat.is24HourFormat(context),
+                installedNames = WidgetStore.installed(context).map { it.name }
+            )
+            // A design request must never end as a web page: add the priority
+            // design rule and retry once if the model answers with HTML/SVG.
+            val widgetRequest = Regex("\\bwidget\\b", RegexOption.IGNORE_CASE).containsMatchIn(content)
+            val designRequest = !widgetRequest && Design.isDesignRequest(content)
+            val codeContext = if (codeProject == null) "" else buildString {
+                append("Mode code — projet « ${codeProject.name} ». ")
+                if (codeFolders.isEmpty()) {
+                    append("Aucun dossier local n’est sélectionné : réponds avec des extraits de code dans la conversation. ")
+                    append("Les commandes et la modification de fichiers ne sont pas disponibles sur mobile.")
+                } else {
+                    val listing = runCatching { Workspace.list(context, codeFolders) }.getOrNull()
+                    if (listing != null) {
+                        append("\nFichiers du dossier du projet (lecture seule) :\n")
+                        append(listing.joinToString("\n") { l ->
+                            l.folder + " : " + l.entries.joinToString(", ") { e -> if (e.isFolder) e.name + "/" else e.name }
+                        })
+                    }
+                    append("\nSi un fichier listé est utile, réponds avec une ligne \"READ: nom-du-fichier\" pour en obtenir le contenu. ")
+                    append("L’écriture de fichiers et les commandes ne sont pas disponibles sur mobile : propose les modifications sous forme de code dans la réponse. ")
+                    append("Relis ton code avant de répondre (imports, types, cas limites) et indique clairement que l’exécution n’a pas pu être testée sur mobile.")
+                }
+            }
+            val system = listOf(
+                agent.instructions, Prompts.responseStyle,
+                if (designRequest) Prompts.designTurnRule else "",
+                widgetRule, Integrations.promptSection(tools), codeContext
+            ).filter { it.isNotBlank() }.joinToString("\n\n")
+            val history = db.messages(convId).map { WireMessage(it.role, it.content, it.attachments) }
             val messages = mutableListOf(WireMessage("system", system))
             messages += history
 
-            var lastReply = ""
-            var round = 0
+            var toolRounds = 0
+            var designRetried = false
+            var answer = ""
             while (true) {
                 val reply = StringBuilder()
                 Providers.stream(provider, messages).collect { delta ->
@@ -785,27 +1114,70 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     streamed.append(delta)
                     _state.update { it.copy(streaming = ToolCall.visible(streamed.toString())) }
                 }
-                lastReply = reply.toString()
+                val lastReply = reply.toString()
                 val call = ToolCall.parse(lastReply)
-                if (call == null || round >= 2) break
-                round += 1
-                messages += WireMessage("assistant", lastReply)
-                messages += WireMessage(
-                    "user",
-                    "MTOOL_RESULT ${call.first} :\n" + Integrations.call(targets, call.first, call.second)
-                )
+                if (call != null && toolRounds < 2) {
+                    toolRounds += 1
+                    messages += WireMessage("assistant", lastReply)
+                    messages += WireMessage(
+                        "user",
+                        "MTOOL_RESULT ${call.first} :\n" + Integrations.call(targets, call.first, call.second)
+                    )
+                    continue
+                }
+                answer = if (toolRounds > 0) ToolCall.strip(lastReply) else lastReply
+                if (designRequest && !designRetried && Design.needsDesignCorrection(answer)) {
+                    designRetried = true
+                    messages += WireMessage("assistant", lastReply)
+                    messages += WireMessage("user", Prompts.designCorrectionPrompt)
+                    streamed.setLength(0)
+                    _state.update { it.copy(streaming = "") }
+                    continue
+                }
+                break
             }
-            val answer = if (round > 0) ToolCall.strip(lastReply) else lastReply
+            // Code mode: up to four rounds of READ: requests on the project folder,
+            // enough to inspect several existing files before writing code.
+            if (codeProject != null && codeFolders.isNotEmpty()) {
+                var readRound = 0
+                while (readRound < 4) {
+                    val matches = Workspace.parseReadRequests(answer)
+                    if (matches.isEmpty()) break
+                    readRound += 1
+                    val results = matches.map { name ->
+                        try {
+                            "Contenu de $name :\n" + Workspace.read(context, codeFolders, name)
+                        } catch (e: Throwable) {
+                            "Lecture de $name impossible : ${e.message}"
+                        }
+                    }
+                    messages += WireMessage("assistant", answer)
+                    messages += WireMessage(
+                        "user",
+                        "Résultats de lecture (lecture seule, dossier du projet) :\n" + results.joinToString("\n\n")
+                    )
+                    streamed.setLength(0)
+                    _state.update { it.copy(streaming = "") }
+                    val next = StringBuilder()
+                    Providers.stream(provider, messages).collect { delta ->
+                        next.append(delta)
+                        streamed.append(delta)
+                        _state.update { it.copy(streaming = ToolCall.visible(streamed.toString())) }
+                    }
+                    answer = next.toString()
+                }
+            }
             db.saveMessage(convId, "assistant", answer)
-            if (firstMessage) db.renameConversation(convId, content.take(60))
+            // A code project keeps its chosen name instead of the first message.
+            if (firstMessage && codeProject == null) db.renameConversation(convId, title.take(60))
         } catch (e: CancellationException) {
             if (streamed.isNotEmpty()) db.saveMessage(convId, "assistant", ToolCall.strip(streamed.toString()))
             throw e
         } catch (e: Throwable) {
-            DebugLog.write("chat", "turn.failed", e.message)
             _state.update { it.copy(error = e.message ?: "Erreur inconnue") }
         } finally {
-            val finished = db.messages(convId)
+            // A storage read must never take the app down: keep what is shown.
+            val finished = runCatching { db.messages(convId) }.getOrDefault(_state.value.messages)
             _state.update { it.copy(busy = false, streaming = "", messages = finished) }
             load()
         }
@@ -1004,6 +1376,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val file = updateFile
         if (file == null || !file.exists()) {
             _state.update { it.copy(update = it.update.copy(ready = false, error = t("set.updateMissing"))) }
+            return
+        }
+        // Installing an APK with another package name would add a second app
+        // next to this one (a debug build updating to the release package).
+        val apkPackage = Updater.apkPackage(context, file)
+        if (apkPackage != null && apkPackage != context.packageName) {
+            _state.update {
+                it.copy(
+                    update = it.update.copy(
+                        error = t(
+                            "set.updateWrongApp",
+                            mapOf("current" to context.packageName, "apk" to apkPackage)
+                        )
+                    )
+                )
+            }
             return
         }
         if (!Updater.canInstall(context)) {

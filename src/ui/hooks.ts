@@ -1,16 +1,18 @@
 import { useEffect, useState } from 'react';
 import { api, type AgentStep } from './types';
 import { makeT, type Lang, type TFunction } from './i18n';
+import { MATERIAL_VAR_KEYS, materialPalette, normalizeMaterialColor } from './material-color';
 
-export type Page = 'chat' | 'team' | 'settings' | 'agents' | 'automations';
+export type Page = 'chat' | 'code' | 'team' | 'settings' | 'agents' | 'automations' | 'study';
 export type Mode = 'solo' | 'team';
 
-/** Theme identifiers: OpenHarness, Claude and GPT identities, dark and light. */
-export type ThemeId = 'dark' | 'light' | 'claude-dark' | 'claude-light' | 'gpt-dark' | 'gpt-light';
+/** Theme identifiers: OpenHarness, Claude, GPT and Material 3 identities, dark and light, plus the CLI terminal theme. */
+export type ThemeId = 'dark' | 'light' | 'claude-dark' | 'claude-light' | 'gpt-dark' | 'gpt-light' | 'material-dark' | 'material-light' | 'cli';
 
 const LANG_KEY = 'ui.language';
 const THEME_KEY = 'ui.theme';
 const AMOLED_KEY = 'ui.amoled';
+const MATERIAL_COLOR_KEY = 'ui.materialColor';
 
 export function useLang(data: any) {
   const [lang, setLangState] = useState<Lang>(() => {
@@ -54,39 +56,64 @@ export function useAppData() {
  * `claude-light` reproduce the Claude interface (colors, fonts, radii).
  * Persisted through the main-process settings store like the language.
  */
-const THEME_IDS: ThemeId[] = ['dark', 'light', 'claude-dark', 'claude-light', 'gpt-dark', 'gpt-light'];
+const THEME_IDS: ThemeId[] = ['dark', 'light', 'claude-dark', 'claude-light', 'gpt-dark', 'gpt-light', 'material-dark', 'material-light', 'cli'];
 const isThemeId = (value: unknown): value is ThemeId => THEME_IDS.includes(value as ThemeId);
 
-export function useTheme(data: any) {
+export function useTheme(data: any, amoled = false) {
   const [theme, setThemeState] = useState<ThemeId>(() => {
     const stored = data?.settings?.[THEME_KEY];
-    return isThemeId(stored) ? stored : 'dark';
+    return isThemeId(stored) ? stored : 'material-dark';
   });
+  const [materialColor, setMaterialColorState] = useState(() => normalizeMaterialColor(data?.settings?.[MATERIAL_COLOR_KEY]));
   // The settings store loads asynchronously: re-sync once it arrives.
   useEffect(() => {
     const stored = data?.settings?.[THEME_KEY];
     if (isThemeId(stored)) setThemeState(stored);
   }, [data?.settings?.[THEME_KEY]]);
   useEffect(() => {
-    const light = theme === 'light' || theme === 'claude-light' || theme === 'gpt-light';
+    setMaterialColorState(normalizeMaterialColor(data?.settings?.[MATERIAL_COLOR_KEY]));
+  }, [data?.settings?.[MATERIAL_COLOR_KEY]]);
+  useEffect(() => {
+    const light = theme === 'light' || theme === 'claude-light' || theme === 'gpt-light' || theme === 'material-light';
     const claude = theme === 'claude-dark' || theme === 'claude-light';
     const gpt = theme === 'gpt-dark' || theme === 'gpt-light';
+    const material = theme === 'material-dark' || theme === 'material-light';
+    const cli = theme === 'cli';
     const root = document.documentElement;
     root.classList.toggle('light-root', light);
     root.classList.toggle('claude-root', claude);
     root.classList.toggle('gpt-root', gpt);
+    root.classList.toggle('material-root', material);
+    root.classList.toggle('cli-root', cli);
+    // A chosen source colour rewrites the Material 3 roles inline; clearing it
+    // removes the overrides so the baseline palette in style.css returns.
+    const vars = material && materialColor ? materialPalette(materialColor, light, amoled) : null;
+    for (const key of MATERIAL_VAR_KEYS) {
+      if (vars) root.style.setProperty(key, vars[key]);
+      else root.style.removeProperty(key);
+    }
     const app = document.querySelector('.app');
     if (app) {
       app.classList.toggle('light', light);
       app.classList.toggle('claude', claude);
       app.classList.toggle('gpt', gpt);
+      app.classList.toggle('material', material);
+      app.classList.toggle('cli', cli);
     }
-  }, [theme]);
+  }, [theme, materialColor, amoled]);
   const setTheme = async (next: ThemeId) => {
     setThemeState(next);
     try { await api()('settings:set', { key: THEME_KEY, value: next }); } catch { /* keep in-memory value */ }
   };
-  return { theme, setTheme, light: theme === 'light' || theme === 'claude-light' || theme === 'gpt-light' };
+  const setMaterialColor = async (next: string) => {
+    const clean = normalizeMaterialColor(next);
+    setMaterialColorState(clean);
+    try { await api()('settings:set', { key: MATERIAL_COLOR_KEY, value: clean }); } catch { /* keep in-memory value */ }
+  };
+  return {
+    theme, setTheme, materialColor, setMaterialColor,
+    light: theme === 'light' || theme === 'claude-light' || theme === 'gpt-light' || theme === 'material-light'
+  };
 }
 
 /**

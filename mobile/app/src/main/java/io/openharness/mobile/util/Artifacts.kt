@@ -1,6 +1,8 @@
 package io.openharness.mobile.util
 
-/** One piece of an answer: plain text, or a previewable HTML/SVG artifact. */
+import org.json.JSONObject
+
+/** One piece of an answer: plain text, a previewable HTML/SVG artifact, or a home-screen widget. */
 sealed class MessagePart {
     data class Text(val value: String) : MessagePart()
 
@@ -12,6 +14,15 @@ sealed class MessagePart {
         /** Still streaming (unterminated fence): the card is shown, preview disabled. */
         val open: Boolean
     ) : MessagePart()
+
+    /** JSON description of a home-screen widget (```widget block). */
+    data class Widget(
+        val index: Int,
+        val title: String,
+        val spec: String,
+        /** Still streaming (unterminated fence): the card is shown, preview disabled. */
+        val open: Boolean
+    ) : MessagePart()
 }
 
 /**
@@ -20,7 +31,8 @@ sealed class MessagePart {
  * preview runs in an isolated WebView (see ui/ArtifactView.kt).
  */
 object Artifacts {
-    private val artifactLangs = setOf("html", "htm", "svg")
+    private val artifactLangs = setOf("html", "htm", "svg", "ohdesign")
+    private val widgetLang = "widget"
     private val fenceLine = Regex("^\\s*```([^\\s`]*)\\s*$")
     private val closingFence = Regex("^\\s*```\\s*$")
 
@@ -60,9 +72,25 @@ object Artifacts {
                 parts.add(
                     MessagePart.Artifact(
                         index = count,
-                        lang = if (lang == "svg") "svg" else "html",
-                        title = title(body),
+                        lang = when (lang) {
+                            "svg" -> "svg"
+                            "ohdesign" -> "design"
+                            else -> "html"
+                        },
+                        title = if (lang == "ohdesign") Design.title(body) else title(body),
                         code = body,
+                        open = !closed
+                    )
+                )
+                cursor = if (closed) end + 1 else end
+            } else if (lang == widgetLang) {
+                flush()
+                count += 1
+                parts.add(
+                    MessagePart.Widget(
+                        index = count,
+                        title = widgetTitle(body),
+                        spec = body,
                         open = !closed
                     )
                 )
@@ -76,6 +104,15 @@ object Artifacts {
         flush()
         return parts
     }
+
+    /** Languages of the artifact fences in an answer, in reading order. */
+    fun artifactLanguages(source: String): List<String> =
+        extract(source).filterIsInstance<MessagePart.Artifact>().map { it.lang }
+
+    /** Title from the widget JSON's `name` field. */
+    fun widgetTitle(spec: String): String = runCatching {
+        JSONObject(spec.trim()).optString("name").trim().take(80)
+    }.getOrDefault("")
 
     /** Title from `<!-- title: … -->`, <title> or the first <h1>. */
     fun title(code: String): String {
@@ -95,9 +132,19 @@ object Artifacts {
         return ""
     }
 
-    /** Document loaded by the preview WebView (SVG gets a minimal host page). */
+    /** Document loaded by the preview WebView (SVG and designs get a minimal host page). */
     fun document(part: MessagePart.Artifact): String {
         if (part.lang == "html") return part.code
+        if (part.lang == "design") {
+            val project = Design.tryParse(part.code)
+            if (project != null) return Design.previewDocument(project)
+            val message = runCatching { Design.parse(part.code) }.exceptionOrNull()?.message
+                ?: "Design invalide."
+            return "<!doctype html><html><head><meta charset=\"utf-8\"><style>" +
+                "html,body{margin:0;height:100%;display:grid;place-items:center;background:#fff;" +
+                "font:13px sans-serif;color:#555;padding:16px;text-align:center}</style></head><body>" +
+                Design.escapeXml(message) + "</body></html>"
+        }
         return "<!doctype html><html><head><meta charset=\"utf-8\">"
             .plus("<style>html,body{margin:0;height:100%;display:grid;place-items:center;background:#fff}")
             .plus("svg{max-width:100%;max-height:100%}</style></head><body>")

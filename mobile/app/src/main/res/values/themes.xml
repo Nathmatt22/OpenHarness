@@ -1,8 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.OpenHarness" parent="android:Theme.Material.NoActionBar">
-        <item name="android:statusBarColor">#0c0d11</item>
-        <item name="android:navigationBarColor">#0c0d11</item>
-        <item name="android:windowBackground">#0c0d11</item>
+    <!-- Material 3 light fallback before Compose draws (dynamic colours replace it at runtime). -->
+    <style name="Theme.OpenHarness" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:statusBarColor">#FEF7FF</item>
+        <item name="android:navigationBarColor">#FEF7FF</item>
+        <item name="android:windowBackground">#FEF7FF</item>
+        <item name="android:windowLightStatusBar">true</item>
     </style>
 </resources>

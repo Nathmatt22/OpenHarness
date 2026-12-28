@@ -4,10 +4,18 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import java.io.File
 import java.util.UUID
 
 /** Local SQLite store. Same schema as the desktop build (minus better-sqlite3). */
-class HarnessDb(context: Context) : SQLiteOpenHelper(context, "openharness.sqlite", null, 3) {
+class HarnessDb(private val appContext: Context) : SQLiteOpenHelper(appContext, "openharness.sqlite", null, 6) {
+
+    /**
+     * Attachment payloads (base64 images/PDFs) live here, not in the database:
+     * Android refuses to read a SQLite row larger than its CursorWindow
+     * (~2 MB), which used to crash the chat as soon as a photo was attached.
+     */
+    private val attachmentsDir: File by lazy { File(appContext.filesDir, "attachments").apply { mkdirs() } }
 
     override fun onConfigure(db: SQLiteDatabase) {
         db.setForeignKeyConstraintsEnabled(true)
@@ -17,12 +25,13 @@ class HarnessDb(context: Context) : SQLiteOpenHelper(context, "openharness.sqlit
         db.execSQL("CREATE TABLE IF NOT EXISTS connections(id TEXT PRIMARY KEY,name TEXT,type TEXT,base_url TEXT,model TEXT,secret TEXT,created_at TEXT)")
         db.execSQL("CREATE TABLE IF NOT EXISTS agents(id TEXT PRIMARY KEY,name TEXT,description TEXT,instructions TEXT,icon TEXT,tools TEXT,custom INTEGER DEFAULT 0)")
         db.execSQL("CREATE TABLE IF NOT EXISTS conversations(id TEXT PRIMARY KEY,title TEXT,agent_id TEXT,connection_id TEXT,created_at TEXT)")
-        db.execSQL("CREATE TABLE IF NOT EXISTS messages(id TEXT PRIMARY KEY,conversation_id TEXT,role TEXT,content TEXT,created_at TEXT)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS messages(id TEXT PRIMARY KEY,conversation_id TEXT,role TEXT,content TEXT,created_at TEXT,attachments TEXT)")
         db.execSQL("CREATE TABLE IF NOT EXISTS teams(id TEXT PRIMARY KEY,name TEXT,agent_ids TEXT,folders TEXT,created_at TEXT)")
         db.execSQL("CREATE TABLE IF NOT EXISTS missions(id TEXT PRIMARY KEY,team_id TEXT,title TEXT,status TEXT,result TEXT,created_at TEXT)")
         db.execSQL("CREATE TABLE IF NOT EXISTS mission_events(id TEXT PRIMARY KEY,mission_id TEXT,agent_id TEXT,content TEXT,created_at TEXT)")
         db.execSQL("CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT)")
         createIntegrationTables(db)
+        createCodeTables(db)
         seedAgents(db)
     }
 
@@ -35,7 +44,27 @@ class HarnessDb(context: Context) : SQLiteOpenHelper(context, "openharness.sqlit
             if (!hasFolders) db.execSQL("ALTER TABLE teams ADD COLUMN folders TEXT")
         }
         if (oldVersion < 3) createIntegrationTables(db)
+        if (oldVersion < 4) {
+            val messages = db.rawQuery("pragma table_info(messages)", null)
+            var hasAttachments = false
+            while (messages.moveToNext()) if (messages.getString(messages.getColumnIndexOrThrow("name")) == "attachments") hasAttachments = true
+            messages.close()
+            if (!hasAttachments) db.execSQL("ALTER TABLE messages ADD COLUMN attachments TEXT")
+        }
+        if (oldVersion < 5) {
+            // 0.9.16 stored base64 images inside the row, which a cursor cannot
+            // read back; payloads now live in files (short "@file:" pointer).
+            db.execSQL("UPDATE messages SET attachments=NULL WHERE attachments IS NOT NULL AND length(attachments)>500000")
+        }
+        if (oldVersion < 6) createCodeTables(db)
         seedAgents(db)
+    }
+
+    /** Code-mode projects: a name, an optional SAF folder (read-only) and a conversation. */
+    private fun createCodeTables(db: SQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS code_projects(id TEXT PRIMARY KEY,name TEXT,folder_uri TEXT,conversation_id TEXT,created_at TEXT)"
+        )
     }
 
     private fun createIntegrationTables(db: SQLiteDatabase) {
@@ -52,6 +81,13 @@ class HarnessDb(context: Context) : SQLiteOpenHelper(context, "openharness.sqlit
             db.execSQL(
                 "INSERT OR IGNORE INTO agents(id,name,description,instructions,icon,tools,custom) VALUES(?,?,?,?,?,?,0)",
                 arrayOf(a.id, a.name, a.description, a.instructions, a.icon, a.tools.joinToString(",") { "\"$it\"" })
+            )
+            // Built-in wording is code, not user data: refresh it on upgrade so
+            // prompt improvements reach existing installs (custom agents untouched).
+            // UPDATE after INSERT works on every supported SQLite (no UPSERT on Android 7).
+            db.execSQL(
+                "UPDATE agents SET name=?,description=?,instructions=?,icon=?,tools=? WHERE id=? AND custom=0",
+                arrayOf(a.name, a.description, a.instructions, a.icon, a.tools.joinToString(",") { "\"$it\"" }, a.id)
             )
         }
     }
@@ -283,20 +319,70 @@ class HarnessDb(context: Context) : SQLiteOpenHelper(context, "openharness.sqlit
 
     fun deleteConversation(id: String) {
         val db = writableDatabase
+        runCatching {
+            db.rawQuery("SELECT attachments FROM messages WHERE conversation_id=?", arrayOf(id)).use { c ->
+                while (c.moveToNext()) attachmentsFile(c.getString(0))?.delete()
+            }
+        }
         db.delete("messages", "conversation_id=?", arrayOf(id))
+        db.delete("code_projects", "conversation_id=?", arrayOf(id))
         db.delete("conversations", "id=?", arrayOf(id))
     }
 
-    fun messages(conversationId: String): List<ChatMessage> =
-        query(readableDatabase, "SELECT id,role,content FROM messages WHERE conversation_id='${conversationId.replace("'", "''")}' ORDER BY created_at") { c ->
-            ChatMessage(c.getString(0), c.getString(1), c.getString(2))
+    fun messages(conversationId: String): List<ChatMessage> {
+        val id = conversationId.replace("'", "''")
+        val full = runCatching {
+            query(
+                readableDatabase,
+                "SELECT id,role,content,attachments FROM messages WHERE conversation_id='$id' ORDER BY created_at"
+            ) { c ->
+                ChatMessage(c.getString(0), c.getString(1), c.getString(2), readAttachments(c.getString(3)))
+            }
         }
+        if (full.isSuccess) return full.getOrDefault(emptyList())
+        // A message written by an older build can hold a payload larger than a
+        // cursor row: keep the conversation readable and drop the binary part.
+        return runCatching {
+            query(
+                readableDatabase,
+                "SELECT id,role,content FROM messages WHERE conversation_id='$id' ORDER BY created_at"
+            ) { c -> ChatMessage(c.getString(0), c.getString(1), c.getString(2)) }
+        }.getOrDefault(emptyList())
+    }
 
-    fun saveMessage(conversationId: String, role: String, content: String) {
+    fun saveMessage(
+        conversationId: String,
+        role: String,
+        content: String,
+        attachments: List<Attachment> = emptyList()
+    ) {
         writableDatabase.execSQL(
-            "INSERT INTO messages(id,conversation_id,role,content,created_at) VALUES(?,?,?,?,?)",
-            arrayOf(UUID.randomUUID().toString(), conversationId, role, content, now())
+            "INSERT INTO messages(id,conversation_id,role,content,created_at,attachments) VALUES(?,?,?,?,?,?)",
+            arrayOf(UUID.randomUUID().toString(), conversationId, role, content, now(), storeAttachments(attachments))
         )
+    }
+
+    /** Writes the payload to its own file and keeps a short pointer in the row. */
+    private fun storeAttachments(attachments: List<Attachment>): String? {
+        val json = encodeAttachments(attachments) ?: return null
+        return runCatching {
+            val file = File(attachmentsDir, "${UUID.randomUUID()}.json")
+            file.writeText(json)
+            "@file:${file.name}"
+        }.getOrElse { json }
+    }
+
+    private fun attachmentsFile(raw: String?): File? {
+        if (raw.isNullOrEmpty() || !raw.startsWith("@file:")) return null
+        return File(attachmentsDir, raw.removePrefix("@file:"))
+    }
+
+    private fun readAttachments(raw: String?): List<Attachment> {
+        if (raw.isNullOrEmpty()) return emptyList()
+        val file = attachmentsFile(raw)
+        if (file == null) return decodeAttachments(raw)
+        return runCatching { decodeAttachments(if (file.exists()) file.readText() else null) }
+            .getOrDefault(emptyList())
     }
 
     fun saveAgent(name: String, description: String, instructions: String, icon: String, id: String? = null): String {
@@ -392,4 +478,47 @@ class HarnessDb(context: Context) : SQLiteOpenHelper(context, "openharness.sqlit
         query(readableDatabase, "SELECT mission_id,agent_id,content FROM mission_events WHERE mission_id='${missionId.replace("'", "''")}' ORDER BY created_at") { c ->
             MissionEvent(c.getString(0), c.getString(1), c.getString(2))
         }
+
+    // ── code mode ───────────────────────────────────────────────────────────
+    private fun mapCodeProject(c: android.database.Cursor) = CodeProject(
+        c.getString(0) ?: "",
+        c.getString(1) ?: "",
+        c.getString(2) ?: "",
+        c.getString(3) ?: "",
+        c.getString(4) ?: ""
+    )
+
+    fun codeProjects(): List<CodeProject> = query(
+        readableDatabase,
+        "SELECT id,name,folder_uri,conversation_id,created_at FROM code_projects ORDER BY created_at DESC"
+    ) { c -> mapCodeProject(c) }
+
+    fun codeProjectForConversation(conversationId: String): CodeProject? = query(
+        readableDatabase,
+        "SELECT id,name,folder_uri,conversation_id,created_at FROM code_projects WHERE conversation_id='${conversationId.replace("'", "''")}' LIMIT 1"
+    ) { c -> mapCodeProject(c) }.firstOrNull()
+
+    fun createCodeProject(name: String, folderUri: String, conversationId: String): String {
+        val id = UUID.randomUUID().toString()
+        writableDatabase.insertWithOnConflict(
+            "code_projects", null,
+            ContentValues().apply {
+                put("id", id)
+                put("name", name)
+                put("folder_uri", folderUri)
+                put("conversation_id", conversationId)
+                put("created_at", now())
+            },
+            SQLiteDatabase.CONFLICT_REPLACE
+        )
+        return id
+    }
+
+    fun deleteCodeProject(id: String) {
+        writableDatabase.delete("code_projects", "id=?", arrayOf(id))
+    }
+
+    fun deleteCodeProjectForConversation(conversationId: String) {
+        writableDatabase.delete("code_projects", "conversation_id=?", arrayOf(conversationId))
+    }
 }

@@ -47,6 +47,9 @@ import io.openharness.mobile.data.ChatMessage
 import io.openharness.mobile.util.MessagePart
 import io.openharness.mobile.ui.theme.LocalTokens
 import io.openharness.mobile.ui.theme.ThemeStyle
+import io.openharness.mobile.ui.theme.fontFamilyFor
+import io.openharness.mobile.ui.theme.shape
+import io.openharness.mobile.ui.theme.circleShape
 
 /** Each theme wears its own interface, not just its own palette. */
 @Composable
@@ -54,7 +57,7 @@ fun ChatScreen(state: UiState, vm: AppViewModel) {
     when (state.theme) {
         ThemeStyle.CLAUDE -> ClaudeChat(state, vm)
         ThemeStyle.GPT -> GptChat(state, vm)
-        ThemeStyle.HARNESS -> HarnessChat(state, vm)
+        ThemeStyle.HARNESS, ThemeStyle.MATERIAL, ThemeStyle.CLI -> HarnessChat(state, vm)
     }
 }
 
@@ -82,7 +85,7 @@ private fun HarnessChat(state: UiState, vm: AppViewModel) {
         AgentBar(state, vm)
         Box(Modifier.fillMaxWidth().weight(1f)) {
             if (visible.isEmpty()) {
-                AgentEmpty(tokens, agent?.name, agent?.description, vm)
+                AgentEmpty(tokens, agent?.name, agent?.description, vm, state.activeCodeProjectId.isNotEmpty())
             } else {
                 LazyColumn(
                     state = listState,
@@ -106,7 +109,7 @@ private fun HarnessChat(state: UiState, vm: AppViewModel) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp, vertical = 4.dp)
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(tokens.shape(10.dp))
                     .background(tokens.danger.copy(alpha = 0.12f))
                     .padding(12.dp)
             ) {
@@ -141,7 +144,8 @@ private val AgentColors = listOf(
 @Composable
 private fun AgentBar(state: UiState, vm: AppViewModel) {
     val tokens = LocalTokens.current
-    if (state.data.agents.isEmpty()) return
+    // Code mode keeps the project's agent: picking another one would leave the project.
+    if (state.data.agents.isEmpty() || state.activeCodeProjectId.isNotEmpty()) return
     LazyRow(
         modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
         contentPadding = PaddingValues(horizontal = 14.dp),
@@ -152,16 +156,16 @@ private fun AgentBar(state: UiState, vm: AppViewModel) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(99.dp))
+                    .clip(tokens.shape(99.dp))
                     .background(if (selected) tokens.accentSoft else tokens.surface)
-                    .border(1.dp, if (selected) tokens.accent else tokens.line, RoundedCornerShape(99.dp))
+                    .border(1.dp, if (selected) tokens.accent else tokens.line, tokens.shape(99.dp))
                     .clickable { vm.selectAgent(agent.id) }
                     .padding(start = 4.dp, end = 12.dp, top = 4.dp, bottom = 4.dp)
             ) {
                 Box(
                     Modifier
                         .size(22.dp)
-                        .clip(CircleShape)
+                        .clip(tokens.circleShape)
                         .background(Color(AgentColors[index % AgentColors.size])),
                     contentAlignment = Alignment.Center
                 ) {
@@ -187,7 +191,8 @@ private fun AgentEmpty(
     tokens: io.openharness.mobile.ui.theme.Tokens,
     agentName: String?,
     agentDescription: String?,
-    vm: AppViewModel
+    vm: AppViewModel,
+    codeMode: Boolean = false
 ) {
     Column(
         Modifier.fillMaxSize().padding(horizontal = 26.dp, vertical = 24.dp),
@@ -197,7 +202,7 @@ private fun AgentEmpty(
         Text(
             agentName ?: "OpenHarness",
             color = tokens.text, fontSize = 26.sp, fontWeight = FontWeight.Bold,
-            fontFamily = if (tokens.serifTitles) FontFamily.Serif else FontFamily.Default
+            fontFamily = fontFamilyFor(tokens)
         )
         Spacer(Modifier.height(10.dp))
         Text(
@@ -207,7 +212,7 @@ private fun AgentEmpty(
         )
         Spacer(Modifier.height(12.dp))
         Text(
-            vm.t("chat.emptyHint"),
+            vm.t(if (codeMode) "code.chatHint" else "chat.emptyHint"),
             color = tokens.text3, fontSize = 13.sp,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center
         )
@@ -232,9 +237,9 @@ private fun MessageBubble(
             Box(
                 Modifier
                     .size(26.dp)
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(tokens.shape(8.dp))
                     .background(tokens.accentSoft)
-                    .border(1.dp, tokens.accent.copy(alpha = 0.22f), RoundedCornerShape(8.dp)),
+                    .border(1.dp, tokens.accent.copy(alpha = 0.22f), tokens.shape(8.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -257,9 +262,9 @@ private fun MessageBubble(
             Box(
                 if (isUser) {
                     Modifier
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(tokens.surface)
-                        .border(1.dp, tokens.line, RoundedCornerShape(14.dp))
+                        .clip(tokens.shape(if (tokens.material) 16.dp else 14.dp))
+                        .background(if (tokens.material) tokens.primaryContainer else tokens.surface)
+                        .border(1.dp, if (tokens.material) Color.Transparent else tokens.line, tokens.shape(if (tokens.material) 16.dp else 14.dp))
                         .padding(horizontal = 13.dp, vertical = 9.dp)
                 } else {
                     Modifier.padding(end = 4.dp)
@@ -276,6 +281,7 @@ private fun MessageBubble(
                             onOpenArtifact = onOpenArtifact
                         )
                     }
+                    AttachmentNames(message.attachments, tokens)
                     when {
                         message.id == "thinking" -> ThinkingStatus(
                             tokens,
@@ -298,7 +304,7 @@ private fun MessageBubble(
 @Composable
 private fun Composer(state: UiState, vm: AppViewModel, agentName: String?) {
     val tokens = LocalTokens.current
-    val shape = RoundedCornerShape(16.dp)
+    val shape = tokens.shape(if (tokens.material) 24.dp else 16.dp)
     val connection = state.data.connections.firstOrNull()
     val modelLabel = when {
         state.autoModel && state.autoPicked.isNotEmpty() -> state.autoPicked
@@ -316,9 +322,10 @@ private fun Composer(state: UiState, vm: AppViewModel, agentName: String?) {
             Modifier
                 .fillMaxWidth()
                 .clip(shape)
-                .background(tokens.surface)
-                .border(1.dp, tokens.lineStrong, shape)
+                .background(if (tokens.material) tokens.surface2 else tokens.surface)
+                .border(1.dp, if (tokens.material) tokens.line else tokens.lineStrong, shape)
         ) {
+            PendingAttachments(state, vm, tokens)
             OutlinedTextField(
                 value = state.input,
                 onValueChange = vm::setInput,
@@ -360,14 +367,14 @@ private fun Composer(state: UiState, vm: AppViewModel, agentName: String?) {
                     maxLines = 1,
                     modifier = Modifier.weight(1f)
                 )
-                ThinkChip(state, vm)
+                AttachButton(vm, tokens)
                 Spacer(Modifier.width(7.dp))
                 AutoChip(state, vm)
                 Spacer(Modifier.width(7.dp))
                 Box(
                     modifier = Modifier
                         .size(32.dp)
-                        .clip(RoundedCornerShape(9.dp))
+                        .clip(tokens.shape(if (tokens.material) 16.dp else 9.dp))
                         .background(
                             when {
                                 state.busy -> tokens.danger
@@ -375,7 +382,7 @@ private fun Composer(state: UiState, vm: AppViewModel, agentName: String?) {
                                 else -> tokens.accent
                             }
                         )
-                        .clickable(enabled = state.busy || state.input.isNotBlank()) {
+                        .clickable(enabled = state.busy || state.input.isNotBlank() || state.attachments.isNotEmpty()) {
                             if (state.busy) vm.stopChat() else vm.send()
                         },
                     contentAlignment = Alignment.Center
@@ -403,33 +410,13 @@ private fun Composer(state: UiState, vm: AppViewModel, agentName: String?) {
 private fun AppViewModel.thinkingPhrases(): List<String> =
     listOf(t("think.1"), t("think.2"), t("think.3"), t("think.4"))
 
-/** “Think” asks the model to reason before answering (same setting as desktop). */
-@Composable
-fun ThinkChip(state: UiState, vm: AppViewModel) {
-    val tokens = LocalTokens.current
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(99.dp))
-            .background(if (state.think) tokens.accentSoft else tokens.surface2)
-            .clickable { vm.toggleThink() }
-            .padding(horizontal = 9.dp, vertical = 4.dp)
-    ) {
-        Text(
-            vm.t("chat.think"),
-            color = if (state.think) tokens.accent else tokens.text3,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.Medium
-        )
-    }
-}
-
 /** “Auto” toggles automatic model selection straight from the chat. */
 @Composable
 private fun AutoChip(state: UiState, vm: AppViewModel) {
     val tokens = LocalTokens.current
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(99.dp))
+            .clip(tokens.shape(99.dp))
             .background(if (state.autoModel) tokens.accentSoft else tokens.surface2)
             .clickable { vm.toggleAutoModel() }
             .padding(horizontal = 9.dp, vertical = 4.dp)

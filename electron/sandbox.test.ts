@@ -18,10 +18,12 @@ describe('run_command sandbox plan', () => {
   });
 
   it('falls back with a note in auto mode and refuses in strict mode', () => {
-    const fallback = planRun('npm test', '/work/app', '/work/app', 'auto', 'linux', undefined);
+    // Empty path = bubblewrap forcibly absent, so the fallback is exercised even
+    // on machines that ship /usr/bin/bwrap (GitHub's Linux runners do).
+    const fallback = planRun('npm test', '/work/app', '/work/app', 'auto', 'linux', '');
     expect(fallback.sandboxed).toBe(false);
     expect(fallback.note).toMatch(/bubblewrap absent/i);
-    expect(() => planRun('npm test', '/work/app', '/work/app', 'strict', 'linux', undefined)).toThrow(/strict/i);
+    expect(() => planRun('npm test', '/work/app', '/work/app', 'strict', 'linux', '')).toThrow(/strict/i);
   });
 
   it('refuses strict mode on Windows and uses a profile on macOS', () => {

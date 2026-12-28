@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { PapIcon } from './icons';
 import { renderMarkdown } from './markdown';
+import { DesignEditor } from './DesignEditor';
+import { serializeDesign, tryParseDesign } from '../../shared/design';
 import { api } from './types';
 import {
   artifactDocument, artifactFileName, extractArtifacts, type MessageArtifactPart
@@ -97,7 +99,7 @@ export function ArtifactPanel({ part, onClose, onSave, onRegenerate, initialTab 
   /** Persist the edited block; absent for a message not written yet. */
   onSave?: (code: string) => Promise<void>;
   /** Ask the agent for a revised version of this page. */
-  onRegenerate?: (instruction: string) => void;
+  onRegenerate?: (instruction: string, lang: MessageArtifactPart['lang']) => void;
   initialTab?: 'preview' | 'code';
   t: TFunction;
 }) {
@@ -113,6 +115,10 @@ export function ArtifactPanel({ part, onClose, onSave, onRegenerate, initialTab 
   const dirty = draft !== baseline;
   const doc = useMemo(
     () => artifactDocument({ ...part, code: draft }),
+    [part.lang, draft]
+  );
+  const design = useMemo(
+    () => (part.lang === 'design' ? tryParseDesign(draft) : null),
     [part.lang, draft]
   );
 
@@ -150,7 +156,7 @@ export function ArtifactPanel({ part, onClose, onSave, onRegenerate, initialTab 
 
   const download = () => {
     const blob = new Blob([draft], {
-      type: part.lang === 'svg' ? 'image/svg+xml' : 'text/html'
+      type: part.lang === 'design' ? 'application/json' : part.lang === 'svg' ? 'image/svg+xml' : 'text/html'
     });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -187,7 +193,7 @@ export function ArtifactPanel({ part, onClose, onSave, onRegenerate, initialTab 
   const ask = () => {
     const value = instruction.trim();
     if (!value || !onRegenerate) return;
-    onRegenerate(value);
+    onRegenerate(value, part.lang);
     onClose();
   };
 
@@ -209,7 +215,7 @@ export function ArtifactPanel({ part, onClose, onSave, onRegenerate, initialTab 
               className={tab === 'preview' ? 'active' : ''}
               onClick={() => setTab('preview')}
             >
-              {t('artifact.preview')}
+              {part.lang === 'design' ? t('design.editor') : t('artifact.preview')}
             </button>
             <button
               type="button"
@@ -218,7 +224,7 @@ export function ArtifactPanel({ part, onClose, onSave, onRegenerate, initialTab 
               className={tab === 'code' ? 'active' : ''}
               onClick={() => setTab('code')}
             >
-              {t('artifact.code')}
+              {part.lang === 'design' ? t('design.source') : t('artifact.code')}
             </button>
           </div>
           <div className="artifact-actions">
@@ -237,7 +243,19 @@ export function ArtifactPanel({ part, onClose, onSave, onRegenerate, initialTab 
           </div>
         </header>
         <div className="artifact-body">
-          {tab === 'preview' ? (
+          {tab === 'preview' && part.lang === 'design' ? (
+            design?.ok ? (
+              <DesignEditor
+                project={design.project}
+                onChange={(next) => { setDraft(serializeDesign(next)); setSaved(false); }}
+                t={t}
+              />
+            ) : (
+              <div className="artifact-design-error">
+                {design && !design.ok ? design.error : t('design.generating')}
+              </div>
+            )
+          ) : tab === 'preview' ? (
             <iframe
               className="artifact-frame"
               title={part.title || t('artifact.untitled')}
@@ -274,7 +292,11 @@ export function ArtifactPanel({ part, onClose, onSave, onRegenerate, initialTab 
         )}
         {error && <div className="artifact-error">{error}</div>}
         <footer className="artifact-foot">
-          <span className="artifact-note">{onSave ? t('artifact.sandbox') : t('artifact.readonly')}</span>
+          <span className="artifact-note">
+            {part.lang === 'design'
+              ? (onSave ? t('design.note') : t('artifact.readonly'))
+              : (onSave ? t('artifact.sandbox') : t('artifact.readonly'))}
+          </span>
           <span className="artifact-foot-actions">
             {dirty && (
               <button type="button" className="btn btn-ghost" onClick={() => { setDraft(baseline); setSaved(false); }}>

@@ -23,6 +23,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.openharness.mobile.ui.theme.LocalTokens
+import io.openharness.mobile.ui.theme.shape
+import io.openharness.mobile.ui.theme.circleShape
 
 @Composable
 fun RemoteScreen(state: UiState, vm: AppViewModel) {
@@ -235,7 +237,7 @@ private fun PeerField(
                 androidx.compose.ui.text.input.KeyboardType.Uri
             }
         ),
-        shape = RoundedCornerShape(10.dp),
+        shape = tokens.shape(10.dp),
         modifier = Modifier.fillMaxWidth(),
         colors = OutlinedTextFieldDefaults.colors(
             focusedContainerColor = tokens.surface2,
@@ -254,7 +256,7 @@ private fun Boxed(color: androidx.compose.ui.graphics.Color, text: String, token
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
+            .clip(tokens.shape(10.dp))
             .background(color.copy(alpha = 0.12f))
             .padding(12.dp)
     ) {

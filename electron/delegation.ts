@@ -15,6 +15,13 @@ export function normalizeDelegations(input: Record<string, unknown>): Delegation
   return { agentId: agentId || undefined, tasks };
 }
 
+/** Pick the default delegate agent: Developer, then Assistant, then the first available. */
+export function pickDefaultDelegationAgent<T extends { id: string }>(agents: T[]): T | undefined {
+  return agents.find((agent) => agent.id === 'developer')
+    ?? agents.find((agent) => agent.id === 'assistant')
+    ?? agents[0];
+}
+
 /** Human-readable section for one sub-agent result. */
 export function formatDelegationResults(tasks: string[], results: string[]): string {
   if (results.length === 1) return results[0];

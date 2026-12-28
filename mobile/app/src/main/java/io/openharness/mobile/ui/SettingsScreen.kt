@@ -1,6 +1,7 @@
 package io.openharness.mobile.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Checkbox
@@ -24,23 +26,30 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.openharness.mobile.BuildConfig
 import io.openharness.mobile.data.Connection
+import io.openharness.mobile.data.SupabaseConfig
+import io.openharness.mobile.net.Feedback
 import io.openharness.mobile.net.Integrations
 import io.openharness.mobile.util.I18n
 import io.openharness.mobile.ui.theme.LocalTokens
+import io.openharness.mobile.ui.theme.MaterialSeeds
 import io.openharness.mobile.ui.theme.ThemeStyle
+import kotlinx.coroutines.launch
+import io.openharness.mobile.ui.theme.shape
+import io.openharness.mobile.ui.theme.circleShape
 
 @Composable
 fun SettingsScreen(
@@ -71,7 +80,7 @@ fun SettingsScreen(
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(tokens.shape(10.dp))
                     .background(
                         if (positive) tokens.ok.copy(alpha = 0.14f) else tokens.danger.copy(alpha = 0.12f)
                     )
@@ -94,8 +103,6 @@ fun SettingsScreen(
 
         AutoModelCard(state, vm)
 
-        ThinkCard(state, vm)
-
         ConnectionCard(state, vm)
 
         IntegrationsCard(state, vm)
@@ -106,65 +113,137 @@ fun SettingsScreen(
 
         AgentsCard(state, vm)
 
-        DebugCard(state, vm)
+        FeedbackCard(state, vm)
 
         Spacer(Modifier.height(24.dp))
     }
 }
 
-/** “Think before answering”, mirrored from the desktop composer. */
+/** In-app feedback: sends category + message to the shared Supabase `feedback` table. */
 @Composable
-private fun ThinkCard(state: UiState, vm: AppViewModel) {
+private fun FeedbackCard(state: UiState, vm: AppViewModel) {
     val tokens = LocalTokens.current
-    HarnessCard(tokens) {
-        SectionHeader(vm.t("set.think"), tokens)
-        Caption(vm.t("set.thinkSub"), tokens)
-        Spacer(Modifier.height(8.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(
-                checked = state.think,
-                onCheckedChange = { vm.toggleThink() },
-                colors = CheckboxDefaults.colors(checkedColor = tokens.accent)
-            )
-            Spacer(Modifier.width(6.dp))
-            Text(vm.t("set.think"), color = tokens.text2, fontSize = 12.sp)
-        }
-    }
-}
+    val scope = rememberCoroutineScope()
+    var category by remember { mutableStateOf("") }
+    var message by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var resultOk by remember { mutableStateOf<Boolean?>(null) }
+    var resultText by remember { mutableStateOf("") }
+    val configured = SupabaseConfig.isConfigured()
+    val platform = "Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})"
+    val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
 
-/** Local diagnostic journal: enable, read, export or clear it. */
-@Composable
-private fun DebugCard(state: UiState, vm: AppViewModel) {
-    val tokens = LocalTokens.current
-    LaunchedEffect(Unit) { vm.refreshLogs() }
+    fun errorText(code: String): String = when (code) {
+        "category" -> vm.t("feedback.errCategory")
+        "message" -> vm.t("feedback.errMessage")
+        "too_long" -> vm.t("feedback.errTooLong")
+        "not_configured" -> vm.t("feedback.errNotConfigured")
+        else -> vm.t("feedback.errSend")
+    }
+
     HarnessCard(tokens) {
-        SectionHeader(vm.t("set.debug"), tokens)
-        Caption(vm.t("set.debugSub"), tokens)
-        Spacer(Modifier.height(6.dp))
-        Text(
-            "${state.logPath} · ${state.logSize} o",
-            color = tokens.text3, fontSize = 10.sp, fontFamily = FontFamily.Monospace
-        )
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(
-                checked = state.logEnabled,
-                onCheckedChange = { vm.toggleLogs(it) },
-                colors = CheckboxDefaults.colors(checkedColor = tokens.accent)
-            )
-            Spacer(Modifier.width(6.dp))
-            Text(vm.t("set.debugEnable"), color = tokens.text2, fontSize = 12.sp)
+        SectionHeader(vm.t("feedback.title"), tokens)
+        Caption(vm.t("feedback.sub"), tokens)
+        Spacer(Modifier.height(10.dp))
+
+        if (!configured) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(tokens.shape(10.dp))
+                    .background(tokens.danger.copy(alpha = 0.12f))
+                    .padding(11.dp)
+            ) {
+                Text(vm.t("feedback.notConfigured"), color = tokens.danger, fontSize = 11.5.sp)
+            }
+            Spacer(Modifier.height(10.dp))
         }
+
+        Caption(vm.t("feedback.category"), tokens)
+        Spacer(Modifier.height(6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            HarnessButton(vm.t("set.debugRefresh"), tokens, onClick = { vm.refreshLogs() }, modifier = Modifier.weight(1f))
-            HarnessButton(vm.t("set.debugExport"), tokens, onClick = { vm.exportLogs() }, modifier = Modifier.weight(1f))
-            HarnessButton(vm.t("set.debugClear"), tokens, onClick = { vm.clearLogs() }, modifier = Modifier.weight(1f))
+            HarnessButton(
+                vm.t("feedback.categoryBug"), tokens,
+                primary = category == "bug",
+                onClick = { category = "bug"; resultOk = null },
+                modifier = Modifier.weight(1f)
+            )
+            HarnessButton(
+                vm.t("feedback.categorySuggestion"), tokens,
+                primary = category == "suggestion",
+                onClick = { category = "suggestion"; resultOk = null },
+                modifier = Modifier.weight(1f)
+            )
         }
         Spacer(Modifier.height(10.dp))
-        Text(
-            state.logTail.takeLast(4_000).ifBlank { vm.t("set.debugEmpty") },
-            color = tokens.text2, fontSize = 10.sp, fontFamily = FontFamily.Monospace,
-            maxLines = 16, lineHeight = 14.sp
+
+        Field(
+            message,
+            { message = it; resultOk = null },
+            vm.t("feedback.message"),
+            vm,
+            vm.t("feedback.messagePlaceholder"),
+            lines = 5
         )
+        Spacer(Modifier.height(8.dp))
+        Caption(
+            vm.t("feedback.techInfo") + " v${BuildConfig.VERSION_NAME} · $platform · $today",
+            tokens
+        )
+        Spacer(Modifier.height(10.dp))
+
+        HarnessButton(
+            if (busy) vm.t("feedback.sending") else vm.t("feedback.send"),
+            tokens,
+            primary = true,
+            enabled = category.isNotEmpty() && message.isNotBlank() && !busy && configured,
+            modifier = Modifier.fillMaxWidth(),
+            onClick = {
+                if (category != "bug" && category != "suggestion") {
+                    resultOk = false
+                    resultText = vm.t("feedback.errCategory")
+                    return@HarnessButton
+                }
+                if (message.isBlank()) {
+                    resultOk = false
+                    resultText = vm.t("feedback.errMessage")
+                    return@HarnessButton
+                }
+                busy = true
+                resultOk = null
+                scope.launch {
+                    val result = Feedback.send(category, message, BuildConfig.VERSION_NAME, platform)
+                    if (result.ok) {
+                        message = ""
+                        resultOk = true
+                        resultText = vm.t("feedback.sent")
+                    } else {
+                        resultOk = false
+                        resultText = errorText(result.errorCode)
+                    }
+                    busy = false
+                }
+            }
+        )
+
+        if (resultOk != null) {
+            Spacer(Modifier.height(10.dp))
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(tokens.shape(10.dp))
+                    .background(
+                        if (resultOk == true) tokens.ok.copy(alpha = 0.14f) else tokens.danger.copy(alpha = 0.12f)
+                    )
+                    .padding(11.dp)
+            ) {
+                Text(
+                    resultText,
+                    color = if (resultOk == true) tokens.ok else tokens.danger,
+                    fontSize = 11.5.sp
+                )
+            }
+        }
     }
 }
 
@@ -199,7 +278,7 @@ private fun UpdateCard(state: UiState, vm: AppViewModel) {
                     progress = { update.progress / 100f },
                     color = tokens.accent,
                     trackColor = tokens.surface3,
-                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(99.dp))
+                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(tokens.shape(99.dp))
                 )
             }
 
@@ -267,7 +346,7 @@ private fun UpdateCard(state: UiState, vm: AppViewModel) {
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(tokens.shape(10.dp))
                     .background(tokens.danger.copy(alpha = 0.12f))
                     .padding(11.dp)
             ) {
@@ -313,19 +392,25 @@ private fun ThemeCard(state: UiState, vm: AppViewModel) {
         SectionHeader(vm.t("set.theme"), tokens)
         Caption(vm.t("set.themeSub"), tokens)
         Spacer(Modifier.height(10.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ThemeStyle.values().forEach { style ->
-                val label = when (style) {
-                    ThemeStyle.HARNESS -> "OpenHarness"
-                    ThemeStyle.CLAUDE -> "Claude"
-                    ThemeStyle.GPT -> "GPT"
+        ThemeStyle.values().toList().chunked(2).forEachIndexed { index, rowStyles ->
+            if (index > 0) Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                rowStyles.forEach { style ->
+                    val label = when (style) {
+                        ThemeStyle.HARNESS -> "OpenHarness"
+                        ThemeStyle.CLAUDE -> "Claude"
+                        ThemeStyle.GPT -> "GPT"
+                        ThemeStyle.MATERIAL -> vm.t("set.themeMaterial")
+                        ThemeStyle.CLI -> vm.t("set.themeCli")
+                    }
+                    HarnessButton(
+                        label, tokens,
+                        primary = state.theme == style,
+                        onClick = { vm.setTheme(style) },
+                        modifier = Modifier.weight(1f)
+                    )
                 }
-                HarnessButton(
-                    label, tokens,
-                    primary = state.theme == style,
-                    onClick = { vm.setTheme(style) },
-                    modifier = Modifier.weight(1f)
-                )
+                if (rowStyles.size == 1) Spacer(Modifier.weight(1f))
             }
         }
         Spacer(Modifier.height(8.dp))
@@ -343,6 +428,41 @@ private fun ThemeCard(state: UiState, vm: AppViewModel) {
         )
         Spacer(Modifier.height(6.dp))
         Caption(vm.t("set.amoledSub"), tokens)
+
+        if (state.theme == ThemeStyle.MATERIAL) {
+            Spacer(Modifier.height(14.dp))
+            SectionHeader(vm.t("set.materialColor"), tokens)
+            Caption(vm.t("set.materialColorSub"), tokens)
+            Spacer(Modifier.height(10.dp))
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                HarnessButton(
+                    vm.t("set.materialColorWallpaper"), tokens,
+                    primary = state.materialColor.isEmpty(),
+                    onClick = { vm.setMaterialColor("") }
+                )
+                MaterialSeeds.forEach { seed ->
+                    val selected = state.materialColor == seed.hex
+                    val swatch = Color(0xFF000000L or seed.hex.removePrefix("#").toLong(16))
+                    val label = vm.t("set.materialColor_" + seed.id)
+                    Box(
+                        Modifier
+                            .size(36.dp)
+                            .clip(tokens.circleShape)
+                            .background(swatch)
+                            .border(
+                                width = if (selected) 3.dp else 1.dp,
+                                color = if (selected) tokens.text else tokens.line,
+                                shape = tokens.circleShape
+                            )
+                            .clickable(onClickLabel = label) { vm.setMaterialColor(seed.hex) }
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -1012,7 +1132,7 @@ fun Field(
             } else {
                 androidx.compose.ui.text.input.VisualTransformation.None
             },
-            shape = RoundedCornerShape(10.dp),
+            shape = tokens.shape(if (tokens.material) 8.dp else 10.dp),
             modifier = Modifier.fillMaxWidth(),
             colors = OutlinedTextFieldDefaults.colors(
                 focusedContainerColor = tokens.surface2,

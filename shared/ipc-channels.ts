@@ -9,15 +9,20 @@ export const INVOKE_CHANNELS = [
   // application
   'app:init',
   'settings:get', 'settings:set',
+  // in-app feedback (Supabase)
+  'feedback:config', 'feedback:send',
   // connections
   'connection:save', 'connection:delete', 'connection:test',
   // conversations and folders
   'conversation:create', 'conversation:list', 'conversation:messages',
   'conversation:delete', 'conversation:rename', 'conversation:move',
   'conversation:setProject', 'conversation:setModel', 'conversation:export', 'project:pick',
+  'project:files', 'project:read', 'project:run',
   'checkpoints:list', 'checkpoints:revert',
   'search:config', 'search:save', 'search:test',
   'browser:status', 'browser:show', 'browser:hide', 'browser:close',
+  // saved site accounts the agent may use to log in
+  'accounts:list', 'accounts:save', 'accounts:delete',
   'approval:respond',
   'debug:explain', 'debug:export', 'usage:summary',
   'chat:interrupted', 'chat:resume',
@@ -27,6 +32,8 @@ export const INVOKE_CHANNELS = [
   // chat turns and attachments
   'link:open', 'files:pick', 'edits:list', 'edits:undo',
   'chat:send', 'chat:stop',
+  // study workspace (revision sheets, quizzes, flashcards, plans)
+  'study:generate',
   // artifacts (interactive HTML previews)
   'artifact:open', 'artifact:save',
   // agents and teams

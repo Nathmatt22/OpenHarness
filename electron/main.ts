@@ -9,10 +9,10 @@ import {
   type ProviderInput, type ChatMessage, type TokenUsage, type Attachment,
   type ToolSpec, type ToolCall, type ToolResult, type ChatEvent
 } from './providers';
-import { projectToolSpecs, executeProjectTool, isProjectTool } from './agent-tools';
+import { projectToolSpecs, executeProjectTool, isProjectTool, listProjectEntries, readProjectFile } from './agent-tools';
 import { createCheckpoint, snapshotFile, listCheckpoints, revertCheckpoint, checkpointDiffs, revertCheckpointFile } from './checkpoints';
 import { compactHistory } from './compaction';
-import { normalizeDelegations, formatDelegationResults } from './delegation';
+import { normalizeDelegations, formatDelegationResults, pickDefaultDelegationAgent } from './delegation';
 import { nextRunAt, validateSchedule, describeSchedule } from './automations';
 import { buildProjectContext, invalidateProjectContext } from './project-context';
 import { SEARCH_PROVIDERS, isSearchProvider, searchWithProvider, type SearchProvider } from './search-api';
@@ -20,8 +20,9 @@ import {
   configureBrowser, browserNavigate, browserSnapshot, browserClick, browserType, browserPress,
   browserScroll, browserBack, browserForward, browserFind, browserReader, browserSelect,
   browserWaitFor, browserScreenshot, browserRequestUser, browserWait, closeBrowser,
-  browserStatus, showBrowser, hideBrowser, isBrowserTool
+  browserStatus, showBrowser, hideBrowser, isBrowserTool, browserSiteLogin
 } from './browser-agent';
+import { siteHost, normalizeLoginUrl, siteMatchesHost, pickAccount, type SiteAccountPublic } from './site-accounts';
 import {
   listWorkspace, readWorkspaceFile, writeWorkspaceFile, deleteWorkspaceEntry, mkdirWorkspace,
   parseWorkspaceRequests, parseFolderFlags, performWorkspaceAction, runApplication, isPolicy,
@@ -49,8 +50,11 @@ import { fetchLatest, downloadInstaller, installUpdate } from './updater';
 import { approvalReason, allowedToolsValue } from './approvals';
 import { searchProject } from './project-index';
 import { TOOL_RESULTS_PREFIX, stripActionLines, type StepKind } from '../shared/tool-results';
-import { replaceArtifactCode } from '../shared/artifacts';
+import { replaceArtifactCode, needsDesignCorrection } from '../shared/artifacts';
+import { DESIGN_CORRECTION_PROMPT, DESIGN_TURN_RULE, isDesignRequest } from '../shared/design';
 import { EVENT_CHANNELS, INVOKE_CHANNELS } from '../shared/ipc-channels';
+import { buildStudyPrompt, normalizeStudyRequest, parseStudyResponse, type StudyKind } from '../shared/study';
+import { SUPABASE_CONFIG, supabaseConfigured } from '../shared/supabase-config';
 
 let win: BrowserWindow;
 const controllers = new Map<string, AbortController>();
@@ -772,8 +776,11 @@ const RESPONSE_STYLE = [
   '- N’invente jamais un chiffre, un prix ou le contenu d’une page : si une recherche échoue, dis ce qui a échoué en une phrase et propose ce que tu sais vraiment.',
   '- Ne recopie jamais le contenu brut d’une page ou d’un outil dans ta réponse : résume l’essentiel et cite la source naturellement.',
   '- N’écris une ligne d’action que si elle est nécessaire.',
-  '- Quand l’utilisateur demande une interface, une page, un visuel ou un petit outil (chronomètre, calculatrice, tableau de bord, jeu simple…), réponds avec UN seul bloc ```html autonome : HTML, CSS et JavaScript dans le même fichier. N’utilise ni React, ni JSX/TSX, ni Tailwind CDN, ni aucune dépendance externe — l’application l’affiche comme un artefact avec aperçu interactif. Un court texte autour du bloc suffit.',
-  '- Si l’utilisateur demande explicitement du React, fournis le composant en ```jsx, puis propose la même chose en ```html autonome prévisualisable.'
+  '- Un artefact est un bloc ```ohdesign (design vectoriel), ```svg ou ```html (page ou outil interactif) que l’application affiche avec un aperçu. Ne produis un artefact que si l’utilisateur demande explicitement un visuel, un design, une page ou un outil. Pour tout le reste — question, explication, calcul, texte, analyse, code à intégrer dans un projet — réponds normalement en texte, sans bloc ```ohdesign, ```svg ni ```html.',
+  '- PRIORITÉ DESIGN : dès que l’utilisateur demande un design, un visuel ou une maquette — logo, icône, illustration, affiche, poster, motif, bannière, identité visuelle, croquis, wireframe, maquette ou mockup d’interface, d’écran, d’application, de site web ou de boutique (jeu, Minecraft, etc.) — réponds avec UN seul bloc ```ohdesign : du JSON OpenHarness Design, jamais une page, un site web, du HTML/CSS/JS, un SVG monolithique ni une image aplatie. C’est vrai même si la demande contient les mots « interface », « site », « page », « application », « écran », « boutique » ou « accueil » : un croquis ou une maquette d’interface reste un design. Chaque forme, tracé, texte et couleur est un élément séparé et modifiable.',
+  '- Format ```ohdesign : {"format":"openharness-design","version":1,"title":"…","canvas":{"width":512,"height":512,"background":null},"elements":[…]}. background null = fond transparent. Choisis un canvas adapté au sujet : 512×512 pour un logo, 390×844 pour un écran de téléphone, 1280×800 pour une page ou une interface. Chaque élément a un id unique et un type : "rect" (x, y = coin haut gauche, width, height), "ellipse" (x, y = centre, rx, ry), "path" (d en coordonnées locales, x, y = translation) ou "text" (x, y, text, fontSize, fontWeight, fontFamily, textAnchor start|middle|end). Champs communs : fill, stroke, strokeWidth, opacity, name. Exemple : {"id":"fond","type":"rect","x":0,"y":0,"width":512,"height":512,"fill":"#f4efe6"} ; {"id":"titre","type":"text","x":256,"y":430,"text":"CHAUSSETTES","fontSize":36,"fontWeight":700,"textAnchor":"middle","fill":"#1f2937"}. Utilise des couleurs hexadécimales, des ids lisibles et des formes simples bien séparées. Un court texte autour du bloc suffit.',
+  '- Le bloc ```html est réservé aux pages et outils réellement interactifs demandés comme tels (page web fonctionnelle, chronomètre, calculatrice, tableau de bord, jeu simple…) — jamais pour un design, un logo, une affiche, un croquis, une maquette, un wireframe ou un mockup d’interface. Dans ce cas, réponds avec UN seul bloc ```html autonome : HTML, CSS et JavaScript dans le même fichier. N’utilise ni React, ni JSX/TSX, ni Tailwind CDN, ni aucune dépendance externe. Un court texte autour du bloc suffit.',
+  '- Si l’utilisateur demande explicitement du React, fournis le composant en ```jsx ; n’ajoute un aperçu ```html que s’il le demande.'
 ].join('\n');
 
 /**
@@ -796,12 +803,16 @@ const NATIVE_TOOL_GUIDE = [
   '- Lis toujours un fichier avant de le modifier. Préfère edit_file (extrait exact) à write_file (réécriture complète).',
   '- Pour une tâche en plusieurs étapes, appelle update_plan avec la liste des étapes puis tiens-la à jour.',
   '- search_project trouve vite un symbole ou un fichier par nom dans les gros projets ; utilise grep pour le texte exact.',
-  '- Après des modifications, lance les tests, le typecheck ou le build du projet avec run_command et corrige les erreurs réelles.',
+  '- Prends le temps nécessaire : comprends la demande, lis les fichiers existants, planifie, écris, puis vérifie avant de conclure. La vitesse ne passe jamais avant la qualité.',
+  '- Après tes modifications, relis les fichiers écrits (read_file ou git_diff), lance le build, le typecheck ou les tests du projet avec run_command et corrige les erreurs réelles.',
+  '- Ne déclare jamais un travail terminé sans l’avoir vérifié : si aucune vérification n’a pu être lancée, dis-le clairement et explique ce qui reste à vérifier.',
+  '- Termine par un court résumé de ce que tu as changé et de ce que tu as vérifié (fichiers relus, commandes lancées et résultat).',
   '- Ne prétends jamais avoir exécuté une commande ou modifié un fichier sans l’avoir fait avec un outil.',
   '- Ne recopie pas de gros contenus de fichiers dans ta réponse : résume ce que tu as changé.',
   '- Pour un site interactif (formulaire, connexion, pagination, réservation), utilise browser_open puis browser_snapshot ; clique et saisis avec les références [eN] du dernier snapshot.',
   '- browser_screenshot te renvoie une vraie capture de la page : utilise-la quand le texte seul ne suffit pas (mise en page, image, résultat visuel).',
-  '- N’essaie JAMAIS de contourner un captcha ou une vérification : appelle browser_request_user, demande à l’utilisateur de la résoudre dans la fenêtre, puis reprends après sa confirmation.'
+  '- N’essaie JAMAIS de contourner un captcha ou une vérification : appelle browser_request_user, demande à l’utilisateur de la résoudre dans la fenêtre, puis reprends après sa confirmation.',
+  '- Pour un site où l’utilisateur a enregistré un compte (Paramètres → Comptes de sites), appelle list_site_accounts puis site_login : il ouvre la page, remplit identifiant et mot de passe et valide. Ne demande et n’écris jamais un mot de passe toi-même ; si une vérification (captcha, 2FA) apparaît, utilise browser_request_user.'
 ].join('\n');
 
 const CODE_GUIDE = [
@@ -834,7 +845,7 @@ function contextBudgetSetting(): number {
 }
 
 function maxRoundsSetting(): number {
-  const value = Number(settingValue('agent.maxRounds', '12')) || 12;
+  const value = Number(settingValue('agent.maxRounds', '16')) || 16;
   return Math.max(2, Math.min(40, value));
 }
 
@@ -924,6 +935,21 @@ function nativeToolSpecs(root: string, allowDelegate = true): { specs: ToolSpec[
       name: 'use_skill',
       description: 'Load the full instructions of a SKILL.md available to this machine (Claude, Codex, OpenHarness or project skills).',
       inputSchema: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] }
+    },
+    {
+      name: 'list_site_accounts',
+      description: 'List the site accounts the user saved in Settings (name, site, login page, username). Passwords are never shown. Use site_login to log in.',
+      inputSchema: { type: 'object', properties: {}, required: [] }
+    },
+    {
+      name: 'site_login',
+      description: 'Log in to a website in the agent browser with one of the user’s saved accounts: opens the account login page (or the given same-site url), fills username and password and submits. Never ask the user for their password.',
+      inputSchema: {
+        type: 'object', properties: {
+          account: { type: 'string', description: 'Account name, site domain or id (see list_site_accounts).' },
+          url: { type: 'string', description: 'Optional login page URL on the same site.' }
+        }, required: ['account']
+      }
     },
     {
       name: 'browser_open',
@@ -1018,7 +1044,7 @@ function nativeToolSpecs(root: string, allowDelegate = true): { specs: ToolSpec[
       description: 'Delegate a self-contained sub-task to another agent (fresh context, same project). Use it to explore, review or investigate in parallel without polluting your own context.',
       inputSchema: {
         type: 'object' as const, properties: {
-          agent_id: { type: 'string', description: 'Agent id or name (optional; defaults to the first built-in agent).' },
+          agent_id: { type: 'string', description: 'Agent id or name (optional; defaults to the Developer agent).' },
           task: { type: 'string', description: 'Complete, self-contained instructions for the sub-agent.' },
           tasks: { type: 'array', items: { type: 'string' }, description: 'Up to 4 independent sub-tasks, run in parallel (prefer this over task).' }
         }, required: []
@@ -1031,7 +1057,7 @@ function nativeToolSpecs(root: string, allowDelegate = true): { specs: ToolSpec[
 /** Timeline kind and live activity for one native tool. */
 function toolPresentation(name: string): { kind: StepKind; activity: AgentActivity; detail: string } {
   if (name.startsWith(MCP_TOOL_PREFIX)) return { kind: 'mcp', activity: 'mcp', detail: name };
-  if (name === 'web_search' || name === 'web_read') return { kind: 'web', activity: 'web', detail: name };
+  if (name === 'web_search' || name === 'web_read' || name === 'site_login' || name === 'list_site_accounts') return { kind: 'web', activity: 'web', detail: name };
   if (name === 'use_skill') return { kind: 'skill', activity: 'skill', detail: name };
   if (name === 'run_command' || name.startsWith('git_')) return { kind: 'run', activity: 'running', detail: name };
   if (name === 'write_file' || name === 'edit_file' || name === 'delete_path' || name === 'remember') return { kind: 'write', activity: 'writing', detail: name };
@@ -1108,6 +1134,40 @@ async function executeNativeTool(
         output: `SKILL ${skill.name} (source : ${skill.source}${skill.files.length ? `, fichiers : ${skill.files.join(', ')}` : ''})\n${skill.body}`
       };
     }
+    if (call.name === 'list_site_accounts') {
+      const rows = database().prepare('SELECT id,name,site,login_url,username,secret FROM site_accounts ORDER BY name').all() as any[];
+      if (!rows.length) {
+        return { id: call.id, name: call.name, output: 'Aucun compte de site enregistré. L’utilisateur peut en ajouter dans Paramètres → Comptes de sites.' };
+      }
+      const lines = rows.map((row) => `- ${row.name} — site : ${row.site} — page de connexion : ${row.login_url} — identifiant : ${row.username} — mot de passe enregistré : ${row.secret ? 'oui' : 'non'}`);
+      return { id: call.id, name: call.name, output: `Comptes de sites disponibles (les mots de passe ne sont jamais affichés) :\n${lines.join('\n')}` };
+    }
+    if (call.name === 'site_login') {
+      const query = String(input.account ?? '').trim();
+      if (!query) return failed('account est requis (nom du compte, domaine ou id).');
+      const rows = database().prepare('SELECT id,name,site,login_url,username,secret FROM site_accounts ORDER BY name').all() as any[];
+      if (!rows.length) return failed('Aucun compte de site enregistré. Demande à l’utilisateur d’en ajouter dans Paramètres → Comptes de sites.');
+      const account = pickAccount(rows, query);
+      if (!account) return failed(`Compte de site introuvable : ${query}. Comptes disponibles : ${rows.map((row) => `${row.name} (${row.site})`).join(', ')}.`);
+      if (!account.secret) return failed(`Le compte « ${account.name} » n’a pas de mot de passe enregistré. Utilise browser_request_user pour que l’utilisateur se connecte lui-même.`);
+      if (!safeStorage.isEncryptionAvailable()) return failed('Chiffrement système indisponible : impossible de lire le mot de passe.');
+      let password = '';
+      try { password = safeStorage.decryptString(Buffer.from(String(account.secret), 'base64')); } catch { password = ''; }
+      if (!password) return failed('Impossible de déchiffrer le mot de passe de ce compte.');
+      const requested = String(input.url ?? '').trim();
+      let url: string;
+      try {
+        url = requested ? normalizeLoginUrl(requested, account.site) : normalizeLoginUrl(account.login_url, account.site);
+      } catch (error) { return failed(error instanceof Error ? error.message : String(error)); }
+      if (!siteMatchesHost(url, account.site)) return failed(`Par sécurité, les identifiants de « ${account.name} » ne peuvent être saisis que sur ${account.site}.`);
+      const headed = settingValue('browser.headed', '1') !== '0';
+      const output = await browserSiteLogin(url, account.username, password, {
+        show: headed,
+        domains: settingValue('browser.domains', '').split(',').map((entry) => entry.trim()).filter(Boolean)
+      });
+      logEvent('agent', 'site.login', { accountId: account.id, site: account.site, url });
+      return { id: call.id, name: call.name, output };
+    }
     if (isBrowserTool(call.name)) {
       const headed = settingValue('browser.headed', '1') !== '0';
       const value = (key: string) => String(input[key] ?? '');
@@ -1147,7 +1207,7 @@ async function executeNativeTool(
       if (!request.tasks.length) return failed('task ou tasks est requis.');
       const target = (request.agentId
         ? (database().prepare('SELECT * FROM agents WHERE id=? OR lower(name)=lower(?) LIMIT 1').get(request.agentId, request.agentId) as any)
-        : null) ?? agent('developer') ?? (database().prepare('SELECT * FROM agents ORDER BY custom, name LIMIT 1').get() as any);
+        : null) ?? pickDefaultDelegationAgent(database().prepare('SELECT * FROM agents ORDER BY custom, name').all() as { id: string }[]);
       if (!target) return failed('Aucun agent disponible pour déléguer.');
       const parent = ctx.conversationId
         ? database().prepare('SELECT connection_id FROM conversations WHERE id=?').get(ctx.conversationId) as any
@@ -1161,7 +1221,7 @@ async function executeNativeTool(
           saveMessage(subConversation, 'user', task);
           return await runAgentTurn(subConversation, target.instructions,
             { folders: ctx.root ? [ctx.root] : [], writable: ctx.root ? new Set([ctx.root]) : new Set<string>(), allowRun: !!ctx.root },
-            ctx.signal, { agentId: target.id, projectRoot: ctx.root, nativeTools: !!ctx.root, maxRounds: 8, allowDelegate: false });
+            ctx.signal, { agentId: target.id, projectRoot: ctx.root, nativeTools: !!ctx.root, maxRounds: Math.max(12, maxRoundsSetting()), allowDelegate: false });
         } finally {
           try {
             database().prepare('DELETE FROM messages WHERE conversation_id=?').run(subConversation);
@@ -1230,6 +1290,11 @@ async function runAgentTurn(
   }
 ): Promise<string> {
   const projectRoot = opts?.projectRoot || '';
+  const userRequestRow = database()
+    .prepare("SELECT content FROM messages WHERE conversation_id=? AND role='user' AND (hidden IS NULL OR hidden=0) ORDER BY rowid DESC LIMIT 1")
+    .get(conversationId) as any;
+  const designRequest = isDesignRequest(typeof userRequestRow?.content === 'string' ? userRequestRow.content : '');
+  let designRetried = false;
   const native = opts?.nativeTools ?? false;
   const maxRounds = opts?.maxRounds ?? (opts?.nativeTools ? maxRoundsSetting() : 3);
   let content = '';
@@ -1241,7 +1306,7 @@ async function runAgentTurn(
     ? 'Mode réflexion : analyse le problème en profondeur et vérifie ton raisonnement avant de répondre. Ne montre pas ton raisonnement interne, seulement la réponse finale.'
     : '';
   const codeGuide = opts?.agentId === 'developer' || projectRoot ? CODE_GUIDE : '';
-  let system = `${instructions}\n\n${RESPONSE_STYLE}${codeGuide ? `\n\n${codeGuide}` : ''}${guide ? `\n\n${guide}` : ''}${thinkGuide ? `\n\n${thinkGuide}` : ''}${projectContext ? `\n\n${projectContext}` : ''}${opts?.extraSystem ? `\n\n${opts.extraSystem}` : ''}`;
+  let system = `${instructions}\n\n${RESPONSE_STYLE}${codeGuide ? `\n\n${codeGuide}` : ''}${designRequest ? `\n\n${DESIGN_TURN_RULE}` : ''}${guide ? `\n\n${guide}` : ''}${thinkGuide ? `\n\n${thinkGuide}` : ''}${projectContext ? `\n\n${projectContext}` : ''}${opts?.extraSystem ? `\n\n${opts.extraSystem}` : ''}`;
   const turnStartedAt = Date.now();
   const checkpointId = projectRoot ? createCheckpoint(database(), conversationId, new Date().toISOString()) : '';
   let editsThisTurn = 0;
@@ -1387,6 +1452,15 @@ async function runAgentTurn(
 
       // Legacy marker path (custom providers, team folders, virtual machines).
       if (!requests.length) {
+        // A design request must never end as an HTML page: retry once and ask
+        // for the ```ohdesign document explicitly.
+        if (designRequest && !designRetried && needsDesignCorrection(content) && round < maxRounds) {
+          designRetried = true;
+          database().prepare('UPDATE messages SET hidden=1 WHERE id=?').run(messageId);
+          saveTeamMessage(conversationId, 'user', `${TOOL_RESULTS_PREFIX} (correction de format design) :\n${DESIGN_CORRECTION_PROMPT}`);
+          logEvent('agent', 'design.correction', { conversationId, agentId: opts?.agentId, round });
+          continue;
+        }
         // Automatic verification: after real edits, run the configured project
         // check once and feed the output back so the agent can fix failures.
         if (verifyCommand && editsThisTurn > 0 && !verified && round < maxRounds) {
@@ -1407,7 +1481,7 @@ async function runAgentTurn(
           database().prepare('UPDATE messages SET hidden=1 WHERE id=?').run(messageId);
           saveTeamMessage(conversationId, 'user',
             `${TOOL_RESULTS_PREFIX} (vérification automatique du projet) :\nRUN_RESULT ${verifyCommand}\n${outcome.output}\n\n` +
-            'Corrige les erreurs réelles si nécessaire, puis réponds à l’utilisateur.');
+            'Corrige les erreurs réelles si nécessaire, puis réponds à l’utilisateur en résumant ce que tu as changé et ce que tu as vérifié.');
           logEvent('agent', 'verify.done', {
             conversationId, command: verifyCommand, failed: !!outcome.isError, durationMs: Date.now() - startedVerify
           });
@@ -1726,6 +1800,55 @@ app.whenReady().then(() => {
     });
   }
 
+  /* ── in-app feedback (Supabase, INSERT via anon key) ───────────────── */
+  const feedbackPlatform = () => `${process.platform} ${process.arch}`;
+  register('feedback:config', () => ({
+    configured: supabaseConfigured(),
+    version: typeof app.getVersion === 'function' ? app.getVersion() : '0.0.0',
+    platform: feedbackPlatform()
+  }));
+
+  register('feedback:send', async (p: any) => {
+    const category = isString(p?.category) ? p.category : '';
+    if (category !== 'bug' && category !== 'suggestion') fail('FEEDBACK_CATEGORY_REQUIRED');
+    const message = isString(p?.message) ? p.message.trim() : '';
+    if (!message) fail('FEEDBACK_MESSAGE_REQUIRED');
+    if (message.length > 4000) fail('FEEDBACK_MESSAGE_TOO_LONG');
+    if (!supabaseConfigured()) fail('FEEDBACK_NOT_CONFIGURED');
+    const url = `${SUPABASE_CONFIG.url.trim().replace(/\/+$/, '')}/rest/v1/feedback`;
+    const anonKey = SUPABASE_CONFIG.anonKey.trim();
+    let response: Response;
+    try {
+      response = await fetch(url, {
+        method: 'POST',
+        headers: {
+          apikey: anonKey,
+          Authorization: `Bearer ${anonKey}`,
+          'Content-Type': 'application/json',
+          Prefer: 'return=minimal'
+        },
+        body: JSON.stringify({
+          category,
+          message,
+          app_version: typeof app.getVersion === 'function' ? app.getVersion() : '0.0.0',
+          platform: feedbackPlatform(),
+          created_at: new Date().toISOString()
+        }),
+        signal: AbortSignal.timeout(15000)
+      });
+    } catch (error) {
+      logError('feedback', 'send.failed', error);
+      fail('FEEDBACK_NETWORK');
+    }
+    if (!response.ok) {
+      const detail = await response.text().catch(() => '');
+      logError('feedback', 'send.http', new Error(`HTTP ${response.status}`), { status: response.status, detail: detail.slice(0, 500) });
+      fail(`FEEDBACK_HTTP_${response.status}`);
+    }
+    logEvent('feedback', 'sent', { category });
+    return true;
+  });
+
   register('settings:get', (p: any) => {
     const row = d.prepare('SELECT value FROM settings WHERE key=?').get(String(p?.key || '')) as any;
     return row ? row.value : null;
@@ -1920,6 +2043,33 @@ app.whenReady().then(() => {
     return result.filePaths[0];
   });
 
+  /** Code mode: files of the open project, for the file panel. */
+  register('project:files', (p: any) => {
+    const root = isString(p?.path) ? p.path.trim() : '';
+    if (!root) fail('Dossier de projet requis.');
+    try { if (!fs.statSync(root).isDirectory()) fail('Dossier de projet introuvable.'); } catch { fail('Dossier de projet introuvable.'); }
+    return listProjectEntries(root);
+  });
+
+  /** Code mode: read-only preview of one project file. */
+  register('project:read', (p: any) => {
+    const root = isString(p?.path) ? p.path.trim() : '';
+    if (!root) fail('Dossier de projet requis.');
+    try { if (!fs.statSync(root).isDirectory()) fail('Dossier de projet introuvable.'); } catch { fail('Dossier de projet introuvable.'); }
+    return readProjectFile(root, isString(p?.relative) ? p.relative : '');
+  });
+
+  /** Code mode: run one shell command in the project folder (terminal panel). */
+  register('project:run', async (p: any) => {
+    const root = isString(p?.path) ? p.path.trim() : '';
+    if (!root) fail('Dossier de projet requis.');
+    try { if (!fs.statSync(root).isDirectory()) fail('Dossier de projet introuvable.'); } catch { fail('Dossier de projet introuvable.'); }
+    const command = isString(p?.command) ? p.command.trim() : '';
+    if (!command) fail('Commande requise.');
+    if (command.length > 2000) fail('Commande trop longue.');
+    return executeProjectTool('run_command', { command }, { root, maxOutputBytes: 24_000 });
+  });
+
   /** Sensitive tool approval: the renderer answers one pending request. */
   register('approval:respond', (data) => {
     const id = String(data?.id ?? '');
@@ -1929,6 +2079,41 @@ app.whenReady().then(() => {
       setSetting('agent.approvedTools', allowedToolsValue(settingValue('agent.approvedTools', ''), data.tool));
     }
     return { ok: true };
+  });
+
+  /** Saved site accounts: public list and save/delete (passwords stay encrypted, main process only). */
+  const publicAccount = (row: any): SiteAccountPublic => ({
+    id: row.id, name: row.name, site: row.site, login_url: row.login_url, username: row.username,
+    notes: row.notes || '', hasPassword: !!row.secret, created_at: row.created_at
+  });
+  register('accounts:list', () => (d.prepare('SELECT id,name,site,login_url,username,notes,secret,created_at FROM site_accounts ORDER BY name').all() as any[]).map(publicAccount));
+  register('accounts:save', (p: any) => {
+    if (!isString(p?.name) || !p.name.trim()) fail('Nom du compte requis.');
+    if (!isString(p?.username) || !p.username.trim()) fail('Identifiant (e-mail ou nom d’utilisateur) requis.');
+    const site = siteHost(String(p?.site ?? ''));
+    const loginUrl = normalizeLoginUrl(String(p?.loginUrl ?? ''), site);
+    const notes = isString(p?.notes) ? p.notes.trim().slice(0, 500) : '';
+    const id = isString(p?.id) && p.id ? p.id : randomUUID();
+    const existing = d.prepare('SELECT secret FROM site_accounts WHERE id=?').get(id) as any;
+    let secret = isString(existing?.secret) ? existing.secret : '';
+    if (isString(p?.password) && p.password) {
+      if (p.password.length > 4000) fail('Mot de passe trop long.');
+      if (!safeStorage.isEncryptionAvailable()) fail('Chiffrement système indisponible.');
+      secret = safeStorage.encryptString(p.password).toString('base64');
+    }
+    if (!secret) fail('Mot de passe requis.');
+    d.prepare(`INSERT INTO site_accounts(id,name,site,login_url,username,secret,notes,created_at) VALUES(?,?,?,?,?,?,?,?)
+      ON CONFLICT(id) DO UPDATE SET name=excluded.name,site=excluded.site,login_url=excluded.login_url,
+      username=excluded.username,secret=excluded.secret,notes=excluded.notes`)
+      .run(id, p.name.trim().slice(0, 80), site, loginUrl, p.username.trim().slice(0, 200), secret, notes, new Date().toISOString());
+    logEvent('accounts', 'saved', { id, site, hasPassword: true });
+    return { id };
+  });
+  register('accounts:delete', (p: any) => {
+    if (!isString(p?.id)) fail('Compte requis.');
+    d.prepare('DELETE FROM site_accounts WHERE id=?').run(p.id);
+    logEvent('accounts', 'deleted', { id: p.id });
+    return true;
   });
 
   /** Agent browser: status and user-facing window controls. */
@@ -2314,6 +2499,46 @@ app.whenReady().then(() => {
   });
 
   register('chat:stop', (p: any) => { controllers.get(p.id)?.abort(); return true; });
+
+  /** Study workspace: generate a revision sheet, quiz, flashcards or plan. */
+  register('study:generate', async (p: any) => {
+    const kinds: StudyKind[] = ['sheet', 'quiz', 'flashcards', 'plan'];
+    if (!kinds.includes(p?.kind)) fail('Type d’étude inconnu.');
+    if (!isString(p?.topic) || !p.topic.trim()) fail('Indique le sujet à réviser.');
+    if (p.topic.length > 600) fail('Sujet trop long (600 caractères maximum).');
+    const request = normalizeStudyRequest({
+      kind: p.kind, topic: p.topic, level: p.level, count: p.count, days: p.days,
+      notes: p.notes, lang: p.lang === 'en' ? 'en' : 'fr'
+    });
+    const requestedConnection = isString(p?.connectionId) ? p.connectionId : '';
+    const connectionId = (requestedConnection && connectionRow(requestedConnection) ? requestedConnection : '') || firstConnectionId();
+    if (!connectionId) fail('Aucune connexion API configurée — ouvrez Paramètres pour en ajouter une.');
+    const provider = providerFor(connectionId);
+    const attachments = cleanAttachments(p?.attachments);
+    const prompt = buildStudyPrompt(request);
+    const user = attachments.length
+      ? `${prompt.user}\n\nDes fichiers sont joints : appuie-toi dessus en priorité.`
+      : prompt.user;
+    let raw = '';
+    try {
+      for await (const chunk of streamChat(provider, [
+        { role: 'system', content: prompt.system },
+        { role: 'user', content: user, attachments }
+      ], new AbortController().signal, undefined, {
+        // A full quiz/sheet is one JSON document: keep enough room to finish it.
+        maxTokens: Math.max(8192, maxTokensSetting() || 8192), cache: provider.type === 'claude'
+      })) raw += chunk;
+      const material = parseStudyResponse(request.kind, raw);
+      logEvent('study', 'generate', {
+        kind: request.kind, topic: request.topic, level: request.level,
+        count: request.count, days: request.days, model: provider.model
+      });
+      return { material, model: provider.model };
+    } catch (error) {
+      logError('study', 'generate.failed', error, { kind: request.kind, model: provider.model });
+      throw error;
+    }
+  });
 
   /** Conversations whose last turn was interrupted (app closed mid-run). */
   register('chat:interrupted', () => d.prepare(

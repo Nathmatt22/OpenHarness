@@ -1,11 +1,15 @@
 package io.openharness.mobile.ui
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,27 +17,187 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.openharness.mobile.data.Attachment
 import io.openharness.mobile.ui.theme.Tokens
+import io.openharness.mobile.ui.theme.fontFamilyFor
+import io.openharness.mobile.ui.theme.shape
+import io.openharness.mobile.ui.theme.circleShape
+
+/**
+ * Paperclip button shared by the three themes: “Photos” opens the gallery,
+ * “Fichiers” opens the document picker (PDF, text, anything else).
+ */
+@Composable
+fun AttachButton(
+    vm: AppViewModel,
+    tokens: Tokens,
+    size: Dp = 30.dp,
+    shape: Shape? = null,
+    label: String? = null,
+    onPicked: ((List<Uri>) -> Unit)? = null
+) {
+    var open by remember { mutableStateOf(false) }
+    val handle: (List<Uri>) -> Unit = onPicked ?: { uris -> vm.addAttachments(uris) }
+    val photos = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
+        handle(uris)
+    }
+    val documents = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        handle(uris)
+    }
+    Box {
+        if (label != null) {
+            Row(
+                modifier = Modifier
+                    .clip(shape ?: tokens.shape(9.dp))
+                    .background(tokens.surface2)
+                    .clickable { open = true }
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    HarnessIcons.of("attach"),
+                    contentDescription = vm.t("chat.attach"),
+                    tint = tokens.text2,
+                    modifier = Modifier.size(15.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(label, color = tokens.text2, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+            }
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(size)
+                    .clip(shape ?: tokens.shape(9.dp))
+                    .background(tokens.surface2)
+                    .clickable { open = true },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    HarnessIcons.of("attach"),
+                    contentDescription = vm.t("chat.attach"),
+                    tint = tokens.text2,
+                    modifier = Modifier.size(size * 0.55f)
+                )
+            }
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(
+                text = { Text(vm.t("chat.attachPhotos"), fontSize = 13.sp) },
+                onClick = { open = false; photos.launch("image/*") }
+            )
+            DropdownMenuItem(
+                text = { Text(vm.t("chat.attachFiles"), fontSize = 13.sp) },
+                onClick = { open = false; documents.launch(arrayOf("*/*")) }
+            )
+        }
+    }
+}
+
+/** Cards above the input: each pending file can be removed before sending. */
+@Composable
+fun PendingAttachments(state: UiState, vm: AppViewModel, tokens: Tokens) {
+    AttachmentChips(
+        state.attachments, tokens,
+        contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 2.dp)
+    ) { index -> vm.removeAttachment(index) }
+}
+
+/** Removable file chips, shared by the chat composer and the study form. */
+@Composable
+fun AttachmentChips(
+    files: List<Attachment>,
+    tokens: Tokens,
+    contentPadding: PaddingValues = PaddingValues(top = 2.dp, bottom = 2.dp),
+    onRemove: (Int) -> Unit
+) {
+    if (files.isEmpty()) return
+    LazyRow(
+        modifier = Modifier.fillMaxWidth(),
+        contentPadding = contentPadding,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        itemsIndexed(files) { index, file ->
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .clip(tokens.shape(9.dp))
+                    .background(tokens.surface2)
+                    .padding(start = 8.dp, end = 2.dp, top = 3.dp, bottom = 3.dp)
+            ) {
+                Icon(
+                    HarnessIcons.of(if (file.kind == "image") "image" else "attach"),
+                    contentDescription = null,
+                    tint = tokens.text3,
+                    modifier = Modifier.size(12.dp)
+                )
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    file.name,
+                    color = tokens.text2,
+                    fontSize = 10.5.sp,
+                    maxLines = 1,
+                    modifier = Modifier.widthIn(max = 150.dp)
+                )
+                Spacer(Modifier.width(2.dp))
+                Box(
+                    Modifier
+                        .size(20.dp)
+                        .clip(tokens.circleShape)
+                        .clickable { onRemove(index) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("×", color = tokens.text3, fontSize = 13.sp)
+                }
+            }
+        }
+    }
+}
+
+/** File names under a sent message. */
+@Composable
+fun AttachmentNames(attachments: List<Attachment>, tokens: Tokens) {
+    if (attachments.isEmpty()) return
+    Spacer(Modifier.height(4.dp))
+    Text(
+        attachments.joinToString(" · ") { "📎 ${it.name}" },
+        color = tokens.text3,
+        fontSize = 10.5.sp,
+        lineHeight = 14.sp,
+        maxLines = 3
+    )
+}
 
 @Composable
 fun BrandMark(tokens: Tokens, size: Int = 34) {
     Box(
         modifier = Modifier
             .size(size.dp)
-            .clip(RoundedCornerShape((size / 3.4).dp))
+            .clip(tokens.shape((size / 3.4).dp))
             .background(tokens.accent),
         contentAlignment = Alignment.Center
     ) {
@@ -72,18 +236,18 @@ fun Eyebrow(text: String, tokens: Tokens, modifier: Modifier = Modifier) {
 @Composable
 fun PageTitle(text: String, tokens: Tokens, size: Int = 24) {
     Text(
-        text,
+        if (tokens.mono) "> $text \u2588" else text,
         color = tokens.text,
         fontSize = size.sp,
         fontWeight = FontWeight.SemiBold,
-        fontFamily = if (tokens.serifTitles) FontFamily.Serif else FontFamily.Default
+        fontFamily = fontFamilyFor(tokens)
     )
 }
 
 @Composable
 fun SectionHeader(text: String, tokens: Tokens) {
     Text(
-        text,
+        if (tokens.mono) "$ $text" else text,
         color = tokens.text,
         fontSize = 16.sp,
         fontWeight = FontWeight.SemiBold,
@@ -101,7 +265,7 @@ fun Pill(text: String, tokens: Tokens, icon: ImageVector? = null, ok: Boolean? =
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
-            .clip(RoundedCornerShape(99.dp))
+            .clip(tokens.shape(if (tokens.material) 8.dp else 99.dp))
             .background(tokens.surface2)
             .padding(horizontal = 9.dp, vertical = 5.dp)
     ) {
@@ -109,7 +273,7 @@ fun Pill(text: String, tokens: Tokens, icon: ImageVector? = null, ok: Boolean? =
             Box(
                 Modifier
                     .size(6.dp)
-                    .clip(RoundedCornerShape(99.dp))
+                    .clip(tokens.shape(99.dp))
                     .background(if (ok) tokens.ok else tokens.danger)
             )
             Spacer(Modifier.width(6.dp))
@@ -132,33 +296,40 @@ fun HarnessButton(
     enabled: Boolean = true,
     modifier: Modifier = Modifier
 ) {
+    val tonal = tokens.material && !primary && tokens.secondaryContainer != Color.Unspecified
     val background = when {
         !enabled -> tokens.surface2
         primary -> tokens.accent
+        tonal -> tokens.secondaryContainer
         else -> tokens.surface
     }
-    val shape = RoundedCornerShape(10.dp)
+    val contentColor = when {
+        primary -> tokens.accentInk
+        tonal -> tokens.onSecondaryContainer
+        else -> tokens.text
+    }
+    val shape = tokens.shape(if (tokens.material) 20.dp else 10.dp)
     Row(
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
             .clip(shape)
             .background(background)
-            .then(if (!primary && enabled) Modifier.border(1.dp, tokens.line, shape) else Modifier)
+            .then(if (!primary && !tonal && enabled) Modifier.border(1.dp, tokens.line, shape) else Modifier)
             .clickable(enabled = enabled) { onClick() }
-            .padding(horizontal = 14.dp, vertical = 11.dp)
+            .padding(horizontal = if (tokens.material) 18.dp else 14.dp, vertical = 11.dp)
     ) {
         if (icon != null) {
             Icon(
                 icon, contentDescription = null,
-                tint = if (primary) tokens.accentInk else tokens.text2,
+                tint = if (primary || tonal) contentColor else tokens.text2,
                 modifier = Modifier.size(15.dp)
             )
             Spacer(Modifier.width(7.dp))
         }
         Text(
             label,
-            color = if (primary) tokens.accentInk.copy(alpha = if (enabled) 1f else 0.5f) else tokens.text,
+            color = contentColor.copy(alpha = if (enabled) 1f else 0.5f),
             fontSize = 13.sp,
             fontWeight = if (primary) FontWeight.SemiBold else FontWeight.Medium
         )
@@ -167,12 +338,13 @@ fun HarnessButton(
 
 @Composable
 fun HarnessCard(tokens: Tokens, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val shape = tokens.shape(16.dp)
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(shape)
             .background(tokens.surface)
-            .border(1.dp, tokens.line, RoundedCornerShape(16.dp))
+            .then(if (tokens.material) Modifier else Modifier.border(1.dp, tokens.line, shape))
             .padding(16.dp)
     ) { Column { content() } }
 }

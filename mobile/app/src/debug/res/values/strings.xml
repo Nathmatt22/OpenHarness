@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Debug builds have their own package (.debug); a distinct label makes
+         the test copy easy to tell apart from the release app. -->
+    <string name="app_name">OpenHarness Debug</string>
+</resources>

@@ -6,6 +6,7 @@ import {
   BrowserPolicyError, detectChallenge, formatSnapshot, hostAllowed, normalizeBrowserUrl,
   type BrowserStatus, type SnapshotData
 } from './browser-utils';
+import { loginScript } from './site-accounts';
 
 /**
  * A real Chromium browser driven by the agent.
@@ -156,7 +157,9 @@ async function pageData(win: BrowserWindow): Promise<SnapshotData & { html: stri
       el.setAttribute('data-oh-ref', ref);
       const tag = el.tagName.toLowerCase();
       const role = el.getAttribute('role') || (tag === 'a' ? 'link' : tag === 'button' ? 'button' : tag === 'input' ? (el.type || 'input') : tag);
-      const label = clean(el.innerText || el.value || el.getAttribute('aria-label') || el.getAttribute('placeholder') || el.getAttribute('title') || el.getAttribute('href') || '');
+      // Never read the value of a password field into the snapshot sent to the model.
+      const value = el.type === 'password' ? '' : el.value;
+      const label = clean(el.innerText || value || el.getAttribute('aria-label') || el.getAttribute('placeholder') || el.getAttribute('title') || el.getAttribute('href') || '');
       const href = el.getAttribute('href') || '';
       interactive.push('[' + ref + '] ' + role + ' "' + label.slice(0, 160) + '"' + (href ? ' -> ' + href.slice(0, 200) : ''));
     }
@@ -297,6 +300,58 @@ export async function browserType(ref: string, text: string, submit = false): Pr
     `Saisie dans [${target}]${submit ? ' puis soumission' : ''}.`,
     challenge,
     `Page : ${data.title || data.url}\nURL : ${data.url}`
+  ].filter(Boolean).join('\n');
+}
+
+/**
+ * Open a site's login page, fill the saved username/password and submit.
+ * The caller checks that the account belongs to this host before calling.
+ * Script errors are swallowed on purpose: the script contains the password.
+ */
+export async function browserSiteLogin(
+  loginUrl: string,
+  username: string,
+  password: string,
+  options?: { show?: boolean; domains?: string[] }
+): Promise<string> {
+  const target = normalizeBrowserUrl(loginUrl);
+  if (!hostAllowed(target, options?.domains ?? [])) {
+    throw new BrowserPolicyError(`Domaine non autorisé : ${new URL(target).hostname}. Liste autorisée : ${(options?.domains ?? []).join(', ')}.`);
+  }
+  const win = ensureBrowser();
+  if (options?.show) showBrowser();
+  try { await win.loadURL(target); } catch { /* page may still render */ }
+  await settle(win);
+  let status = 'no-fields';
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const loaded = waitForLoad(win);
+    let outcome: { ok: boolean; value?: unknown; navigated: boolean };
+    try {
+      outcome = await runPageScript(win, loginScript(username, password));
+    } catch {
+      throw new BrowserPolicyError('La saisie automatique du formulaire de connexion a échoué.');
+    }
+    await loaded;
+    await settle(win, outcome.navigated ? 500 : 900);
+    status = outcome.navigated ? 'submitted' : String((outcome.value as { status?: string } | undefined)?.status || 'no-fields');
+    if (status !== 'username-only') break;
+  }
+  const data = await pageData(win);
+  const challenge = await handoffIfNeeded(win, data);
+  if (status === 'no-fields') {
+    showBrowser();
+    return [
+      'Aucun champ de connexion (mot de passe) détecté sur cette page.',
+      `Page : ${data.title || data.url}\nURL : ${data.url}`,
+      'Ouvre la page de connexion du site avec browser_open, puis rappelle site_login avec son url. Si la page demande une vérification ou un code, utilise browser_request_user.'
+    ].join('\n');
+  }
+  return [
+    status === 'username-only'
+      ? 'Identifiant saisi et validé (étape suivante du formulaire).'
+      : 'Identifiant et mot de passe saisis, formulaire envoyé.',
+    challenge,
+    formatSnapshot(data)
   ].filter(Boolean).join('\n');
 }
 

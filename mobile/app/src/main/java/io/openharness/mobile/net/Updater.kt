@@ -2,6 +2,7 @@ package io.openharness.mobile.net
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -135,6 +136,17 @@ object Updater {
         runCatching { context.startActivity(direct) }
             .recoverCatching { context.startActivity(fallback) }
     }
+
+    /** Package name written inside an APK, or null when it cannot be read. */
+    fun apkPackage(context: Context, apk: File): String? = runCatching {
+        val manager = context.packageManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            manager.getPackageArchiveInfo(apk.absolutePath, PackageManager.PackageInfoFlags.of(0))?.packageName
+        } else {
+            @Suppress("DEPRECATION")
+            manager.getPackageArchiveInfo(apk.absolutePath, 0)?.packageName
+        }
+    }.getOrNull()
 
     /** Hands the downloaded APK to the system installer. */
     fun install(context: Context, apk: File) {

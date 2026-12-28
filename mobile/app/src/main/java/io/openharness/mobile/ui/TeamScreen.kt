@@ -30,6 +30,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.openharness.mobile.data.MissionEvent
 import io.openharness.mobile.ui.theme.LocalTokens
+import io.openharness.mobile.ui.theme.shape
+import io.openharness.mobile.ui.theme.circleShape
 
 @Composable
 fun TeamScreen(state: UiState, vm: AppViewModel) {
@@ -56,7 +58,7 @@ fun TeamScreen(state: UiState, vm: AppViewModel) {
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(tokens.shape(14.dp))
                     .background(tokens.danger.copy(alpha = 0.12f))
                     .padding(14.dp)
             ) {
@@ -73,7 +75,7 @@ fun TeamScreen(state: UiState, vm: AppViewModel) {
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(tokens.shape(10.dp))
                         .background(
                             if (option.id == team?.id) tokens.accentSoft else tokens.surface
                         )
@@ -130,7 +132,7 @@ fun TeamScreen(state: UiState, vm: AppViewModel) {
                 onValueChange = vm::setMissionTask,
                 placeholder = { Text(vm.t("team.missionPlaceholder"), color = tokens.text3, fontSize = 13.sp) },
                 maxLines = 5,
-                shape = RoundedCornerShape(10.dp),
+                shape = tokens.shape(10.dp),
                 modifier = Modifier.fillMaxWidth(),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedContainerColor = tokens.surface2,
@@ -195,7 +197,7 @@ private fun TimelineItem(event: MissionEvent, vm: AppViewModel) {
     Box(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(tokens.shape(12.dp))
             .background(tokens.surface)
             .padding(12.dp)
     ) {
