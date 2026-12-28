@@ -59,6 +59,19 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+      - if: matrix.artifact == 'OpenHarness-Android'
+        name: Check release keystore
+        run: |
+          test -f mobile/keystore/openharness-release.jks || {
+            echo "::error::Keystore de release manquant (mobile/keystore/openharness-release.jks)."
+            exit 1
+          }
+      - if: matrix.artifact == 'OpenHarness-Android'
+        name: Run Android unit tests
+        run: |
+          cd mobile
+          chmod +x gradlew
+          ./gradlew --no-daemon --stacktrace testDebugUnitTest
       - run: npm run ${{ matrix.command }}
       - uses: actions/upload-artifact@v4
         with:
