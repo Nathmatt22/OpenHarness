@@ -6,6 +6,21 @@ describe('provider adapters',()=>{
   const chunks=[];for await(const chunk of streamChat({type:'claude',model:'test',apiKey:'secret'},[{role:'user',content:'Bonjour'}],new AbortController().signal))chunks.push(chunk);
   expect(chunks.join('')).toBe('Salut');expect(fetcher.mock.calls[0][0]).toBe('https://api.anthropic.com/v1/messages');expect(JSON.parse(String(fetcher.mock.calls[0][1]?.body)).system).toBeUndefined();fetcher.mockRestore();
  });
+ it('surfaces an error frame sent inside a successful SSE response', async () => {
+  vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(
+    'data: {"error":{"message":"invalid api key"}}\n\ndata: [DONE]\n\n',
+    { status: 200 }
+  ));
+  const drain = async () => {
+    for await (const _event of streamChatEvents(
+      { type: 'openai', baseUrl: 'https://example.test/v1', model: 'm' },
+      [{ role: 'user', content: 'x' }],
+      new AbortController().signal
+    )) { /* drain */ }
+  };
+  await expect(drain()).rejects.toThrow('invalid api key');
+  vi.restoreAllMocks();
+ });
  it('rejects a provider test on HTTP failures',async()=>{
   vi.spyOn(globalThis,'fetch').mockResolvedValueOnce(new Response('unauthorized',{status:401}));
   await expect(testProvider({type:'custom',baseUrl:'http://localhost:11434/v1',model:'missing'})).rejects.toThrow('401');vi.restoreAllMocks();

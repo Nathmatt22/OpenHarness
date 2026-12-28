@@ -53,6 +53,19 @@ describe('per-turn checkpoints', () => {
     expect(listCheckpoints(db, 'conv-2')[0].reverted).toBe(true);
   });
 
+  it('keeps the first snapshot when a file is touched twice in one turn', () => {
+    const file = path.join(root, 'twice.txt');
+    fs.writeFileSync(file, 'avant');
+    const id = createCheckpoint(db, 'conv-twice');
+    snapshotFile(db, id, root, file);
+    fs.writeFileSync(file, 'milieu');
+    snapshotFile(db, id, root, file);
+    fs.writeFileSync(file, 'apres');
+    expect(listCheckpoints(db, 'conv-twice')[0].files).toBe(1);
+    revertCheckpoint(db, id);
+    expect(fs.readFileSync(file, 'utf8')).toBe('avant');
+  });
+
   it('records large files as skipped instead of dropping them silently', () => {
     const file = path.join(root, 'big.bin');
     fs.writeFileSync(file, Buffer.alloc(2_000_000, 1));

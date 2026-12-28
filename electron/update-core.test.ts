@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { compareVersions, installerName, pickUpdate } from './update-core';
+import { compareVersions, installerName, pickUpdate, UPDATE_REPOSITORY } from './update-core';
+
+describe('update source', () => {
+  it('checks releases of this fork, where the installers are published', () => {
+    expect(UPDATE_REPOSITORY).toBe('lucas76-max/OpenHarness');
+  });
+});
 
 const asset = (name: string, size = 10) => ({
   name,

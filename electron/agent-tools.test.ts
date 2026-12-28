@@ -55,6 +55,27 @@ describe('file tools', () => {
     expect(result.output).toMatch(/introuvable/);
   });
 
+  it('keeps replacement patterns such as $& literal when editing', async () => {
+    fs.writeFileSync(path.join(root, 'src', 'price.ts'), 'const price = 1;\n');
+    const result = await executeProjectTool('edit_file', {
+      path: 'src/price.ts', old_string: '1', new_string: '$& + 1'
+    }, ctx());
+    expect(result.isError).toBeFalsy();
+    expect(fs.readFileSync(path.join(root, 'src', 'price.ts'), 'utf8')).toBe('const price = $& + 1;\n');
+  });
+
+  it('does not grep a symlink that points outside the project', async () => {
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'oh-grep-out-'));
+    fs.writeFileSync(path.join(outside, 'secret.txt'), 'SECRET_GREP_SYMLINK');
+    try {
+      try { fs.symlinkSync(path.join(outside, 'secret.txt'), path.join(root, 'leak.txt'), 'file'); } catch { return; }
+      const result = await executeProjectTool('grep', { pattern: 'SECRET_GREP_SYMLINK' }, ctx());
+      expect(result.output).not.toContain('SECRET_GREP_SYMLINK');
+    } finally {
+      fs.rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
   it('creates a file and notifies the checkpoint hook first', async () => {
     const seen: string[] = [];
     await executeProjectTool('write_file', { path: 'new/dir/file.txt', content: 'hello' }, {
