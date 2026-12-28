@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatDuration } from './Usage';
+import { formatDuration } from './format';
 
 describe('duration formatting', () => {
   it('rounds the total number of seconds instead of showing 60 seconds', () => {
