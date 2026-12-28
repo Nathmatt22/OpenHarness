@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 512 512" role="img" aria-labelledby="t d">
+  <title id="t">OpenHarness — Le Pont (48 px)</title>
+  <desc id="d">Deux montants blancs ; la barre du H devient une arche en dégradé iris → corail, sur tuile claire.</desc>
+  <defs><linearGradient id="oh-tuile" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#F6F3FF"/><stop offset="1" stop-color="#E6EBFF"/></linearGradient><linearGradient id="oh-arche" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5A4BDB"/><stop offset="1" stop-color="#E45873"/></linearGradient></defs>
+  <rect width="512" height="512" rx="116" fill="url(#oh-tuile)"/>
+  
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="#FFFFFF" stroke-width="56" d="M180 112 V400 M332 112 V400"/><path stroke="url(#oh-arche)" stroke-width="48" d="M180 288 Q256 196 332 288"/></g>
+</svg>

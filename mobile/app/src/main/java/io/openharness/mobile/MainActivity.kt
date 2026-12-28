@@ -38,6 +38,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,6 +67,7 @@ import io.openharness.mobile.ui.RemoteScreen
 import io.openharness.mobile.ui.Screen
 import io.openharness.mobile.ui.SettingsScreen
 import io.openharness.mobile.ui.SettingsSidebar
+import io.openharness.mobile.ui.StartupOverlay
 import io.openharness.mobile.ui.StudyScreen
 import io.openharness.mobile.ui.TeamScreen
 import io.openharness.mobile.ui.theme.HarnessTheme
@@ -134,6 +136,10 @@ private fun HarnessApp(vm: AppViewModel = viewModel()) {
 
         val close: () -> Unit = { scope.launch { drawer.close() }; Unit }
         val openMenu: () -> Unit = { scope.launch { drawer.open() }; Unit }
+        // Le Pont startup overlay: once per cold start, not on rotation.
+        var showStartup by rememberSaveable { mutableStateOf(true) }
+        var appReady by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) { appReady = true }
 
         LaunchedEffect(state.drawerOpen) {
             if (state.drawerOpen) drawer.open() else drawer.close()
@@ -142,6 +148,7 @@ private fun HarnessApp(vm: AppViewModel = viewModel()) {
             vm.setDrawerOpen(drawer.currentValue == DrawerValue.Open)
         }
 
+        Box(Modifier.fillMaxSize()) {
         ModalNavigationDrawer(
             drawerState = drawer,
             gesturesEnabled = true,
@@ -196,6 +203,10 @@ private fun HarnessApp(vm: AppViewModel = viewModel()) {
                     }
                 }
             }
+        }
+        if (showStartup) {
+            StartupOverlay(appReady = appReady) { showStartup = false }
+        }
         }
     }
 }

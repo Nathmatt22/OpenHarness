@@ -432,9 +432,10 @@ class RemoteServer(
 html,body{height:100%}
 body{margin:0;background:#0e0f13;color:#e8eaf0;font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;display:flex;flex-direction:column;height:100vh;height:100dvh}
 header{display:flex;align-items:center;gap:10px;padding:12px 14px;background:#171a21;border-bottom:1px solid #2b303b}
-.logo{width:34px;height:34px;border-radius:10px;background:linear-gradient(135deg,#8b7bf7,#5a8bd4);display:grid;place-items:center;font-size:19px;font-weight:700;color:#fff}
+.logo{width:34px;height:34px;flex:none;display:block}
 .who{min-width:0}
-.who b{display:block;font-size:14px}
+.who b{display:block;font-size:18px;font-weight:400;font-family:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif}
+.who b i{font-weight:400;background:linear-gradient(102deg,#9A8BFF,#FF8298);-webkit-background-clip:text;background-clip:text;color:transparent}
 .who small{display:block;font-size:11px;color:#6f7688;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:52vw}
 .grow{flex:1}
 button{font:inherit;border:0;border-radius:10px;padding:9px 12px;background:#20242e;color:#e8eaf0;cursor:pointer}
@@ -468,8 +469,8 @@ textarea:focus{border-color:#8b7bf7}
 </head>
 <body>
 <header>
-  <div class="logo">&#8593;</div>
-  <div class="who"><b>OpenHarness</b><small id="sub">__CONNECTING__</small></div>
+  <div class="logo"><svg viewBox="0 0 512 512" width="34" height="34" aria-hidden="true"><defs><linearGradient id="ohTile" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#F6F3FF"/><stop offset="1" stop-color="#E6EBFF"/></linearGradient><linearGradient id="ohArch" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5A4BDB"/><stop offset="1" stop-color="#E45873"/></linearGradient></defs><rect width="512" height="512" rx="116" fill="url(#ohTile)"/><path d="M180 112V400M332 112V400" fill="none" stroke="#FFFFFF" stroke-width="56" stroke-linecap="round"/><path d="M180 288Q256 196 332 288" fill="none" stroke="url(#ohArch)" stroke-width="48" stroke-linecap="round"/></svg></div>
+  <div class="who"><b>Open<i>Harness</i></b><small id="sub">__CONNECTING__</small></div>
   <div class="grow"></div>
   <button id="stop" class="danger hidden" title="__STOP__">&#9632;</button>
   <button id="new" title="__NEWCHAT__">&#43;</button>

@@ -10,6 +10,7 @@ import { ConversationUsage, UsageNote } from './Usage';
 import { useSmoothStream } from './useSmoothStream';
 import type { Activity } from './hooks';
 import type { TFunction } from './i18n';
+import './wordmark.css';
 
 export type Space = 'solo' | 'team' | 'teamchat';
 export type Nav = 'chat' | 'code' | 'team' | 'agents' | 'automations' | 'study' | 'connections' | '';
@@ -199,7 +200,9 @@ export function Sidebar({ data, nav, connectionLabel, connected, light, open, on
   return (
     <aside className={`sidebar ${open ? 'open' : ''}`}>
       <div className="brand">
-        <span className="brand-word">OpenHarness</span>
+        <span className="oh-wordmark oh-wordmark--sidebar brand-word" role="img" aria-label="OpenHarness">
+          <span className="oh-wordmark__open">Open</span><span className="oh-wordmark__harness">Harness</span>
+        </span>
         <button type="button" className="icon-btn side-close" title={t('side.closeMenu')} aria-label={t('side.closeMenu')} onClick={onClose}>
           <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
             <path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />

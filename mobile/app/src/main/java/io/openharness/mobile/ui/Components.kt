@@ -6,6 +6,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -37,14 +39,26 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.openharness.mobile.R
 import io.openharness.mobile.data.Attachment
 import io.openharness.mobile.ui.theme.Tokens
 import io.openharness.mobile.ui.theme.fontFamilyFor
@@ -246,31 +260,80 @@ fun AttachmentNames(attachments: List<Attachment>, tokens: Tokens) {
 
 @Composable
 fun BrandMark(tokens: Tokens, size: Int = 34) {
+    // Le Pont sign: cream tile, white stems, iris-to-coral arch.
     Box(
         modifier = Modifier
             .size(size.dp)
-            .clip(tokens.shape((size / 3.4).dp))
-            .background(tokens.accent),
+            .clip(tokens.shape((size / 3.4).dp)),
         contentAlignment = Alignment.Center
     ) {
-        Icon(
-            imageVector = HarnessIcons.logo,
-            contentDescription = "OpenHarness",
-            tint = tokens.accentInk,
-            modifier = Modifier.size((size * 0.55).dp)
-        )
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val u = this.size.minDimension / 512f
+            drawRoundRect(
+                brush = Brush.linearGradient(
+                    colors = listOf(Color(0xFFF6F3FF), Color(0xFFE6EBFF)),
+                    start = Offset.Zero,
+                    end = Offset(this.size.width, this.size.height)
+                ),
+                cornerRadius = CornerRadius(116f * u, 116f * u)
+            )
+            val stem = Stroke(width = 56f * u, cap = StrokeCap.Round)
+            drawLine(Color.White, Offset(180f * u, 112f * u), Offset(180f * u, 400f * u), strokeWidth = stem.width, cap = StrokeCap.Round)
+            drawLine(Color.White, Offset(332f * u, 112f * u), Offset(332f * u, 400f * u), strokeWidth = stem.width, cap = StrokeCap.Round)
+            val arch = Path().apply {
+                moveTo(180f * u, 288f * u)
+                quadraticBezierTo(256f * u, 196f * u, 332f * u, 288f * u)
+            }
+            drawPath(
+                path = arch,
+                brush = Brush.linearGradient(
+                    colors = listOf(Color(0xFF5A4BDB), Color(0xFFE45873)),
+                    start = Offset(180f * u, 242f * u),
+                    end = Offset(332f * u, 288f * u)
+                ),
+                style = Stroke(width = 48f * u, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            )
+        }
     }
 }
 
+/** Wordmark « OpenHarness »: Open roman, Harness italic with the Pont gradient. */
+@OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
 @Composable
 fun BrandBlock(tokens: Tokens) {
-    Text(
-        "OpenHarness",
-        color = tokens.text,
-        fontSize = 21.sp,
-        fontWeight = FontWeight.Bold,
-        letterSpacing = (-0.4).sp
-    )
+    val dark = tokens.text.luminance() > 0.5f
+    val openColor = if (dark) Color.White else Color(0xFF0C0D11)
+    val gradient = if (dark) {
+        listOf(Color(0xFF9A8BFF), Color(0xFFFF8298))
+    } else {
+        listOf(Color(0xFF5A4BDB), Color(0xFFE45873))
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            "Open",
+            style = TextStyle(
+                fontFamily = FontFamily(Font(R.font.oh_display_regular, FontWeight.Normal, FontStyle.Normal)),
+                fontWeight = FontWeight.Normal,
+                fontSize = 28.sp,
+                lineHeight = 28.sp,
+                letterSpacing = (-0.018f * 28f).sp,
+                color = openColor
+            ),
+            modifier = Modifier.alignByBaseline()
+        )
+        Text(
+            "Harness",
+            style = TextStyle(
+                fontFamily = FontFamily(Font(R.font.oh_display_italic, FontWeight.Normal, FontStyle.Italic)),
+                fontWeight = FontWeight.Normal,
+                fontSize = 28.sp,
+                lineHeight = 28.sp,
+                letterSpacing = (-0.012f * 28f).sp,
+                brush = Brush.linearGradient(gradient)
+            ),
+            modifier = Modifier.alignByBaseline().padding(start = 1.dp)
+        )
+    }
 }
 
 @Composable

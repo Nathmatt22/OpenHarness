@@ -8,6 +8,7 @@ import { CodePage } from './CodePage';
 import { PapIcon } from './icons';
 import { TeamView } from './TeamView';
 import { TeamChatView } from './TeamChatView';
+import { StartupOverlay } from './StartupOverlay';
 import { useAmoled, useAppData, useLang, useRealtime, useTheme, type Page } from './hooks';
 import { api, type Agent, type ApprovalRequest, type Attachment, type BrowserHandoff, type ChatMessage, type Connection } from './types';
 
@@ -16,6 +17,13 @@ export default function App() {
   const { amoled, setAmoled } = useAmoled(data);
   const { theme, setTheme, light, materialColor, setMaterialColor } = useTheme(data, amoled);
   const { lang, setLang, t } = useLang(data);
+  // Le Pont startup overlay: mounted once, never replayed on theme/route changes.
+  const [appReady, setAppReady] = useState(false);
+  const [startupDone, setStartupDone] = useState(false);
+  useEffect(() => {
+    const raf = requestAnimationFrame(() => setAppReady(true));
+    return () => cancelAnimationFrame(raf);
+  }, []);
   // Optional readout: tokens and generation time per answer and per thread.
   const [showUsage, setShowUsage] = useState(false);
   useEffect(() => {
@@ -445,6 +453,7 @@ export default function App() {
   );
 
   return (
+    <div className="app-root">
     <div className={`app ${light ? 'light' : ''} ${theme.startsWith('claude') ? 'claude' : ''} ${theme.startsWith('gpt') ? 'gpt' : ''} ${theme.startsWith('material') ? 'material' : ''} ${amoled ? 'amoled' : ''} ${sidebarCollapsed ? 'side-collapsed' : ''}`}>
       <GlobalContextMenu t={t} />
       <Sidebar
@@ -568,6 +577,10 @@ export default function App() {
           </CodePage>
         )}
       </main>
+    </div>
+    {!startupDone && (
+      <StartupOverlay appReady={appReady} onFinished={() => setStartupDone(true)} />
+    )}
     </div>
   );
 }
