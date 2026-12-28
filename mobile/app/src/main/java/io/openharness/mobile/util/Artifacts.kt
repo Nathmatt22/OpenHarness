@@ -111,7 +111,7 @@ object Artifacts {
 
     /** Whether the inline card may render this artifact automatically in a WebView. */
     fun shouldAutoPreview(part: MessagePart.Artifact, codeLines: Int = part.code.count { it == '\n' } + 1): Boolean =
-        codeLines <= AUTO_PREVIEW_MAX_LINES && part.code.length <= AUTO_PREVIEW_MAX_CHARS
+        !part.open && codeLines <= AUTO_PREVIEW_MAX_LINES && part.code.length <= AUTO_PREVIEW_MAX_CHARS
 
     /** Languages of the artifact fences in an answer, in reading order. */
     fun artifactLanguages(source: String): List<String> =

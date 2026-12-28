@@ -9,7 +9,9 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
+import androidx.work.Data
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
@@ -40,20 +42,15 @@ class VeilleWorker(appContext: Context, params: WorkerParameters) :
         val db = HarnessDb(applicationContext)
         val secrets = SecretStore()
         val now = System.currentTimeMillis()
+        val force = inputData.getBoolean(FORCE_KEY, false)
         db.automations()
-            .filter { it.enabled && isDue(it, now) }
+            .filter { VeilleRules.shouldRun(it.enabled, it.lastRun, it.intervalMinutes, now, force) }
             .forEach { automation -> runOne(db, secrets, automation) }
         Result.success()
     }
 
-    private fun isDue(automation: Automation, now: Long): Boolean {
-        if (automation.lastRun.isBlank()) return true
-        return try {
-            val last = Instant.parse(automation.lastRun).toEpochMilli()
-            now - last >= automation.intervalMinutes * 60_000L
-        } catch (_: Throwable) {
-            true
-        }
+    companion object {
+        const val FORCE_KEY = "openharness.veille.FORCE"
     }
 
     private suspend fun runOne(db: HarnessDb, secrets: SecretStore, automation: Automation) {
@@ -126,9 +123,25 @@ class VeilleWorker(appContext: Context, params: WorkerParameters) :
     }
 }
 
+/** Scheduling rules shared by the periodic pass and “Exécuter maintenant”. */
+object VeilleRules {
+    fun shouldRun(enabled: Boolean, lastRun: String, intervalMinutes: Int, now: Long, force: Boolean): Boolean {
+        if (!enabled) return false
+        if (force) return true
+        if (lastRun.isBlank()) return true
+        return try {
+            val last = Instant.parse(lastRun).toEpochMilli()
+            now - last >= intervalMinutes * 60_000L
+        } catch (_: Throwable) {
+            true
+        }
+    }
+}
+
 object VeilleScheduler {
 
     private const val WORK = "openharness-veille"
+    const val WORK_NOW = "openharness-veille-now"
 
     /** Keeps the periodic worker aligned with “at least one automation enabled”. */
     fun sync(context: Context, enabled: Boolean) {
@@ -148,7 +161,9 @@ object VeilleScheduler {
 
     /** “Exécuter maintenant”: one immediate pass, outside the 15-minute rhythm. */
     fun runNow(context: Context) {
+        val data = Data.Builder().putBoolean(VeilleWorker.FORCE_KEY, true).build()
+        val request = OneTimeWorkRequestBuilder<VeilleWorker>().setInputData(data).build()
         WorkManager.getInstance(context)
-            .enqueue(OneTimeWorkRequestBuilder<VeilleWorker>().build())
+            .enqueueUniqueWork(WORK_NOW, ExistingWorkPolicy.REPLACE, request)
     }
 }

@@ -48,7 +48,7 @@ object Continuation {
 
         // Drop an exact suffix/prefix overlap (repeated last line or tokens).
         val overlap = overlapLength(base, addition)
-        if (overlap >= 12 || (overlap >= 3 && base.substring(base.length - overlap).contains('\n'))) {
+        if (overlap >= 3) {
             addition = addition.substring(overlap)
         }
 

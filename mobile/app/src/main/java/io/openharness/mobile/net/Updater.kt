@@ -33,7 +33,7 @@ data class UpdateInfo(
  */
 object Updater {
 
-    const val REPO = "Nathmatt22/OpenHarness"
+    const val REPO = "lucas76-max/OpenHarness"
     private const val API = "https://api.github.com/repos/$REPO/releases/latest"
     const val ASSET = "OpenHarness-release.apk"
 

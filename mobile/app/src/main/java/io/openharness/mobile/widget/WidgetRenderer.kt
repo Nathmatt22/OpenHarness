@@ -82,8 +82,20 @@ object WidgetRenderer {
         return bitmap
     }
 
+    /** Total bitmap memory allowed for one animated widget loop. */
+    const val MAX_FRAME_BYTES = 8L * 1024 * 1024
+
+    /** Number of frames that fit the bitmap budget for the rendered size. */
+    fun frameCount(widthPx: Int, heightPx: Int, desired: Int): Int {
+        if (desired <= 1) return 1
+        val frameBytes = widthPx.toLong() * heightPx.toLong() * 4L
+        if (frameBytes <= 0L) return desired
+        return max(1, min(desired, (MAX_FRAME_BYTES / frameBytes).toInt()))
+    }
+
     /** Height needed by a lines block, in dp, including gaps between lines. */
     fun linesHeightDp(lines: List<WidgetLine>, now: Long = System.currentTimeMillis()): Float {
+        if (lines.isEmpty()) return 0f
         val date = Date(now)
         val locale = Locale.getDefault()
         var total = 0f
@@ -224,12 +236,12 @@ object WidgetRenderer {
         val renderDensity = min(density, 420f / max(1f, widthDp))
         val width = max(1, (widthDp * renderDensity).toInt())
         val height = max(1, (heightDp * renderDensity).toInt())
-        val frames = animationFrames(block.preset)
-        return (0 until frames).map { index ->
+        val count = frameCount(width, height, animationFrames(block.preset))
+        return (0 until count).map { index ->
             val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
             drawAnimationFrame(
                 Canvas(bitmap), 0f, 0f, width.toFloat(), height.toFloat(),
-                renderDensity, block, index / frames.toFloat()
+                renderDensity, block, index / count.toFloat()
             )
             bitmap
         }
@@ -253,7 +265,8 @@ object WidgetRenderer {
         val renderDensity = min(density, 420f / max(1f, widthDp))
         val width = max(1, (widthDp * renderDensity).toInt())
         val height = max(1, (heightDp * renderDensity).toInt())
-        val count = if (canvasIsAnimated(block)) block.frames else 1
+        val desired = if (canvasIsAnimated(block)) block.frames else 1
+        val count = frameCount(width, height, desired)
         return (0 until count).map { index ->
             val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
             drawCanvasFrame(
