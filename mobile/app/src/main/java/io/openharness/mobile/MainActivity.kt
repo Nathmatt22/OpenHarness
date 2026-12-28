@@ -6,11 +6,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -65,9 +60,12 @@ import io.openharness.mobile.ui.Eyebrow
 import io.openharness.mobile.ui.GptSidebar
 import io.openharness.mobile.ui.HarnessButton
 import io.openharness.mobile.ui.HarnessIcons
+import io.openharness.mobile.ui.HarnessMenuButton
+import io.openharness.mobile.ui.HarnessNavIconButton
 import io.openharness.mobile.ui.RemoteScreen
 import io.openharness.mobile.ui.Screen
 import io.openharness.mobile.ui.SettingsScreen
+import io.openharness.mobile.ui.SettingsSidebar
 import io.openharness.mobile.ui.StudyScreen
 import io.openharness.mobile.ui.TeamScreen
 import io.openharness.mobile.ui.theme.HarnessTheme
@@ -135,6 +133,7 @@ private fun HarnessApp(vm: AppViewModel = viewModel()) {
         }
 
         val close: () -> Unit = { scope.launch { drawer.close() }; Unit }
+        val openMenu: () -> Unit = { scope.launch { drawer.open() }; Unit }
 
         LaunchedEffect(state.drawerOpen) {
             if (state.drawerOpen) drawer.open() else drawer.close()
@@ -152,78 +151,66 @@ private fun HarnessApp(vm: AppViewModel = viewModel()) {
                     drawerContentColor = tokens.text,
                     modifier = Modifier.width(304.dp)
                 ) {
-                    when (state.theme) {
-                        ThemeStyle.CLAUDE -> ClaudeSidebar(state, vm, close)
-                        ThemeStyle.GPT -> GptSidebar(state, vm, close)
-                        ThemeStyle.HARNESS, ThemeStyle.MATERIAL, ThemeStyle.CLI -> Sidebar(state, vm, close)
+                    // Settings uses the very same sidebar as the main navigation,
+                    // with Back and the settings sections inside it.
+                    if (state.screen == Screen.SETTINGS) {
+                        SettingsSidebar(state, vm, close)
+                    } else {
+                        when (state.theme) {
+                            ThemeStyle.CLAUDE -> ClaudeSidebar(state, vm, close)
+                            ThemeStyle.GPT -> GptSidebar(state, vm, close)
+                            ThemeStyle.HARNESS, ThemeStyle.MATERIAL, ThemeStyle.CLI -> Sidebar(state, vm, close)
+                        }
                     }
                 }
             }
         ) {
             Box(Modifier.fillMaxSize().background(tokens.bg)) {
-                // No top bar: every screen starts under the floating hamburger.
-                AnimatedContent(
-                    targetState = state.screen,
-                    transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(120)) },
-                    label = "screen",
-                    modifier = Modifier.fillMaxSize().padding(top = 56.dp)
-                ) { screen ->
-                    when (screen) {
-                        Screen.CHAT -> ChatScreen(state, vm)
-                        Screen.CODE -> CodeScreen(state, vm, onPickFolder = {
-                            pendingCodeFolder = true
-                            folderPicker.launch(null)
-                        })
-                        Screen.STUDY -> StudyScreen(state, vm)
-                        Screen.TEAM -> TeamScreen(state, vm)
-                        Screen.REMOTE -> RemoteScreen(state, vm)
-                        Screen.SETTINGS -> SettingsScreen(
-                            state = state,
-                            vm = vm,
-                            newTeamFolders = pendingFolders,
-                            onNewTeamFolders = { pendingFolders = it },
-                            onPickFolder = { teamId ->
-                                pendingTeamId = teamId
-                                folderPicker.launch(null)
-                            }
-                        )
+                Column(Modifier.fillMaxSize()) {
+                    // Chat keeps its menu button inside the agent row; the other
+                    // screens get the same three-line button in a slim header row.
+                    if (state.screen != Screen.CHAT) {
+                        ScreenHeader(state, vm, onMenu = openMenu)
                     }
-                }
-                // Floating hamburger (desktop .menu-fab): opens the collapsible sidebar.
-                Box(
-                    Modifier
-                        .align(Alignment.TopStart)
-                        .padding(start = 12.dp, top = 8.dp)
-                        .size(42.dp)
-                        .clip(if (tokens.material) tokens.circleShape else tokens.shape(12.dp))
-                        .background(tokens.surface.copy(alpha = 0.92f))
-                        .border(1.dp, tokens.lineStrong, if (tokens.material) tokens.circleShape else tokens.shape(12.dp))
-                        .clickable { scope.launch { drawer.open() } },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        HarnessIcons.of("layers"), contentDescription = vm.t("side.menu"),
-                        tint = tokens.text2, modifier = Modifier.size(20.dp)
-                    )
+                    Box(Modifier.fillMaxWidth().weight(1f)) {
+                        when (state.screen) {
+                            Screen.CHAT -> ChatScreen(state, vm, onMenu = openMenu)
+                            Screen.CODE -> CodeScreen(state, vm, onPickFolder = {
+                                pendingCodeFolder = true
+                                folderPicker.launch(null)
+                            })
+                            Screen.STUDY -> StudyScreen(state, vm)
+                            Screen.TEAM -> TeamScreen(state, vm)
+                            Screen.REMOTE -> RemoteScreen(state, vm)
+                            Screen.SETTINGS -> SettingsScreen(
+                                state = state,
+                                vm = vm,
+                                newTeamFolders = pendingFolders,
+                                onNewTeamFolders = { pendingFolders = it },
+                                onPickFolder = { teamId ->
+                                    pendingTeamId = teamId
+                                    folderPicker.launch(null)
+                                }
+                            )
+                        }
+                    }
                 }
             }
         }
     }
 }
 
-/** Compact header: menu, page title with its context, then the screen actions. */
+/** Slim header for non-chat screens: three-line menu, title, settings/back action. */
 @Composable
-private fun Topbar(state: io.openharness.mobile.ui.UiState, vm: AppViewModel, onMenu: () -> Unit) {
+private fun ScreenHeader(state: io.openharness.mobile.ui.UiState, vm: AppViewModel, onMenu: () -> Unit) {
     val tokens = LocalTokens.current
-    val agent = state.data.agents.firstOrNull { it.id == state.agentId }
-    val connection = state.data.connections.firstOrNull()
     val title = when (state.screen) {
         Screen.SETTINGS -> vm.t("top.settings")
         Screen.STUDY -> vm.t("study.pageTitle")
         Screen.CODE -> vm.t("code.pageTitle")
         Screen.TEAM -> vm.t("top.team")
         Screen.REMOTE -> vm.t("top.remote")
-        else -> if (state.teamMode) vm.t("tchat.title") else agent?.name ?: "OpenHarness"
+        else -> "OpenHarness"
     }
     val subtitle = when (state.screen) {
         Screen.SETTINGS -> vm.t("set.lede")
@@ -231,69 +218,41 @@ private fun Topbar(state: io.openharness.mobile.ui.UiState, vm: AppViewModel, on
         Screen.CODE -> state.codeProjects.firstOrNull { it.id == state.activeCodeProjectId }?.name ?: vm.t("code.pageSub")
         Screen.TEAM -> vm.t("team.eyebrow")
         Screen.REMOTE -> vm.t("top.remote")
-        else -> connection?.let { "${it.name} · ${it.model}" } ?: vm.t("top.noConnectionApi")
+        else -> ""
     }
-    val subtitleColor = when {
-        state.screen == Screen.CHAT && connection == null -> tokens.danger
-        else -> tokens.text3
-    }
-
-    Column(Modifier.fillMaxWidth().background(tokens.bg)) {
+    Box(Modifier.fillMaxWidth().background(tokens.bg)) {
         Row(
-            Modifier
-                .fillMaxWidth()
-                .height(56.dp)
-                .padding(horizontal = 6.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
-                Modifier
-                    .size(40.dp)
-                    .clip(if (tokens.material) tokens.circleShape else tokens.shape(10.dp))
-                    .clickable { onMenu() },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    HarnessIcons.of("layers"), contentDescription = vm.t("side.menu"),
-                    tint = tokens.text2, modifier = Modifier.size(20.dp)
-                )
-            }
-            Spacer(Modifier.width(4.dp))
-            Column(Modifier.weight(1f)) {
+            HarnessMenuButton(tokens, vm.t("side.menu"), onMenu)
+            Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
                 Text(
                     title, color = tokens.text, fontSize = 14.5.sp,
                     fontWeight = FontWeight.SemiBold, maxLines = 1
                 )
-                Text(
-                    subtitle, color = subtitleColor, fontSize = 10.sp,
-                    fontFamily = FontFamily.Monospace, maxLines = 1
-                )
-            }
-            if (state.screen == Screen.CHAT) {
-                Box(
-                    Modifier
-                        .size(40.dp)
-                        .clip(if (tokens.material) tokens.circleShape else tokens.shape(10.dp))
-                        .clickable { vm.newChat() },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        HarnessIcons.of("plus"), contentDescription = vm.t("chat.newChat"),
-                        tint = tokens.text2, modifier = Modifier.size(19.dp)
+                if (subtitle.isNotEmpty()) {
+                    Text(
+                        subtitle, color = tokens.text3, fontSize = 10.sp,
+                        fontFamily = FontFamily.Monospace, maxLines = 1
                     )
                 }
             }
-            Box(
-                Modifier
-                    .size(40.dp)
-                    .clip(if (tokens.material) tokens.circleShape else tokens.shape(10.dp))
-                    .clickable { vm.go(Screen.SETTINGS) },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    HarnessIcons.of("settings"), contentDescription = vm.t("side.settings"),
-                    tint = tokens.text2, modifier = Modifier.size(19.dp)
-                )
+            if (state.screen == Screen.SETTINGS) {
+                Row(
+                    modifier = Modifier
+                        .clip(tokens.shape(if (tokens.material) 20.dp else 10.dp))
+                        .clickable { vm.backFromSettings() }
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "← " + vm.t("set.back"), color = tokens.accent,
+                        fontSize = 12.5.sp, fontWeight = FontWeight.Medium
+                    )
+                }
+            } else {
+                HarnessNavIconButton("settings", tokens, vm.t("side.settings")) { vm.openSettings("appearance") }
             }
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(tokens.line))
@@ -346,8 +305,8 @@ private fun Sidebar(state: io.openharness.mobile.ui.UiState, vm: AppViewModel, c
         SideNavItem(vm.t("side.remote"), "globe", state.screen == Screen.REMOTE, tokens) {
             vm.go(Screen.REMOTE); close()
         }
-        SideNavItem(vm.t("side.connectionsNav"), "settings", state.screen == Screen.SETTINGS, tokens) {
-            vm.go(Screen.SETTINGS); close()
+        SideNavItem(vm.t("side.settings"), "settings", state.screen == Screen.SETTINGS, tokens) {
+            vm.openSettings("appearance"); close()
         }
 
         Spacer(Modifier.height(16.dp))
@@ -416,7 +375,9 @@ private fun Sidebar(state: io.openharness.mobile.ui.UiState, vm: AppViewModel, c
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 6.dp)
+                .clip(tokens.shape(if (tokens.material) 20.dp else 8.dp))
+                .clickable { vm.openSettings("connections"); close() }
+                .padding(horizontal = 10.dp, vertical = 8.dp)
         ) {
             Box(
                 Modifier

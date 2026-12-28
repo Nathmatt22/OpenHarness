@@ -203,6 +203,8 @@ data class UiState(
     val codeTerminalOpen: Boolean = false,
     // where the user was before opening Settings (the Back button returns there)
     val settingsReturn: SettingsReturn? = null,
+    // settings section shown in the content pane (chosen from the main drawer)
+    val settingsSection: String = "appearance",
     // settings form feedback
     val testingId: String = "",
     val testResults: Map<String, Boolean> = emptyMap(),
@@ -464,12 +466,27 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun setDrawerOpen(open: Boolean) = _state.update { it.copy(drawerOpen = open) }
     fun toggleTheme() = _state.update { it.copy(light = !it.light) }
 
+    /** Opens Paramètres on a given section, keeping the previous view for Back. */
+    fun openSettings(section: String = "appearance") = _state.update { current ->
+        val back = if (current.screen != Screen.SETTINGS) {
+            SettingsReturn(current.screen, current.conversationId, current.activeCodeProjectId, current.teamMode)
+        } else current.settingsReturn
+        current.copy(
+            settingsReturn = back,
+            settingsSection = section.ifEmpty { "appearance" },
+            screen = Screen.SETTINGS, drawerOpen = false, teamMode = false, error = ""
+        )
+    }
+
+    fun setSettingsSection(section: String) = _state.update { it.copy(settingsSection = section) }
+
     fun go(screen: Screen) = _state.update { current ->
         val back = if (screen == Screen.SETTINGS && current.screen != Screen.SETTINGS) {
             SettingsReturn(current.screen, current.conversationId, current.activeCodeProjectId, current.teamMode)
         } else current.settingsReturn
         current.copy(
             settingsReturn = back,
+            settingsSection = if (screen == Screen.SETTINGS) current.settingsSection.ifEmpty { "appearance" } else current.settingsSection,
             screen = screen, drawerOpen = false, teamMode = screen == Screen.TEAM, error = "",
             codeWizardOpen = if (screen == Screen.CODE) current.codeWizardOpen else false,
             codeError = "",
@@ -1248,22 +1265,61 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             messages += history
 
             var finishReason = ""
+            fun showStreaming() {
+                _state.update {
+                    it.copy(streaming = Workspace.stripReadRequests(ToolCall.visible(streamed.toString())))
+                }
+            }
             suspend fun pump(extra: List<WireMessage> = emptyList()): String {
                 val reply = StringBuilder()
                 finishReason = ""
-                Providers.stream(provider, messages + extra, onFinish = { reason -> finishReason = reason }).collect { delta ->
+                Providers.stream(
+                    provider, messages + extra, maxTokens = 8192,
+                    onFinish = { reason -> finishReason = reason }
+                ).collect { delta ->
                     reply.append(delta)
                     streamed.append(delta)
-                    _state.update { it.copy(streaming = ToolCall.visible(streamed.toString())) }
+                    showStreaming()
                 }
                 return reply.toString()
+            }
+            fun wasCut() = Regex("^(length|max_tokens)$", RegexOption.IGNORE_CASE)
+                .matches(finishReason.trim())
+            fun hasOpenFence(text: String): Boolean =
+                text.split("\n").count { Regex("^\\s*```").containsMatchIn(it) } % 2 == 1
+            // A cut answer (token limit) is continued transparently so long
+            // code or files stay complete instead of ending mid-rule or mid-tag.
+            // An unclosed code fence is also continued even when the provider
+            // wrongly reports a normal stop: the user must get the whole file.
+            // The base conversation is never mutated: each continuation sends
+            // the full answer so far plus the continue instruction, as desktop does.
+            suspend fun answerWithContinuation(): String {
+                var full = pump()
+                var continuation = 0
+                while (continuation < 5 && ToolCall.parse(full) == null && full.isNotBlank() &&
+                    (wasCut() || hasOpenFence(full))
+                ) {
+                    continuation += 1
+                    val next = pump(
+                        listOf(
+                            WireMessage("assistant", full),
+                            WireMessage(
+                                "user",
+                                "Ta réponse s’est arrêtée avant la fin (limite de tokens ou bloc de code non fermé). Continue exactement là où tu t’es arrêté, sans rien répéter et sans rouvrir un bloc déjà commencé, et termine le bloc de code."
+                            )
+                        )
+                    )
+                    if (next.isEmpty()) break
+                    full += next
+                }
+                return full
             }
 
             var toolRounds = 0
             var designRetried = false
             var answer = ""
             while (true) {
-                var lastReply = pump()
+                val lastReply = answerWithContinuation()
                 val call = ToolCall.parse(lastReply)
                 if (call != null && toolRounds < 2) {
                     toolRounds += 1
@@ -1273,21 +1329,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         "MTOOL_RESULT ${call.first} :\n" + Integrations.call(targets, call.first, call.second)
                     )
                     continue
-                }
-                // A cut answer (token limit) is continued transparently so long
-                // code or files stay complete instead of ending mid-rule or mid-tag.
-                var continuation = 0
-                while (call == null && continuation < 2 && lastReply.isNotBlank() &&
-                    Regex("^(length|max_tokens)$", RegexOption.IGNORE_CASE).matches(finishReason.trim())
-                ) {
-                    continuation += 1
-                    messages += WireMessage("assistant", lastReply)
-                    messages += WireMessage(
-                        "user",
-                        "Ta réponse précédente a été coupée par la limite de tokens. Continue exactement là où tu t’es arrêté, sans rien répéter et sans rouvrir un bloc déjà commencé."
-                    )
-                    val next = pump()
-                    lastReply += next
                 }
                 answer = if (toolRounds > 0) ToolCall.strip(lastReply) else lastReply
                 if (designRequest && !designRetried && Design.needsDesignCorrection(answer)) {
@@ -1322,7 +1363,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     )
                     streamed.setLength(0)
                     _state.update { it.copy(streaming = "") }
-                    answer = pump()
+                    // The code written after reading files must also be continued
+                    // when the provider cuts it at the token limit.
+                    answer = answerWithContinuation()
                 }
             }
             answer = Workspace.stripReadRequests(answer)

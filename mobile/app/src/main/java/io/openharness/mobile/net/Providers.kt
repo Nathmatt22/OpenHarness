@@ -289,9 +289,10 @@ object Providers {
     fun stream(
         provider: ProviderInput,
         messages: List<WireMessage>,
+        maxTokens: Int = 8192,
         onFinish: ((String) -> Unit)? = null
     ): Flow<String> = callbackFlow {
-        val call = client.newCall(build(provider, messages, true))
+        val call = client.newCall(build(provider, messages, true, maxTokens))
         val isClaude = provider.type == "claude"
         try {
             call.execute().use { response ->

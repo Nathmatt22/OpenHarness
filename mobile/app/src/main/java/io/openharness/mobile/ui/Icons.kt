@@ -17,6 +17,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Quiz
@@ -47,6 +48,7 @@ object HarnessIcons {
         "edit" -> Icons.Filled.Edit
         "shield" -> Icons.Filled.Security
         "layers" -> Icons.Filled.Layers
+        "menu" -> Icons.Filled.Menu
         "chart" -> Icons.Filled.BarChart
         "workflow" -> Icons.Filled.AccountTree
         "settings" -> Icons.Filled.Settings

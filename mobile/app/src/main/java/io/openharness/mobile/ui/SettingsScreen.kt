@@ -55,6 +55,91 @@ import io.openharness.mobile.ui.theme.shape
 import io.openharness.mobile.ui.theme.circleShape
 
 @Composable
+private fun settingsSections(vm: AppViewModel): List<Triple<String, String, String>> = listOf(
+    Triple("appearance", vm.t("set.appearance"), "sparkles"),
+    Triple("connections", vm.t("set.connections"), "settings"),
+    Triple("teams", vm.t("set.teams"), "users"),
+    Triple("integrations", vm.t("set.integrations"), "workflow"),
+    Triple("automations", vm.t("set.automations"), "clock"),
+    Triple("agents", vm.t("set.agents"), "edit"),
+    Triple("feedback", vm.t("feedback.title"), "chat"),
+    Triple("update", vm.t("set.update"), "globe")
+)
+
+/**
+ * Settings navigation in the main drawer: same sidebar style as the main
+ * navigation, with Back first and one section at a time.
+ */
+@Composable
+fun SettingsSidebar(state: UiState, vm: AppViewModel, close: () -> Unit) {
+    val tokens = LocalTokens.current
+    val activeSection = state.settingsSection.ifEmpty { "appearance" }
+    Column(
+        Modifier
+            .fillMaxHeight()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 12.dp, vertical = 16.dp)
+    ) {
+        BrandBlock(tokens)
+        Spacer(Modifier.height(14.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(tokens.shape(if (tokens.material) 20.dp else 8.dp))
+                .background(tokens.surface2)
+                .clickable { vm.backFromSettings(); close() }
+                .padding(horizontal = 10.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("←", color = tokens.accent, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+            Spacer(Modifier.width(8.dp))
+            Text(vm.t("set.back"), color = tokens.accent, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+        }
+        Spacer(Modifier.height(14.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                HarnessIcons.of("settings"), contentDescription = null,
+                tint = tokens.text2, modifier = Modifier.size(18.dp)
+            )
+            Spacer(Modifier.width(10.dp))
+            Text(
+                vm.t("set.title"), color = tokens.text, fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(tokens.line))
+        Spacer(Modifier.height(8.dp))
+        settingsSections(vm).forEach { (id, label, icon) ->
+            val active = activeSection == id
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 1.dp)
+                    .clip(tokens.shape(if (tokens.material) 20.dp else 8.dp))
+                    .background(if (active) tokens.accentSoft else Color.Transparent)
+                    .clickable { vm.setSettingsSection(id); close() }
+                    .padding(horizontal = 10.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    HarnessIcons.of(icon), contentDescription = null,
+                    tint = if (active) tokens.accent else tokens.text3,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    label,
+                    color = if (active) tokens.accent else tokens.text2,
+                    fontSize = 15.sp, fontWeight = FontWeight.Medium
+                )
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+    }
+}
+
+@Composable
 fun SettingsScreen(
     state: UiState,
     vm: AppViewModel,
@@ -64,121 +149,51 @@ fun SettingsScreen(
 ) {
     val tokens = LocalTokens.current
     val scroll = rememberScrollState()
-    // Integrated side menu (desktop settings-shell): one section at a time,
-    // with a Back button that reopens exactly the view the user left.
-    var section by remember { mutableStateOf("appearance") }
-    val sections = listOf(
-        Triple("appearance", vm.t("set.appearance"), "sparkles"),
-        Triple("connections", vm.t("set.connections"), "settings"),
-        Triple("teams", vm.t("set.teams"), "users"),
-        Triple("integrations", vm.t("set.integrations"), "workflow"),
-        Triple("automations", vm.t("set.automations"), "clock"),
-        Triple("agents", vm.t("set.agents"), "edit"),
-        Triple("feedback", vm.t("feedback.title"), "chat"),
-        Triple("update", vm.t("set.update"), "globe")
-    )
+    val section = state.settingsSection.ifEmpty { "appearance" }
 
-    Row(Modifier.fillMaxSize().background(tokens.bg)) {
-        Column(
-            Modifier
-                .width(104.dp)
-                .fillMaxHeight()
-                .background(tokens.surface)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 6.dp, vertical = 10.dp)
-        ) {
-            Row(
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(tokens.bg)
+            .verticalScroll(scroll)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        if (state.notice.isNotEmpty()) {
+            val positive = state.notice.startsWith("✓")
+            Box(
                 Modifier
                     .fillMaxWidth()
-                    .clip(tokens.shape(if (tokens.material) 16.dp else 9.dp))
-                    .clickable { vm.backFromSettings() }
-                    .padding(horizontal = 8.dp, vertical = 9.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .clip(tokens.shape(10.dp))
+                    .background(
+                        if (positive) tokens.ok.copy(alpha = 0.14f) else tokens.danger.copy(alpha = 0.12f)
+                    )
+                    .clickable { vm.clearNotice() }
+                    .padding(12.dp)
             ) {
-                Icon(
-                    HarnessIcons.of("chevron"), contentDescription = vm.t("set.back"),
-                    tint = tokens.accent, modifier = Modifier.size(14.dp)
+                Text(
+                    state.notice,
+                    color = if (positive) tokens.ok else tokens.danger,
+                    fontSize = 12.sp
                 )
-                Spacer(Modifier.width(5.dp))
-                Text(vm.t("set.back"), color = tokens.accent, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
-            }
-            Spacer(Modifier.height(8.dp))
-            Box(Modifier.fillMaxWidth().height(1.dp).background(tokens.line))
-            Spacer(Modifier.height(8.dp))
-            sections.forEach { (id, label, icon) ->
-                val active = section == id
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 2.dp)
-                        .clip(tokens.shape(if (tokens.material) 16.dp else 9.dp))
-                        .background(if (active) tokens.accentSoft else Color.Transparent)
-                        .clickable { section = id }
-                        .padding(horizontal = 8.dp, vertical = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        HarnessIcons.of(icon), contentDescription = null,
-                        tint = if (active) tokens.accent else tokens.text3,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        label,
-                        color = if (active) tokens.accent else tokens.text2,
-                        fontSize = 11.sp,
-                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                        lineHeight = 13.sp,
-                        maxLines = 2
-                    )
-                }
             }
         }
 
-        Column(
-            Modifier
-                .weight(1f)
-                .fillMaxHeight()
-                .verticalScroll(scroll)
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            if (state.notice.isNotEmpty()) {
-                val positive = state.notice.startsWith("✓")
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(tokens.shape(10.dp))
-                        .background(
-                            if (positive) tokens.ok.copy(alpha = 0.14f) else tokens.danger.copy(alpha = 0.12f)
-                        )
-                        .clickable { vm.clearNotice() }
-                        .padding(12.dp)
-                ) {
-                    Text(
-                        state.notice,
-                        color = if (positive) tokens.ok else tokens.danger,
-                        fontSize = 12.sp
-                    )
-                }
+        when (section) {
+            "appearance" -> {
+                LanguageCard(state, vm)
+                ThemeCard(state, vm)
+                AutoModelCard(state, vm)
             }
-
-            when (section) {
-                "appearance" -> {
-                    LanguageCard(state, vm)
-                    ThemeCard(state, vm)
-                    AutoModelCard(state, vm)
-                }
-                "connections" -> ConnectionCard(state, vm)
-                "teams" -> TeamsCard(state, vm, newTeamFolders, onNewTeamFolders, onPickFolder)
-                "integrations" -> IntegrationsCard(state, vm)
-                "automations" -> AutomationsCard(state, vm)
-                "agents" -> AgentsCard(state, vm)
-                "feedback" -> FeedbackCard(state, vm)
-                "update" -> UpdateCard(state, vm)
-            }
-            Spacer(Modifier.height(20.dp))
+            "connections" -> ConnectionCard(state, vm)
+            "teams" -> TeamsCard(state, vm, newTeamFolders, onNewTeamFolders, onPickFolder)
+            "integrations" -> IntegrationsCard(state, vm)
+            "automations" -> AutomationsCard(state, vm)
+            "agents" -> AgentsCard(state, vm)
+            "feedback" -> FeedbackCard(state, vm)
+            "update" -> UpdateCard(state, vm)
         }
+        Spacer(Modifier.height(20.dp))
     }
 }
 

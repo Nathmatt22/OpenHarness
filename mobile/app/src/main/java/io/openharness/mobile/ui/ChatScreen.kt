@@ -1,13 +1,8 @@
 package io.openharness.mobile.ui
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -62,25 +57,27 @@ import io.openharness.mobile.ui.theme.circleShape
 
 /** Each theme wears its own interface, not just its own palette. */
 @Composable
-fun ChatScreen(state: UiState, vm: AppViewModel) {
-    // Changing agent or thread fades/slides the new view in (desktop agent-swap).
-    AnimatedContent(
-        targetState = state.agentId + "|" + state.conversationId,
-        transitionSpec = {
-            (fadeIn(tween(300)) + slideInVertically(tween(320)) { it / 16 }) togetherWith fadeOut(tween(120))
-        },
-        label = "agent-swap"
-    ) { _ ->
-        when (state.theme) {
-            ThemeStyle.CLAUDE -> ClaudeChat(state, vm)
-            ThemeStyle.GPT -> GptChat(state, vm)
-            ThemeStyle.HARNESS, ThemeStyle.MATERIAL, ThemeStyle.CLI -> HarnessChat(state, vm)
-        }
+fun ChatScreen(
+    state: UiState,
+    vm: AppViewModel,
+    onMenu: (() -> Unit)? = null,
+    showNavRow: Boolean = true
+) {
+    // No screen-wide animation when the agent changes: it made the whole view jump.
+    when (state.theme) {
+        ThemeStyle.CLAUDE -> ClaudeChat(state, vm, onMenu, showNavRow)
+        ThemeStyle.GPT -> GptChat(state, vm, onMenu, showNavRow)
+        ThemeStyle.HARNESS, ThemeStyle.MATERIAL, ThemeStyle.CLI -> HarnessChat(state, vm, onMenu, showNavRow)
     }
 }
 
 @Composable
-private fun HarnessChat(state: UiState, vm: AppViewModel) {
+private fun HarnessChat(
+    state: UiState,
+    vm: AppViewModel,
+    onMenu: (() -> Unit)?,
+    showNavRow: Boolean
+) {
     val tokens = LocalTokens.current
     val listState = rememberLazyListState()
     val agent = state.data.agents.firstOrNull { it.id == state.agentId } ?: state.data.agents.firstOrNull()
@@ -100,7 +97,7 @@ private fun HarnessChat(state: UiState, vm: AppViewModel) {
     }
 
     Column(Modifier.fillMaxSize().background(tokens.bg)) {
-        AgentBar(state, vm)
+        if (showNavRow) ChatAgentBar(state, vm, onMenu)
         Box(Modifier.fillMaxWidth().weight(1f)) {
             if (visible.isEmpty()) {
                 AgentEmpty(tokens, agent?.name, agent?.description, vm, state.activeCodeProjectId.isNotEmpty(), agent?.icon ?: "sparkles")
@@ -158,53 +155,77 @@ private val AgentColors = listOf(
     0xFFE8934A, 0xFFB8C94A, 0xFF5EC46A, 0xFF4FBF9F
 )
 
-/** The agent picker: coloured letter avatars, the active one outlined in mint. */
+/**
+ * Header row above every chat: the three-line menu button, the agent pills and
+ * the Settings gear, all on one line. In code mode only the menu, project name
+ * and gear are shown (the project always runs on Developer).
+ */
 @Composable
-private fun AgentBar(state: UiState, vm: AppViewModel) {
+fun ChatAgentBar(state: UiState, vm: AppViewModel, onMenu: (() -> Unit)?) {
     val tokens = LocalTokens.current
-    // Code mode keeps the project's agent: picking another one would leave the project.
-    if (state.data.agents.isEmpty() || state.activeCodeProjectId.isNotEmpty()) return
-    LazyRow(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
-        contentPadding = PaddingValues(horizontal = 14.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    val codeProject = state.codeProjects.firstOrNull { it.id == state.activeCodeProjectId }
+    val agent = state.data.agents.firstOrNull { it.id == state.agentId } ?: state.data.agents.firstOrNull()
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        itemsIndexed(state.data.agents) { index, agent ->
-            val selected = agent.id == state.agentId
-            val bg by animateColorAsState(if (selected) tokens.accentSoft else tokens.surface, tween(220), label = "pill-bg")
-            val border by animateColorAsState(if (selected) tokens.accent else tokens.line, tween(220), label = "pill-border")
-            val scale by animateFloatAsState(if (selected) 1.04f else 1f, tween(240), label = "pill-scale")
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .graphicsLayer { scaleX = scale; scaleY = scale }
-                    .clip(tokens.shape(99.dp))
-                    .background(bg)
-                    .border(1.dp, border, tokens.shape(99.dp))
-                    .clickable { if (!selected) vm.selectAgent(agent.id) }
-                    .padding(start = 4.dp, end = 12.dp, top = 4.dp, bottom = 4.dp)
-            ) {
-                Box(
-                    Modifier
-                        .size(22.dp)
-                        .clip(tokens.circleShape)
-                        .background(Color(AgentColors[index % AgentColors.size])),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        agent.name.firstOrNull()?.uppercase() ?: "?",
-                        color = Color(0xFF0D211D), fontSize = 10.sp, fontWeight = FontWeight.Bold
-                    )
-                }
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    agent.name,
-                    color = if (selected) tokens.text else tokens.text2,
-                    fontSize = 12.5.sp, fontWeight = FontWeight.Medium
-                )
-            }
+        if (onMenu != null) {
+            HarnessMenuButton(tokens, vm.t("side.menu"), onMenu)
         }
+        if (state.activeCodeProjectId.isEmpty() && state.data.agents.isNotEmpty()) {
+            LazyRow(
+                modifier = Modifier.weight(1f).padding(vertical = 6.dp),
+                contentPadding = PaddingValues(horizontal = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                itemsIndexed(state.data.agents) { index, item ->
+                    val selected = item.id == state.agentId
+                    val bg by animateColorAsState(if (selected) tokens.accentSoft else tokens.surface, tween(220), label = "pill-bg")
+                    val border by animateColorAsState(if (selected) tokens.accent else tokens.line, tween(220), label = "pill-border")
+                    val scale by animateFloatAsState(if (selected) 1.04f else 1f, tween(240), label = "pill-scale")
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .graphicsLayer { scaleX = scale; scaleY = scale }
+                            .clip(tokens.shape(99.dp))
+                            .background(bg)
+                            .border(1.dp, border, tokens.shape(99.dp))
+                            .clickable { if (!selected) vm.selectAgent(item.id) }
+                            .padding(start = 4.dp, end = 12.dp, top = 4.dp, bottom = 4.dp)
+                    ) {
+                        Box(
+                            Modifier
+                                .size(22.dp)
+                                .clip(tokens.circleShape)
+                                .background(Color(AgentColors[index % AgentColors.size])),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                item.name.firstOrNull()?.uppercase() ?: "?",
+                                color = Color(0xFF0D211D), fontSize = 10.sp, fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            item.name,
+                            color = if (selected) tokens.text else tokens.text2,
+                            fontSize = 12.5.sp, fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+            }
+        } else {
+            Text(
+                codeProject?.name ?: agent?.name ?: "OpenHarness",
+                color = tokens.text, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                modifier = Modifier.weight(1f).padding(horizontal = 10.dp)
+            )
+        }
+        HarnessNavIconButton("settings", tokens, vm.t("side.settings")) { vm.openSettings("appearance") }
     }
+    Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp).height(1.dp).background(tokens.line))
 }
 
 /** Empty thread: who answers, what it does, and how to start. */

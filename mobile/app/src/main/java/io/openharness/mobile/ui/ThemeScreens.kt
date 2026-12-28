@@ -71,7 +71,12 @@ private fun AppViewModel.phrases(): List<String> =
 
 // ── Claude ────────────────────────────────────────────────────────────────
 @Composable
-fun ClaudeChat(state: UiState, vm: AppViewModel) {
+fun ClaudeChat(
+    state: UiState,
+    vm: AppViewModel,
+    onMenu: (() -> Unit)? = null,
+    showNavRow: Boolean = true
+) {
     val tokens = LocalTokens.current
     val listState = rememberLazyListState()
     val messages = chatMessages(state)
@@ -83,6 +88,7 @@ fun ClaudeChat(state: UiState, vm: AppViewModel) {
     }
 
     Column(Modifier.fillMaxSize().background(tokens.bg)) {
+        if (showNavRow) ChatAgentBar(state, vm, onMenu)
         Box(Modifier.fillMaxWidth().weight(1f)) {
             if (messages.isEmpty()) {
                 ClaudeGreeting(tokens, vm)
@@ -289,7 +295,12 @@ private fun ClaudeComposer(state: UiState, vm: AppViewModel) {
 
 // ── ChatGPT ───────────────────────────────────────────────────────────────
 @Composable
-fun GptChat(state: UiState, vm: AppViewModel) {
+fun GptChat(
+    state: UiState,
+    vm: AppViewModel,
+    onMenu: (() -> Unit)? = null,
+    showNavRow: Boolean = true
+) {
     val tokens = LocalTokens.current
     val listState = rememberLazyListState()
     val messages = chatMessages(state)
@@ -300,6 +311,7 @@ fun GptChat(state: UiState, vm: AppViewModel) {
     }
 
     Column(Modifier.fillMaxSize().background(tokens.bg)) {
+        if (showNavRow) ChatAgentBar(state, vm, onMenu)
         Box(Modifier.fillMaxWidth().weight(1f)) {
             if (messages.isEmpty()) {
                 Column(
@@ -660,92 +672,16 @@ fun ModelButton(
             if (state.data.connections.isEmpty()) {
                 DropdownMenuItem(
                     text = { Text(vm.t("chat.modelsNone"), color = tokens.text3, fontSize = 13.sp) },
-                    onClick = { open = false; vm.go(Screen.SETTINGS) }
+                    onClick = { open = false; vm.openSettings("connections") }
                 )
             }
             Box(Modifier.fillMaxWidth().padding(vertical = 4.dp)) { Box(Modifier.fillMaxWidth().height(1.dp).background(tokens.line)) }
             DropdownMenuItem(
                 text = { Text(vm.t("chat.configureModels"), color = tokens.text2, fontSize = 12.5.sp) },
-                onClick = { open = false; vm.go(Screen.SETTINGS) }
+                onClick = { open = false; vm.openSettings("connections") }
             )
         }
     }
-}
-
-// ── top bars ──────────────────────────────────────────────────────────────
-@Composable
-fun ClaudeTopbar(state: UiState, vm: AppViewModel, onMenu: () -> Unit, onNewChat: () -> Unit) {
-    val tokens = LocalTokens.current
-    Column {
-        Box(Modifier.fillMaxWidth().background(tokens.bg).padding(horizontal = 10.dp, vertical = 11.dp)) {
-            TopbarIcon("layers", tokens.text2, vm.t("side.menu"), onMenu, Modifier.align(Alignment.CenterStart))
-            Text(
-                if (state.screen == Screen.CHAT) "Claude" else screenTitle(state, vm),
-                color = tokens.text,
-                fontSize = 17.sp,
-                fontFamily = FontFamily.Serif,
-                fontWeight = FontWeight.Medium,
-                modifier = Modifier.align(Alignment.Center)
-            )
-            TopbarIcon("plus", tokens.text2, vm.t("side.newChat"), onNewChat, Modifier.align(Alignment.CenterEnd))
-        }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(tokens.line))
-    }
-}
-
-@Composable
-fun GptTopbar(state: UiState, vm: AppViewModel, onMenu: () -> Unit, onNewChat: () -> Unit) {
-    val tokens = LocalTokens.current
-    val connection = state.data.connections.firstOrNull()
-    Column {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .background(tokens.bg)
-                .padding(horizontal = 10.dp, vertical = 9.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            TopbarIcon("layers", tokens.text, vm.t("side.menu"), onMenu)
-            Spacer(Modifier.width(4.dp))
-            if (state.screen == Screen.CHAT && connection != null) {
-                ModelButton(state, vm, tokens, fontSize = 15, emphasized = true, modifier = Modifier.weight(1f))
-            } else {
-                Text(
-                    if (state.screen == Screen.CHAT) "ChatGPT" else screenTitle(state, vm),
-                    color = tokens.text,
-                    fontSize = 15.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-            TopbarIcon("edit", tokens.text, vm.t("side.newChat"), onNewChat)
-        }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(tokens.line))
-    }
-}
-
-@Composable
-private fun TopbarIcon(name: String, tint: Color, description: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val tokens = io.openharness.mobile.ui.theme.LocalTokens.current
-    Box(
-        modifier
-            .size(38.dp)
-            .clip(tokens.shape(10.dp))
-            .clickable { onClick() },
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(HarnessIcons.of(name), contentDescription = description, tint = tint, modifier = Modifier.size(19.dp))
-    }
-}
-
-private fun screenTitle(state: UiState, vm: AppViewModel): String = when (state.screen) {
-    Screen.SETTINGS -> vm.t("top.settings")
-    Screen.STUDY -> vm.t("study.pageTitle")
-    Screen.CODE -> vm.t("code.pageTitle")
-    Screen.TEAM -> vm.t("top.team")
-    Screen.REMOTE -> vm.t("top.remote")
-    else -> vm.t("side.newChat")
 }
 
 // ── sidebars ──────────────────────────────────────────────────────────────
@@ -771,7 +707,7 @@ fun ClaudeSidebar(state: UiState, vm: AppViewModel, close: () -> Unit) {
         Spacer(Modifier.height(18.dp))
         Box(Modifier.fillMaxWidth().height(1.dp).background(tokens.line))
         Spacer(Modifier.height(10.dp))
-        SidebarAction("settings", vm.t("side.settings"), tokens) { vm.go(Screen.SETTINGS); close() }
+        SidebarAction("settings", vm.t("side.settings"), tokens) { vm.openSettings("appearance"); close() }
         SidebarAction(
             "globe",
             if (state.light) vm.t("side.darkTheme") else vm.t("side.lightTheme"),
@@ -802,7 +738,7 @@ fun GptSidebar(state: UiState, vm: AppViewModel, close: () -> Unit) {
         Spacer(Modifier.height(18.dp))
         Box(Modifier.fillMaxWidth().height(1.dp).background(tokens.line))
         Spacer(Modifier.height(10.dp))
-        SidebarAction("settings", vm.t("side.settings"), tokens) { vm.go(Screen.SETTINGS); close() }
+        SidebarAction("settings", vm.t("side.settings"), tokens) { vm.openSettings("appearance"); close() }
         SidebarAction(
             "globe",
             if (state.light) vm.t("side.darkTheme") else vm.t("side.lightTheme"),
@@ -929,31 +865,6 @@ private fun SidebarHistory(state: UiState, vm: AppViewModel, tokens: Tokens, clo
                 maxLines = 1,
                 modifier = Modifier.weight(1f)
             )
-        }
-    }
-}
-
-@Composable
-private fun SidebarAgents(state: UiState, vm: AppViewModel, tokens: Tokens, close: () -> Unit) {
-    state.data.agents.forEach { agent ->
-        val active = agent.id == state.agentId && state.screen == Screen.CHAT
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clip(tokens.shape(8.dp))
-                .background(if (active) tokens.surface2 else tokens.bg)
-                .clickable { vm.selectAgent(agent.id); close() }
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                HarnessIcons.of(agent.icon),
-                contentDescription = null,
-                tint = if (active) tokens.accent else tokens.text3,
-                modifier = Modifier.size(14.dp)
-            )
-            Spacer(Modifier.width(9.dp))
-            Text(agent.name, color = if (active) tokens.text else tokens.text2, fontSize = 12.5.sp)
         }
     }
 }

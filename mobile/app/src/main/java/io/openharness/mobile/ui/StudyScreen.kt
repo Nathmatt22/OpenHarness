@@ -332,7 +332,7 @@ fun StudyScreen(state: UiState, vm: AppViewModel) {
                     Spacer(Modifier.height(8.dp))
                     HarnessButton(
                         vm.t("study.openSettings"), tokens,
-                        onClick = { vm.go(Screen.SETTINGS) }
+                        onClick = { vm.openSettings("connections") }
                     )
                 }
             }

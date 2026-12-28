@@ -51,6 +51,55 @@ import io.openharness.mobile.ui.theme.fontFamilyFor
 import io.openharness.mobile.ui.theme.shape
 import io.openharness.mobile.ui.theme.circleShape
 
+/** Three-line menu button shared by the chat agent row and every screen header. */
+@Composable
+fun HarnessMenuButton(
+    tokens: Tokens,
+    description: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .size(38.dp)
+            .clip(tokens.shape(if (tokens.material) tokens.circleShape else 10.dp))
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = HarnessIcons.of("menu"),
+            contentDescription = description,
+            tint = tokens.text2,
+            modifier = Modifier.size(21.dp)
+        )
+    }
+}
+
+/** Small icon action used in the agent row and screen headers (settings, refresh…). */
+@Composable
+fun HarnessNavIconButton(
+    icon: String,
+    tokens: Tokens,
+    description: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = modifier
+            .size(38.dp)
+            .clip(tokens.shape(if (tokens.material) tokens.circleShape else 10.dp))
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = HarnessIcons.of(icon),
+            contentDescription = description,
+            tint = tokens.text2,
+            modifier = Modifier.size(19.dp)
+        )
+    }
+}
+
 /**
  * Paperclip button shared by the three themes: “Photos” opens the gallery,
  * “Fichiers” opens the document picker (PDF, text, anything else).

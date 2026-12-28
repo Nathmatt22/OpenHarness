@@ -17,7 +17,9 @@ object Prompts {
         "- HTML/CSS/JS : balises équilibrées, chaque règle CSS ouverte est fermée, chaque couleur est valide (#111111, rgb(...) ou nom) — jamais #text. Relis ton code avant de répondre.",
         "- Pour une page ou une démo visuelle, réponds avec UN seul bloc ```html autonome (HTML, CSS et JS ensemble), sans dépendance externe.",
         "- Préfère un code concis mais complet à un code long qui serait coupé.",
-        "- La règle de brièveté ne s’applique pas au code : il doit être entier."
+        "- La règle de brièveté ne s’applique pas au code : il doit être entier.",
+        "- Décris en une ou deux phrases ce que tu vas faire avant d’écrire le code, puis donne le code.",
+        "- Sur mobile, tu ne peux pas écrire de fichiers ni lancer de commandes : ne prétends jamais l’avoir fait et n’émets pas de lignes WRITE:, RUN: ou shell. Le protocole READ: ne sert que si un dossier de projet est fourni."
     ).joinToString("\n")
 
     val responseStyle: String = listOf(
