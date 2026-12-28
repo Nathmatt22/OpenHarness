@@ -54,6 +54,8 @@ export function createCheckpoint(db: Db, conversationId: string, label = ''): st
 export function snapshotFile(db: Db, checkpointId: string, root: string, absolutePath: string): void {
   if (!checkpointId) return;
   ensureCheckpointTables(db);
+  const existing = db.prepare('SELECT 1 AS found FROM checkpoint_files WHERE checkpoint_id=? AND path=? LIMIT 1').get(checkpointId, absolutePath);
+  if (existing) return; // keep the first state of the turn, not an intermediate one
   const count = (db.prepare('SELECT COUNT(*) AS n FROM checkpoint_files WHERE checkpoint_id=?').get(checkpointId) as any)?.n ?? 0;
   if (count >= MAX_CHECKPOINT_FILES) return;
   const relative = path.relative(root, absolutePath) || path.basename(absolutePath);
@@ -100,7 +102,7 @@ export function checkpointDiffs(db: any, checkpointId: string) {
 
 /** Restore one file from a checkpoint (or delete it if it did not exist). */
 export function revertCheckpointFile(db: any, checkpointId: string, relative: string): string {
-  const row = db.prepare('SELECT path,existed,content,skipped FROM checkpoint_files WHERE checkpoint_id=? AND relative=?').get(checkpointId, relative) as any;
+  const row = db.prepare('SELECT path,existed,content,skipped FROM checkpoint_files WHERE checkpoint_id=? AND relative=? ORDER BY rowid LIMIT 1').get(checkpointId, relative) as any;
   if (!row) throw new Error('Fichier absent de ce point de restauration.');
   if (row.skipped) throw new Error('Fichier non restaurable (binaire ou trop gros).');
   if (row.existed) fs.writeFileSync(row.path, row.content ?? '', 'utf8');
@@ -127,7 +129,7 @@ export function listCheckpoints(db: Db, conversationId: string, limit = 20): Che
   }));
 }
 
-/** Restore every restorable file of one checkpoint (newest wins). */
+/** Restore every restorable file of one checkpoint (first snapshot wins). */
 export function revertCheckpoint(db: Db, checkpointId: string): { restored: number; deleted: number; skipped: number } {
   ensureCheckpointTables(db);
   const checkpoint = db.prepare('SELECT * FROM checkpoints WHERE id=?').get(checkpointId) as any;
@@ -137,7 +139,10 @@ export function revertCheckpoint(db: Db, checkpointId: string): { restored: numb
   let restored = 0;
   let deleted = 0;
   let skipped = 0;
+  const seen = new Set<string>();
   for (const file of files) {
+    if (seen.has(file.path)) continue; // older databases may hold duplicate rows
+    seen.add(file.path);
     if (file.skipped) { skipped += 1; continue; }
     try {
       if (file.existed) {

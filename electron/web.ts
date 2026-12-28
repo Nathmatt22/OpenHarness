@@ -61,7 +61,18 @@ export function isPrivateAddress(address: string): boolean {
     if (normalised === '::' || normalised === '::1') return true;
     if (/^f[cd]/.test(normalised)) return true;                        // unique local
     if (/^fe[89ab]/i.test(normalised)) return true;                    // link-local fe80::/10
-    if (normalised.startsWith('::ffff:')) return isPrivateAddress(normalised.slice(7)); // IPv4-mapped
+    if (/^(?:::ffff:|0:0:0:0:0:ffff:)/.test(normalised)) {              // IPv4-mapped (dotted or hex)
+      let tail = normalised.startsWith('::ffff:') ? normalised.slice(7) : normalised.split(':').slice(6).join(':');
+      if (!net.isIPv4(tail)) {
+        const groups = tail.split(':');
+        if (groups.length === 2 && groups.every((group) => /^[0-9a-f]{1,4}$/i.test(group))) {
+          const high = Number.parseInt(groups[0], 16);
+          const low = Number.parseInt(groups[1], 16);
+          tail = [high >> 8, high & 255, low >> 8, low & 255].join('.');
+        }
+      }
+      return net.isIPv4(tail) ? isPrivateAddress(tail) : true; // unknown mapped form: fail closed
+    }
     if (/^ff/i.test(normalised)) return true;                          // multicast
     return false;
   }

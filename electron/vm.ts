@@ -178,15 +178,13 @@ function resolveTolerant(root: string, candidate: string, realRoot: string): str
   if (joined !== lexicalRoot && !joined.startsWith(lexicalRoot + path.sep)) {
     fail('Chemin hors de l’environnement virtuel.');
   }
-  try {
-    const real = fs.realpathSync.native(joined);
-    if (real !== realRoot && !real.startsWith(realRoot + path.sep)) {
-      fail('Chemin hors de l’environnement virtuel.');
-    }
-    return real;
-  } catch {
-    return joined;
+  let real = '';
+  try { real = fs.realpathSync.native(joined); }
+  catch { return joined; }
+  if (real !== realRoot && !real.startsWith(realRoot + path.sep)) {
+    fail('Chemin hors de l’environnement virtuel.');
   }
+  return real;
 }
 
 /** Clean a machine-relative path; absolute paths and escapes are refused. */
@@ -221,7 +219,13 @@ export function listMachineFiles(folder: string, relative = '.'): MachineEntry[]
   const entries: MachineEntry[] = [];
   for (const name of names.slice(0, MAX_LIST_ENTRIES)) {
     try {
-      const stat = fs.statSync(path.join(target, name));
+      const entryPath = path.join(target, name);
+      const link = fs.lstatSync(entryPath);
+      if (link.isSymbolicLink()) {
+        const real = fs.realpathSync.native(entryPath);
+        if (real !== realRoot && !real.startsWith(realRoot + path.sep)) continue;
+      }
+      const stat = fs.statSync(entryPath);
       entries.push(stat.isDirectory() ? { name, type: 'folder' } : { name, type: 'file', size: stat.size });
     } catch {
       entries.push({ name, type: 'file' });

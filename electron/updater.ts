@@ -2,10 +2,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { shell } from 'electron';
-import { pickUpdate, type DesktopUpdateInfo, type GithubRelease } from './update-core';
+import { pickUpdate, releasesApiUrl, type DesktopUpdateInfo, type GithubRelease } from './update-core';
 
 /** Latest published release of this repository (same source as Android). */
-export const RELEASES_URL = 'https://api.github.com/repos/Nathmatt22/OpenHarness/releases/latest';
+export const RELEASES_URL = releasesApiUrl();
 const DOWNLOAD_URL = /^https:\/\/(github\.com|objects\.githubusercontent\.com)\//i;
 
 /** Ask GitHub for the newest release; null when the running build is current. */

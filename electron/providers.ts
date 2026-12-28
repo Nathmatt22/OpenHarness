@@ -406,9 +406,9 @@ export async function* streamChatEvents(
         yield* emitTools();
         return;
       }
-      try {
-        const parsed = JSON.parse(frame.data);
-        if (isClaude) {
+      let parsed: any;
+      try { parsed = JSON.parse(frame.data); } catch { continue; }
+      if (isClaude) {
           const usage = parsed.type === 'message_start' ? parsed.message?.usage
             : parsed.type === 'message_delta' ? parsed.usage : undefined;
           if (usage) {
@@ -477,10 +477,7 @@ export async function* streamChatEvents(
             yield { type: 'text', text };
           }
         }
-        if (parsed.error?.message) fail(String(parsed.error.message));
-      } catch (e) {
-        if (e instanceof TypeError) throw e;
-      }
+      if (parsed.error?.message) fail(String(parsed.error.message));
     }
     yield* emitTools();
   } catch (error) {

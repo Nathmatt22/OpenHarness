@@ -100,17 +100,17 @@ function resolveTolerant(root: string, candidate: string, realRoot: string): str
   if (joined !== lexicalRoot && !joined.startsWith(lexicalRoot + path.sep)) {
     fail('Chemin hors des dossiers assignés.');
   }
-  try {
-    const real = fs.realpathSync.native(joined);
-    if (real !== realRoot && !real.startsWith(realRoot + path.sep)) {
-      fail('Chemin hors des dossiers assignés.');
-    }
-    return real;
-  } catch {
+  let real = '';
+  try { real = fs.realpathSync.native(joined); }
+  catch {
     // Leaf (or part of the path) does not exist yet: the lexical check above
     // already guaranteed confinement of the existing prefix.
     return joined;
   }
+  if (real !== realRoot && !real.startsWith(realRoot + path.sep)) {
+    fail('Chemin hors des dossiers assignés.');
+  }
+  return real;
 }
 
 export function listWorkspace(folders: string[]): { folder: string; entries: WorkspaceEntry[] }[] {
@@ -163,7 +163,8 @@ export interface FileEdit {
 
 export function writeWorkspaceFile(
   folders: string[], writable: Set<string>, relative: string, content: string,
-  journal?: (edit: FileEdit) => void
+  journal?: (edit: FileEdit) => void,
+  beforeEdit?: (edit: { path: string; relative: string; kind: FileEdit['kind'] }) => void
 ): string {
   const clean = cleanRelative(relative);
   const data = Buffer.from(String(content ?? ''), 'utf8');
@@ -172,6 +173,7 @@ export function writeWorkspaceFile(
   for (const root of folders) {
     if (!writable.has(root)) continue;
     const target = resolveForWrite(root, path.resolve(root, clean));
+    beforeEdit?.({ path: target, relative: clean, kind: 'write' });
     let before: string | null = null;
     try {
       if (fs.existsSync(target) && fs.statSync(target).isFile()) before = fs.readFileSync(target, 'utf8');
@@ -187,7 +189,8 @@ export function writeWorkspaceFile(
 /** Delete an empty folder or a file inside a writable assigned folder (never the root itself). */
 export function deleteWorkspaceEntry(
   folders: string[], writable: Set<string>, relative: string,
-  journal?: (edit: FileEdit) => void
+  journal?: (edit: FileEdit) => void,
+  beforeEdit?: (edit: { path: string; relative: string; kind: FileEdit['kind'] }) => void
 ): string {
   const clean = cleanRelative(relative);
   if (!writable.size) fail('Aucun dossier en écriture pour cette équipe.');
@@ -212,6 +215,7 @@ export function deleteWorkspaceEntry(
       journal?.({ path: real, relative: clean, before: null, after: null, kind: 'mkdir' });
       return `dossier supprimé`;
     }
+    beforeEdit?.({ path: real, relative: clean, kind: 'delete' });
     let before: string | null = null;
     try { before = fs.readFileSync(real, 'utf8'); } catch { /* unreadable: undo becomes a plain delete */ }
     fs.unlinkSync(real);
@@ -224,7 +228,8 @@ export function deleteWorkspaceEntry(
 /** Create a folder (and parents) inside a writable assigned folder. */
 export function mkdirWorkspace(
   folders: string[], writable: Set<string>, relative: string,
-  journal?: (edit: FileEdit) => void
+  journal?: (edit: FileEdit) => void,
+  beforeEdit?: (edit: { path: string; relative: string; kind: FileEdit['kind'] }) => void
 ): string {
   const clean = cleanRelative(relative);
   if (!writable.size) fail('Aucun dossier en écriture pour cette équipe.');
@@ -232,6 +237,7 @@ export function mkdirWorkspace(
     if (!writable.has(root)) continue;
     const target = resolveForWrite(root, path.resolve(root, clean));
     const existed = fs.existsSync(target);
+    if (!existed) beforeEdit?.({ path: target, relative: clean, kind: 'mkdir' });
     fs.mkdirSync(target, { recursive: true });
     if (!existed) journal?.({ path: target, relative: clean, before: null, after: null, kind: 'mkdir' });
     return 'dossier prêt';
@@ -557,6 +563,8 @@ export interface WorkspaceFolders {
   folders: string[]; writable: Set<string>; allowRun: boolean;
   /** Optional undo journal, supplied per agent turn. */
   journal?: (edit: FileEdit) => void;
+  /** Called before a mutation so checkpoints capture the original content. */
+  beforeEdit?: (edit: { path: string; relative: string; kind: FileEdit['kind'] }) => void;
 }
 
 /**
@@ -580,14 +588,14 @@ export async function performWorkspaceAction(
         if (budget.writeBytes + size > MAX_TURN_WRITE_BYTES) {
           return `WRITE_RESULT${tag} ${req.path} — refusé : quota d'écriture de l'étape atteint.`;
         }
-        const result = writeWorkspaceFile(ws.folders, ws.writable, req.path, content, ws.journal);
+        const result = writeWorkspaceFile(ws.folders, ws.writable, req.path, content, ws.journal, ws.beforeEdit);
         budget.writeBytes += size;
         return `WRITE_RESULT${tag} ${req.path} — ${result}.`;
       }
       case 'DELETE':
-        return `DELETE_RESULT${tag} ${req.path} — ${deleteWorkspaceEntry(ws.folders, ws.writable, req.path, ws.journal)}.`;
+        return `DELETE_RESULT${tag} ${req.path} — ${deleteWorkspaceEntry(ws.folders, ws.writable, req.path, ws.journal, ws.beforeEdit)}.`;
       case 'MKDIR':
-        return `MKDIR_RESULT${tag} ${req.path} — ${mkdirWorkspace(ws.folders, ws.writable, req.path, ws.journal)}.`;
+        return `MKDIR_RESULT${tag} ${req.path} — ${mkdirWorkspace(ws.folders, ws.writable, req.path, ws.journal, ws.beforeEdit)}.`;
       case 'RUN':
       case 'RUN_WAIT': {
         if (!ws.allowRun) return `RUN_RESULT${tag} refusé — le lancement d’applications est désactivé pour cette équipe.`;
