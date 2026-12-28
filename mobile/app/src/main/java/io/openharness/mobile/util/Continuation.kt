@@ -65,7 +65,7 @@ object Continuation {
     /** Length of the longest prefix of [next] that is also a suffix of [base]. */
     private fun overlapLength(base: String, next: String): Int {
         val max = minOf(base.length, next.length, 4000)
-        if (max == 0 || base[base.length - 1] != next[0]) return 0
+        if (max == 0) return 0
         val pattern = next.substring(0, max)
         val text = base.substring(base.length - max)
         val pi = IntArray(pattern.length)
