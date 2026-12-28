@@ -1,5 +1,13 @@
 package io.openharness.mobile.ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -37,6 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -54,10 +63,19 @@ import io.openharness.mobile.ui.theme.circleShape
 /** Each theme wears its own interface, not just its own palette. */
 @Composable
 fun ChatScreen(state: UiState, vm: AppViewModel) {
-    when (state.theme) {
-        ThemeStyle.CLAUDE -> ClaudeChat(state, vm)
-        ThemeStyle.GPT -> GptChat(state, vm)
-        ThemeStyle.HARNESS, ThemeStyle.MATERIAL, ThemeStyle.CLI -> HarnessChat(state, vm)
+    // Changing agent or thread fades/slides the new view in (desktop agent-swap).
+    AnimatedContent(
+        targetState = state.agentId + "|" + state.conversationId,
+        transitionSpec = {
+            (fadeIn(tween(300)) + slideInVertically(tween(320)) { it / 16 }) togetherWith fadeOut(tween(120))
+        },
+        label = "agent-swap"
+    ) { _ ->
+        when (state.theme) {
+            ThemeStyle.CLAUDE -> ClaudeChat(state, vm)
+            ThemeStyle.GPT -> GptChat(state, vm)
+            ThemeStyle.HARNESS, ThemeStyle.MATERIAL, ThemeStyle.CLI -> HarnessChat(state, vm)
+        }
     }
 }
 
@@ -85,7 +103,7 @@ private fun HarnessChat(state: UiState, vm: AppViewModel) {
         AgentBar(state, vm)
         Box(Modifier.fillMaxWidth().weight(1f)) {
             if (visible.isEmpty()) {
-                AgentEmpty(tokens, agent?.name, agent?.description, vm, state.activeCodeProjectId.isNotEmpty())
+                AgentEmpty(tokens, agent?.name, agent?.description, vm, state.activeCodeProjectId.isNotEmpty(), agent?.icon ?: "sparkles")
             } else {
                 LazyColumn(
                     state = listState,
@@ -153,13 +171,17 @@ private fun AgentBar(state: UiState, vm: AppViewModel) {
     ) {
         itemsIndexed(state.data.agents) { index, agent ->
             val selected = agent.id == state.agentId
+            val bg by animateColorAsState(if (selected) tokens.accentSoft else tokens.surface, tween(220), label = "pill-bg")
+            val border by animateColorAsState(if (selected) tokens.accent else tokens.line, tween(220), label = "pill-border")
+            val scale by animateFloatAsState(if (selected) 1.04f else 1f, tween(240), label = "pill-scale")
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
+                    .graphicsLayer { scaleX = scale; scaleY = scale }
                     .clip(tokens.shape(99.dp))
-                    .background(if (selected) tokens.accentSoft else tokens.surface)
-                    .border(1.dp, if (selected) tokens.accent else tokens.line, tokens.shape(99.dp))
-                    .clickable { vm.selectAgent(agent.id) }
+                    .background(bg)
+                    .border(1.dp, border, tokens.shape(99.dp))
+                    .clickable { if (!selected) vm.selectAgent(agent.id) }
                     .padding(start = 4.dp, end = 12.dp, top = 4.dp, bottom = 4.dp)
             ) {
                 Box(
@@ -192,13 +214,28 @@ private fun AgentEmpty(
     agentName: String?,
     agentDescription: String?,
     vm: AppViewModel,
-    codeMode: Boolean = false
+    codeMode: Boolean = false,
+    agentIcon: String = "sparkles"
 ) {
     Column(
         Modifier.fillMaxSize().padding(horizontal = 26.dp, vertical = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
+        Box(
+            Modifier
+                .size(54.dp)
+                .clip(tokens.circleShape)
+                .background(tokens.accentSoft)
+                .border(1.dp, tokens.accent.copy(alpha = 0.25f), tokens.circleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                HarnessIcons.of(agentIcon),
+                contentDescription = null, tint = tokens.accent, modifier = Modifier.size(24.dp)
+            )
+        }
+        Spacer(Modifier.height(12.dp))
         Text(
             agentName ?: "OpenHarness",
             color = tokens.text, fontSize = 26.sp, fontWeight = FontWeight.Bold,
@@ -306,16 +343,6 @@ private fun Composer(state: UiState, vm: AppViewModel, agentName: String?) {
     val tokens = LocalTokens.current
     val shape = tokens.shape(if (tokens.material) 24.dp else 16.dp)
     val connection = state.data.connections.firstOrNull()
-    val modelLabel = when {
-        state.autoModel && state.autoPicked.isNotEmpty() -> state.autoPicked
-        state.lastModel.isNotEmpty() -> state.lastModel
-        else -> connection?.model ?: ""
-    }
-    val contextLabel = when {
-        connection == null -> vm.t("top.noConnectionApi")
-        modelLabel.isEmpty() -> connection.name
-        else -> "${connection.name} · $modelLabel"
-    }
 
     Column(Modifier.padding(horizontal = 12.dp)) {
         Column(
@@ -359,14 +386,18 @@ private fun Composer(state: UiState, vm: AppViewModel, agentName: String?) {
                     .fillMaxWidth()
                     .padding(start = 12.dp, end = 6.dp, bottom = 6.dp)
             ) {
-                Text(
-                    contextLabel,
-                    color = if (connection == null) tokens.danger else tokens.text3,
-                    fontSize = 10.sp,
-                    fontFamily = FontFamily.Monospace,
-                    maxLines = 1,
-                    modifier = Modifier.weight(1f)
-                )
+                if (connection == null) {
+                    Text(
+                        vm.t("top.noConnectionApi"),
+                        color = tokens.danger,
+                        fontSize = 10.sp,
+                        fontFamily = FontFamily.Monospace,
+                        maxLines = 1,
+                        modifier = Modifier.weight(1f)
+                    )
+                } else {
+                    ModelButton(state, vm, tokens, fontSize = 10, emphasized = false, modifier = Modifier.weight(1f))
+                }
                 AttachButton(vm, tokens)
                 Spacer(Modifier.width(7.dp))
                 AutoChip(state, vm)

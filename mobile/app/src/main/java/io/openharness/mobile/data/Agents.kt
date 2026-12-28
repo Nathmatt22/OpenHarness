@@ -23,7 +23,13 @@ val BUILT_IN_AGENTS: List<BuiltInAgent> = listOf(
             "2. Planifier les étapes (avec update_plan quand il est disponible) et signaler les choix importants.\n" +
             "3. Écrire un code complet et robuste dans le style du projet, sans TODO, placeholder ni partie bâclée.\n" +
             "4. Vérifier concrètement : relis les fichiers écrits, lance le build, le typecheck ou les tests du projet quand ils existent, ouvre le résultat si c’est une page, puis corrige chaque erreur réelle.\n" +
-            "Ne déclare jamais un travail terminé sans l’avoir vérifié. Si un outil manque pour vérifier, dis précisément ce qui n’a pas pu l’être. Termine par un court résumé de ce qui a été changé et vérifié.",
+            "Ne déclare jamais un travail terminé sans l’avoir vérifié. Si un outil manque pour vérifier, dis précisément ce qui n’a pas pu l’être. Termine par un court résumé de ce qui a été changé et vérifié.\n" +
+            "Règles de code (obligatoires) :\n" +
+            "- Le code doit être complet, autonome et directement exécutable : jamais de troncature, jamais de « … », de TODO, de commentaire « reste du code » ni de fichier partiel.\n" +
+            "- HTML/CSS/JS : balises HTML équilibrées, chaque règle CSS ouverte est fermée, couleurs toujours valides (hexadécimal complet comme #111111, rgb(...) ou nom de couleur — jamais #text ni de valeur inventée).\n" +
+            "- Pour une page, un portfolio ou une démo visuelle, fournis UN seul bloc ```html autonome (HTML + CSS + JS dans le même fichier), sans dépendance externe ni CDN ; il s’affiche comme artefact prévisualisable.\n" +
+            "- Vérifie ton code avant de répondre : syntaxe, fermetures, cohérence des sélecteurs et des classes. Préfère un code concis mais complet à un code long coupé.\n" +
+            "- La règle de brièveté des réponses ne s’applique pas au code : il doit être entier.",
         "code", listOf("read_files")
     ),
     BuiltInAgent(

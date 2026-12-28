@@ -460,11 +460,13 @@ private fun GptComposer(state: UiState, vm: AppViewModel) {
         }
         Spacer(Modifier.height(7.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            AutoChipSmall(state, vm)
-            if (model.isNotEmpty()) {
-                Spacer(Modifier.width(8.dp))
+            if (state.data.connections.isNotEmpty()) {
+                ModelButton(state, vm, tokens, fontSize = 10, emphasized = false)
+            } else if (model.isNotEmpty()) {
                 Text(model, color = tokens.text3, fontSize = 10.sp, maxLines = 1)
             }
+            Spacer(Modifier.width(6.dp))
+            AutoChipSmall(state, vm)
         }
         Spacer(Modifier.height(4.dp))
         Text(vm.t("gpt.hint"), color = tokens.text3, fontSize = 9.5.sp)
@@ -539,11 +541,12 @@ private fun AutoChipSmall(state: UiState, vm: AppViewModel) {
 }
 
 /**
- * The model label both themes show (ChatGPT header, under the Claude composer).
- * Tapping it lists the ids the active API really serves, plus “Automatique”.
+ * Provider + model picker shown in every composer (Harness, Claude, ChatGPT).
+ * Lists each configured provider and its models; tapping one applies it to
+ * the open thread right away (and leaves Automatic mode).
  */
 @Composable
-private fun ModelButton(
+fun ModelButton(
     state: UiState,
     vm: AppViewModel,
     tokens: Tokens,
@@ -552,12 +555,18 @@ private fun ModelButton(
     modifier: Modifier = Modifier
 ) {
     var open by remember { mutableStateOf(false) }
-    val connection = state.data.connections.firstOrNull()
-    val label = when {
-        state.autoModel -> if (state.autoPicked.isEmpty()) "Auto" else "Auto · ${state.autoPicked}"
+    val connection = state.data.connections.firstOrNull { it.id == state.chosenConnectionId }
+        ?: state.data.connections.firstOrNull()
+    val modelOf = when {
+        state.autoModel && state.autoPicked.isNotEmpty() -> state.autoPicked
         state.manualModel.isNotEmpty() -> state.manualModel
         state.lastModel.isNotEmpty() -> state.lastModel
-        else -> connection?.model?.takeIf { it.isNotEmpty() } ?: vm.t("chat.modelNone")
+        else -> connection?.model.orEmpty()
+    }
+    val label = when {
+        connection == null -> vm.t("chat.modelNone")
+        state.autoModel -> "Auto · " + (state.autoPicked.ifEmpty { modelOf }).ifEmpty { connection.name }
+        else -> connection.name + (if (modelOf.isNotEmpty()) " · $modelOf" else "")
     }
     Box(modifier) {
         Row(
@@ -601,22 +610,35 @@ private fun ModelButton(
                     if (!state.autoModel) vm.toggleAutoModel()
                 }
             )
-            when {
-                state.modelsLoading -> DropdownMenuItem(
-                    text = { Text(vm.t("chat.modelsLoading"), color = tokens.text3, fontSize = 14.sp) },
-                    onClick = {}
+            state.data.connections.forEach { conn ->
+                val isCurrent = conn.id == connection?.id
+                val configured = conn.modelList()
+                val extra = if (isCurrent) state.models.filter { it !in configured } else emptyList()
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            vm.t("chat.provider") + " · " + conn.name,
+                            color = if (isCurrent) tokens.accent else tokens.text2,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    onClick = {
+                        open = false
+                        val first = configured.firstOrNull()
+                        if (first != null) vm.selectConnectionModel(conn.id, first)
+                    }
                 )
-                state.models.isEmpty() -> DropdownMenuItem(
-                    text = { Text(vm.t("chat.modelsNone"), color = tokens.text3, fontSize = 13.sp) },
-                    onClick = { vm.loadModels() }
-                )
-                else -> state.models.forEach { id ->
+                val options = configured + extra
+                options.forEach { id ->
+                    val current = !state.autoModel && id == state.manualModel && conn.id == state.chosenConnectionId
                     DropdownMenuItem(
                         text = {
-                            val current = if (state.autoModel) "" else state.manualModel.ifEmpty { state.lastModel }
                             Text(
-                                id,
-                                color = if (id == current) tokens.accent else tokens.text,
+                                "  " + id,
+                                color = if (current) tokens.accent else tokens.text,
                                 fontSize = 13.5.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -624,11 +646,28 @@ private fun ModelButton(
                         },
                         onClick = {
                             open = false
-                            vm.selectModel(id)
+                            vm.selectConnectionModel(conn.id, id)
                         }
                     )
                 }
+                if (isCurrent && state.modelsLoading) {
+                    DropdownMenuItem(
+                        text = { Text(vm.t("chat.modelsLoading"), color = tokens.text3, fontSize = 12.sp) },
+                        onClick = {}
+                    )
+                }
             }
+            if (state.data.connections.isEmpty()) {
+                DropdownMenuItem(
+                    text = { Text(vm.t("chat.modelsNone"), color = tokens.text3, fontSize = 13.sp) },
+                    onClick = { open = false; vm.go(Screen.SETTINGS) }
+                )
+            }
+            Box(Modifier.fillMaxWidth().padding(vertical = 4.dp)) { Box(Modifier.fillMaxWidth().height(1.dp).background(tokens.line)) }
+            DropdownMenuItem(
+                text = { Text(vm.t("chat.configureModels"), color = tokens.text2, fontSize = 12.5.sp) },
+                onClick = { open = false; vm.go(Screen.SETTINGS) }
+            )
         }
     }
 }
@@ -730,10 +769,6 @@ fun ClaudeSidebar(state: UiState, vm: AppViewModel, close: () -> Unit) {
         Spacer(Modifier.height(6.dp))
         SidebarHistory(state, vm, tokens, close)
         Spacer(Modifier.height(18.dp))
-        Text(vm.t("side.agents"), color = tokens.text3, fontSize = 11.sp)
-        Spacer(Modifier.height(6.dp))
-        SidebarAgents(state, vm, tokens, close)
-        Spacer(Modifier.height(18.dp))
         Box(Modifier.fillMaxWidth().height(1.dp).background(tokens.line))
         Spacer(Modifier.height(10.dp))
         SidebarAction("settings", vm.t("side.settings"), tokens) { vm.go(Screen.SETTINGS); close() }
@@ -764,10 +799,6 @@ fun GptSidebar(state: UiState, vm: AppViewModel, close: () -> Unit) {
         Text(vm.t("side.chats"), color = tokens.text3, fontSize = 11.sp)
         Spacer(Modifier.height(6.dp))
         SidebarHistory(state, vm, tokens, close)
-        Spacer(Modifier.height(16.dp))
-        Text(vm.t("side.agents"), color = tokens.text3, fontSize = 11.sp)
-        Spacer(Modifier.height(6.dp))
-        SidebarAgents(state, vm, tokens, close)
         Spacer(Modifier.height(18.dp))
         Box(Modifier.fillMaxWidth().height(1.dp).background(tokens.line))
         Spacer(Modifier.height(10.dp))

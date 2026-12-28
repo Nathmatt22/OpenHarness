@@ -460,20 +460,57 @@ Si aucun outil ne convient, réponds normalement sans MTOOL.
 /** Parses the single `MTOOL: <slug>.<tool> | {json}` line an agent may emit. */
 object ToolCall {
 
-    private val marker = Regex("""(?m)^[ \t]*MTOOL:[ \t]*([A-Za-z0-9_.\-]+)[ \t]*\|[ \t]*(\{.*\})[ \t]*$""")
+    private val marker = Regex("""^[ \t]*MTOOL:[ \t]*([A-Za-z0-9_.\-]+)[ \t]*\|[ \t]*(\{.*\})[ \t]*$""")
+
+    /**
+     * Blank out fenced code blocks (``` … ```). Action markers inside a code
+     * block are code the user asked for, never a tool call.
+     */
+    fun maskFencedCode(text: String): String {
+        var fenced = false
+        return text.split("\n").joinToString("\n") { line ->
+            if (Regex("^\\s*```").containsMatchIn(line)) {
+                fenced = !fenced
+                line
+            } else if (fenced) "" else line
+        }
+    }
 
     fun parse(text: String): Pair<String, JSONObject>? {
-        val match = marker.find(text) ?: return null
-        val target = match.groupValues[1]
-        val args = runCatching { JSONObject(match.groupValues[2]) }.getOrNull() ?: JSONObject()
+        val masked = maskFencedCode(text)
+        val line = masked.split("\n").firstNotNullOfOrNull { marker.find(it) } ?: return null
+        val target = line.groupValues[1]
+        val args = runCatching { JSONObject(line.groupValues[2]) }.getOrNull() ?: JSONObject()
         return target to args
     }
 
-    /** What the user should see while tokens arrive (drops a half-written call). */
+    /** What the user should see while tokens arrive (drops a half-written call outside code). */
     fun visible(text: String): String {
-        val index = text.indexOf("MTOOL:")
-        return if (index < 0) text else text.substring(0, index).trimEnd()
+        val masked = maskFencedCode(text)
+        val lines = text.split("\n")
+        val maskedLines = masked.split("\n")
+        var fenced = false
+        for (i in lines.indices) {
+            val line = maskedLines.getOrElse(i) { "" }
+            if (Regex("^\\s*```").containsMatchIn(lines[i])) { fenced = !fenced; continue }
+            if (fenced) continue
+            if (line.contains("MTOOL:")) {
+                // Keep lines before the call; a partially written marker on this line is hidden.
+                val prefix = lines.subList(0, i).joinToString("\n")
+                val before = line.substringBefore("MTOOL:").trimEnd()
+                return listOf(prefix, before).filter { it.isNotBlank() }.joinToString("\n").trimEnd()
+            }
+        }
+        return text
     }
 
-    fun strip(text: String): String = text.replace(marker, "").trim()
+    fun strip(text: String): String {
+        var fenced = false
+        val kept = text.split("\n").filter { line ->
+            if (Regex("^\\s*```").containsMatchIn(line)) { fenced = !fenced; true }
+            else if (fenced) true
+            else !marker.containsMatchIn(line)
+        }
+        return kept.joinToString("\n").replace(Regex("\\n{3,}"), "\n\n").trim()
+    }
 }

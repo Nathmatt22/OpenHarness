@@ -3,6 +3,9 @@ package io.openharness.mobile.ui
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -297,12 +300,15 @@ fun HarnessButton(
     modifier: Modifier = Modifier
 ) {
     val tonal = tokens.material && !primary && tokens.secondaryContainer != Color.Unspecified
-    val background = when {
-        !enabled -> tokens.surface2
-        primary -> tokens.accent
-        tonal -> tokens.secondaryContainer
-        else -> tokens.surface
-    }
+    val background by animateColorAsState(
+        when {
+            !enabled -> tokens.surface2
+            primary -> tokens.accent
+            tonal -> tokens.secondaryContainer
+            else -> tokens.surface
+        },
+        tween(200), label = "btn-bg"
+    )
     val contentColor = when {
         primary -> tokens.accentInk
         tonal -> tokens.onSecondaryContainer
@@ -313,6 +319,7 @@ fun HarnessButton(
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
+            .animateContentSize(tween(220))
             .clip(shape)
             .background(background)
             .then(if (!primary && !tonal && enabled) Modifier.border(1.dp, tokens.line, shape) else Modifier)
@@ -341,6 +348,7 @@ fun HarnessCard(tokens: Tokens, modifier: Modifier = Modifier, content: @Composa
     val shape = tokens.shape(16.dp)
     Box(
         modifier = modifier
+            .animateContentSize(tween(240))
             .fillMaxWidth()
             .clip(shape)
             .background(tokens.surface)

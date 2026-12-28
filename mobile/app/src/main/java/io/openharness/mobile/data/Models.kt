@@ -19,15 +19,26 @@ data class Connection(
     val type: String,
     val baseUrl: String,
     val model: String,
-    val createdAt: String
-)
+    val createdAt: String,
+    /** Every model this provider offers (the default `model` comes first). */
+    val models: List<String> = emptyList()
+) {
+    fun modelList(): List<String> {
+        val out = models.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        val fallback = model.trim()
+        if (fallback.isEmpty()) return out
+        return listOf(fallback) + out.filter { it != fallback }
+    }
+}
 
 data class Conversation(
     val id: String,
     val title: String,
     val agentId: String,
     val connectionId: String?,
-    val createdAt: String
+    val createdAt: String,
+    /** Model picked in the composer for this thread (empty = provider default). */
+    val model: String = ""
 )
 
 data class ChatMessage(

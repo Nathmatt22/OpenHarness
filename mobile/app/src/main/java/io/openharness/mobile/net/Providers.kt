@@ -286,7 +286,11 @@ object Providers {
      * Streams assistant text deltas as they arrive. Cancelling the collecting
      * coroutine aborts the HTTP call, which is how Stop is implemented.
      */
-    fun stream(provider: ProviderInput, messages: List<WireMessage>): Flow<String> = callbackFlow {
+    fun stream(
+        provider: ProviderInput,
+        messages: List<WireMessage>,
+        onFinish: ((String) -> Unit)? = null
+    ): Flow<String> = callbackFlow {
         val call = client.newCall(build(provider, messages, true))
         val isClaude = provider.type == "claude"
         try {
@@ -310,6 +314,7 @@ object Providers {
                             val payload = pending.toString()
                             pending.setLength(0)
                             if (payload == "[DONE]") break
+                            finishOf(payload, isClaude)?.let { reason -> onFinish?.invoke(reason) }
                             textOf(payload, isClaude)?.let { trySend(it) }
                         }
                         continue
@@ -321,6 +326,7 @@ object Providers {
                     }
                 }
                 if (pending.isNotEmpty() && pending.toString() != "[DONE]") {
+                    finishOf(pending.toString(), isClaude)?.let { reason -> onFinish?.invoke(reason) }
                     textOf(pending.toString(), isClaude)?.let { trySend(it) }
                 }
             }
@@ -330,6 +336,19 @@ object Providers {
         }
         awaitClose { call.cancel() }
     }.flowOn(Dispatchers.IO)
+
+    /** Provider stop reason (`length` / `max_tokens` = the answer was cut). */
+    private fun finishOf(payload: String, isClaude: Boolean): String? = try {
+        val parsed = JSONObject(payload)
+        val reason = if (isClaude) {
+            if (parsed.optString("type") == "message_delta") parsed.optJSONObject("delta")?.optString("stop_reason") else null
+        } else {
+            parsed.optJSONArray("choices")?.optJSONObject(0)?.optString("finish_reason")
+        }
+        reason?.takeIf { it.isNotBlank() && it != "null" }
+    } catch (_: Exception) {
+        null
+    }
 
     private fun textOf(payload: String, isClaude: Boolean): String? = try {
         val parsed = JSONObject(payload)

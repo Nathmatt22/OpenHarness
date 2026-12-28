@@ -10,6 +10,16 @@ package io.openharness.mobile.data
  * on explicit request.
  */
 object Prompts {
+    /** Mandatory code contract (desktop CODE_GUIDE), added for Developer and code mode. */
+    val codeGuide: String = listOf(
+        "Contrat de code (obligatoire) :",
+        "- Fournis toujours du code complet, syntaxiquement valide et directement exécutable : aucune troncature, aucun placeholder, aucun « … » ni commentaire « reste du code ».",
+        "- HTML/CSS/JS : balises équilibrées, chaque règle CSS ouverte est fermée, chaque couleur est valide (#111111, rgb(...) ou nom) — jamais #text. Relis ton code avant de répondre.",
+        "- Pour une page ou une démo visuelle, réponds avec UN seul bloc ```html autonome (HTML, CSS et JS ensemble), sans dépendance externe.",
+        "- Préfère un code concis mais complet à un code long qui serait coupé.",
+        "- La règle de brièveté ne s’applique pas au code : il doit être entier."
+    ).joinToString("\n")
+
     val responseStyle: String = listOf(
         "Un artefact est un bloc ```ohdesign (design vectoriel), ```svg ou ```html (page ou outil " +
             "interactif) que l’application affiche avec un aperçu. " +
@@ -48,7 +58,8 @@ object Prompts {
         "Si l’utilisateur demande explicitement du React, fournis le composant en ```jsx ; n’ajoute un " +
             "aperçu ```html que s’il le demande.",
         "Un widget d’écran d’accueil Android suit la règle « Widget Android » ci-dessous " +
-            "(bloc ```widget) : ne le remplace jamais par un bloc ```html."
+            "(bloc ```widget) : ne le remplace jamais par un bloc ```html.",
+        "Exception brièveté : quand tu écris du code, un fichier ou une page, réponds avec du code complet et entier, même si la réponse est longue."
     ).joinToString("\n")
 
     /** Extra system rule for a turn whose request is a design (never a web page). */

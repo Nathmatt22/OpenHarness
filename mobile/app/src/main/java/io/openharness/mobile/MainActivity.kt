@@ -6,7 +6,13 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -55,10 +61,8 @@ import io.openharness.mobile.ui.BrandBlock
 import io.openharness.mobile.ui.ChatScreen
 import io.openharness.mobile.ui.CodeScreen
 import io.openharness.mobile.ui.ClaudeSidebar
-import io.openharness.mobile.ui.ClaudeTopbar
 import io.openharness.mobile.ui.Eyebrow
 import io.openharness.mobile.ui.GptSidebar
-import io.openharness.mobile.ui.GptTopbar
 import io.openharness.mobile.ui.HarnessButton
 import io.openharness.mobile.ui.HarnessIcons
 import io.openharness.mobile.ui.RemoteScreen
@@ -156,22 +160,15 @@ private fun HarnessApp(vm: AppViewModel = viewModel()) {
                 }
             }
         ) {
-            Column(Modifier.fillMaxSize().background(tokens.bg)) {
-                when (state.theme) {
-                    ThemeStyle.CLAUDE -> ClaudeTopbar(
-                        state, vm,
-                        onMenu = { scope.launch { drawer.open() } },
-                        onNewChat = { vm.newChat() }
-                    )
-                    ThemeStyle.GPT -> GptTopbar(
-                        state, vm,
-                        onMenu = { scope.launch { drawer.open() } },
-                        onNewChat = { vm.newChat() }
-                    )
-                    ThemeStyle.HARNESS, ThemeStyle.MATERIAL, ThemeStyle.CLI -> Topbar(state, vm, onMenu = { scope.launch { drawer.open() } })
-                }
-                Box(Modifier.fillMaxWidth().weight(1f)) {
-                    when (state.screen) {
+            Box(Modifier.fillMaxSize().background(tokens.bg)) {
+                // No top bar: every screen starts under the floating hamburger.
+                AnimatedContent(
+                    targetState = state.screen,
+                    transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(120)) },
+                    label = "screen",
+                    modifier = Modifier.fillMaxSize().padding(top = 56.dp)
+                ) { screen ->
+                    when (screen) {
                         Screen.CHAT -> ChatScreen(state, vm)
                         Screen.CODE -> CodeScreen(state, vm, onPickFolder = {
                             pendingCodeFolder = true
@@ -191,6 +188,23 @@ private fun HarnessApp(vm: AppViewModel = viewModel()) {
                             }
                         )
                     }
+                }
+                // Floating hamburger (desktop .menu-fab): opens the collapsible sidebar.
+                Box(
+                    Modifier
+                        .align(Alignment.TopStart)
+                        .padding(start = 12.dp, top = 8.dp)
+                        .size(42.dp)
+                        .clip(if (tokens.material) tokens.circleShape else tokens.shape(12.dp))
+                        .background(tokens.surface.copy(alpha = 0.92f))
+                        .border(1.dp, tokens.lineStrong, if (tokens.material) tokens.circleShape else tokens.shape(12.dp))
+                        .clickable { scope.launch { drawer.open() } },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        HarnessIcons.of("layers"), contentDescription = vm.t("side.menu"),
+                        tint = tokens.text2, modifier = Modifier.size(20.dp)
+                    )
                 }
             }
         }
@@ -334,43 +348,6 @@ private fun Sidebar(state: io.openharness.mobile.ui.UiState, vm: AppViewModel, c
         }
         SideNavItem(vm.t("side.connectionsNav"), "settings", state.screen == Screen.SETTINGS, tokens) {
             vm.go(Screen.SETTINGS); close()
-        }
-
-        Spacer(Modifier.height(18.dp))
-        Eyebrow(vm.t("side.agents"), tokens)
-        Spacer(Modifier.height(6.dp))
-        state.data.agents.forEach { agent ->
-            val active = agent.id == state.agentId && !state.teamMode && state.screen == Screen.CHAT
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 1.dp)
-                    .clip(tokens.shape(if (tokens.material) 16.dp else 9.dp))
-                    .background(if (active) tokens.surface2 else Color.Transparent)
-                    .clickable { vm.selectAgent(agent.id); close() }
-                    .padding(horizontal = 10.dp, vertical = 9.dp)
-            ) {
-                Icon(
-                    HarnessIcons.of(agent.icon), contentDescription = null,
-                    tint = if (active) tokens.accent else tokens.text3,
-                    modifier = Modifier.size(15.dp)
-                )
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    agent.name,
-                    color = if (active) tokens.text else tokens.text2,
-                    fontSize = 13.sp,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 1
-                )
-                if (agent.custom == 1) {
-                    Text(
-                        vm.t("common.bespoke"), color = tokens.text3,
-                        fontSize = 8.5.sp, letterSpacing = 0.5.sp
-                    )
-                }
-            }
         }
 
         Spacer(Modifier.height(16.dp))
