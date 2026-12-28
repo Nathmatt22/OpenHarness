@@ -62,7 +62,7 @@ fun HarnessMenuButton(
     Box(
         modifier = modifier
             .size(38.dp)
-            .clip(tokens.shape(if (tokens.material) tokens.circleShape else 10.dp))
+            .clip(if (tokens.material) tokens.circleShape else tokens.shape(10.dp))
             .clickable { onClick() },
         contentAlignment = Alignment.Center
     ) {
@@ -87,7 +87,7 @@ fun HarnessNavIconButton(
     Box(
         modifier = modifier
             .size(38.dp)
-            .clip(tokens.shape(if (tokens.material) tokens.circleShape else 10.dp))
+            .clip(if (tokens.material) tokens.circleShape else tokens.shape(10.dp))
             .clickable { onClick() },
         contentAlignment = Alignment.Center
     ) {
