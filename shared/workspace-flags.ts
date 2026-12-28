@@ -33,6 +33,12 @@ export function encodeFolderFlags(folders: string[], writable: Set<string>): str
   return folders.map((folder) => (writable.has(folder) ? `${folder} [WRITABLE]` : folder));
 }
 
+/** Re-encode folders edited in the team form without losing their original rights. */
+export function reencodeEditedFolders(originalEntries: string[], keptFolders: string[]): string[] {
+  const { writable } = parseFolderFlags(originalEntries);
+  return encodeFolderFlags(keptFolders, writable);
+}
+
 /** Per-folder capability summary (renderer-friendly). */
 export function folderEmbeds(entries: string[]): { folder: string; writable: boolean }[] {
   const { folders, writable } = parseFolderFlags(entries);

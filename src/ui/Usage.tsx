@@ -2,16 +2,16 @@ import { PapIcon } from './icons';
 import type { ChatMessage } from './types';
 import type { TFunction } from './i18n';
 
-const lang = () => (document.documentElement.lang === 'en' ? 'en' : 'fr');
+const lang = () => (typeof document !== 'undefined' && document.documentElement.lang === 'en' ? 'en' : 'fr');
 const numberFormat = () => new Intl.NumberFormat(lang());
 
 /** Compact duration: "840 ms", "3,2 s", "2 min 5 s". */
-function formatDuration(ms: number): string {
+export function formatDuration(ms: number): string {
   if (ms < 1000) return `${Math.round(ms)} ms`;
-  const seconds = ms / 1000;
-  if (seconds < 60) return `${new Intl.NumberFormat(lang(), { maximumFractionDigits: 1 }).format(seconds)} s`;
-  const minutes = Math.floor(seconds / 60);
-  const rest = Math.round(seconds % 60);
+  if (ms < 59_950) return `${new Intl.NumberFormat(lang(), { maximumFractionDigits: 1 }).format(ms / 1000)} s`;
+  const totalSeconds = Math.round(ms / 1000);
+  const minutes = Math.floor(totalSeconds / 60);
+  const rest = totalSeconds % 60;
   return `${minutes} min ${rest} s`;
 }
 

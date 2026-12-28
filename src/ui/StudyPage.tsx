@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { PapIcon } from './icons';
 import { inline } from './markdown';
 import { api, type Attachment, type Connection, type StudyKind, type StudyMaterial } from './types';
-import { STUDY_LEVELS, normalizeStudyLevel, studyLevelKey, studyToMarkdown } from '../../shared/study';
+import { STUDY_LEVELS, isStudyMaterial, normalizeStudyLevel, studyLevelKey, studyToMarkdown } from '../../shared/study';
 import type { Lang, TFunction } from './i18n';
 import './study.css';
 
@@ -41,7 +41,7 @@ function kindMeta(kind: StudyKind) {
 function isStudyItem(value: unknown): value is StudyItem {
   const item = value as Partial<StudyItem> | null;
   return !!item && typeof item.id === 'string' && typeof item.createdAt === 'string'
-    && !!item.material && KINDS.some((entry) => entry.kind === item.material!.kind);
+    && isStudyMaterial(item.material);
 }
 
 function loadHistory(): StudyItem[] {

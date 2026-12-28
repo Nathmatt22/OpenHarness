@@ -8,6 +8,7 @@ import { CodePage } from './CodePage';
 import { PapIcon } from './icons';
 import { TeamView } from './TeamView';
 import { TeamChatView } from './TeamChatView';
+import { createLatestGuard } from './latest';
 import { StartupOverlay } from './StartupOverlay';
 import { useAmoled, useAppData, useLang, useRealtime, useTheme, type Page } from './hooks';
 import { api, type Agent, type ApprovalRequest, type Attachment, type BrowserHandoff, type ChatMessage, type Connection } from './types';
@@ -100,6 +101,7 @@ export default function App() {
   const [sentTick, setSentTick] = useState(0);
   // Latest active ids in refs so event handlers never read stale closures.
   const activeConversation = useRef('');
+  const turnGuard = useRef(createLatestGuard()).current;
   const streamingRef = useRef('');
   activeConversation.current = mode === 'teamchat' ? teamConvId : conversationId;
   const appendStream = (delta: string, agentId?: string) => {
@@ -157,12 +159,16 @@ export default function App() {
   }, [page, mode, conversationId, messages.length]);
 
   const activateTeamConv = (id: string) => {
+    turnGuard.begin();
+    setTeamBusy(false);
     activeConversation.current = id;
     setTeamConvId(id);
     resetStream();
   };
 
   const openConversation = async (id: string) => {
+    turnGuard.begin();
+    setBusy(false);
     await leaveIncognito();
     const conv = data.conversations.find((c: any) => c.id === id);
     if (conv?.team_id) { setMode('teamchat'); setPage('chat'); activateTeamConv(id); return; }
@@ -181,6 +187,8 @@ export default function App() {
 
   const newChat = async () => {
     if (!currentAgent) return;
+    turnGuard.begin();
+    setBusy(false);
     await leaveIncognito();
     setMode('solo'); setPage('chat');
     setConversationId(''); setMessages([]); resetStream(); setError('');
@@ -210,6 +218,8 @@ export default function App() {
     const r = await api()('conversation:create', {
       agentId: codeAgentId, connectionId: currentConnection?.id ?? null, model: model || null, title: name.trim(), projectPath: path
     });
+    turnGuard.begin();
+    setBusy(false);
     await leaveIncognito();
     setPage('code'); setMode('solo');
     setConversationId(r.id); setMessages([]); resetStream(); setError('');
@@ -221,11 +231,13 @@ export default function App() {
   /** One solo turn: used by the composer and by an artifact revision request. */
   const runTurn = async (content: string, files: Attachment[]) => {
     if ((!content && !files.length) || busy || !currentAgent) return;
+    const token = turnGuard.begin();
     setError(''); setHandoff(null);
     let convId = conversationId;
     if (!convId) {
       try {
         const r = await api()('conversation:create', { agentId: currentAgent.id, connectionId: currentConnection?.id ?? null, model: model || null, incognito, projectPath: projectPath || null });
+        if (!turnGuard.isCurrent(token)) return;
         convId = r.id;
         setConversationId(convId);
         activeConversation.current = convId;
@@ -236,14 +248,18 @@ export default function App() {
     resetStream(); setBusy(true); realtime.clearSteps(convId);
     try {
       await api()('chat:send', { conversationId: convId, agentId: currentAgent.id, content: content || t('chat.attachmentOnly'), attachments: files, think, connectionId: currentConnection?.id ?? null, model: model || null });
+      if (!turnGuard.isCurrent(token) || activeConversation.current !== convId) return;
       // The reloaded history carries the persisted steps; drop the live copy.
       setMessages(await api()('conversation:messages', { id: convId }));
       resetStream();
     } catch (e) {
+      if (!turnGuard.isCurrent(token) || activeConversation.current !== convId) return;
       setError(String(e instanceof Error ? e.message : e));
       resetStream();
     } finally {
-      setBusy(false); realtime.clearSteps(convId);
+      if (turnGuard.isCurrent(token) && activeConversation.current === convId) {
+        setBusy(false); realtime.clearSteps(convId);
+      }
       // A new conversation only reaches the sidebar once the list is reloaded.
       void refresh();
     }
@@ -270,6 +286,7 @@ export default function App() {
 
   /** Team chat: the thread view creates the conversation, App runs the turn. */
   const sendTeam = async (convId: string, content: string, mention: string | null, files: Attachment[] = []) => {
+    const token = turnGuard.begin();
     setError('');
     activeConversation.current = convId;
     setSentTick((value) => value + 1);
@@ -277,9 +294,11 @@ export default function App() {
     try {
       await api()('teamchat:send', { conversationId: convId, content: content || t('chat.attachmentOnly'), mention, attachments: files });
     } catch (e) {
-      setError(String(e instanceof Error ? e.message : e));
+      if (turnGuard.isCurrent(token) && activeConversation.current === convId) setError(String(e instanceof Error ? e.message : e));
     } finally {
-      setTeamBusy(false); resetStream(); realtime.clearSteps(convId);
+      if (turnGuard.isCurrent(token) && activeConversation.current === convId) {
+        setTeamBusy(false); resetStream(); realtime.clearSteps(convId);
+      }
     }
   };
 
@@ -300,6 +319,8 @@ export default function App() {
   };
 
   const startIncognito = async () => {
+    turnGuard.begin();
+    setBusy(false);
     // Starting again from an incognito thread discards the previous one.
     if (incognito && conversationId) {
       try { await api()('conversation:delete', { id: conversationId }); } catch { /* already gone */ }

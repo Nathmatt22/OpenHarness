@@ -4,6 +4,7 @@ import { ArtifactPanel, MessageContent, type OpenArtifact } from './ArtifactPane
 import { Agent, ChatMessage, Conversation, Team, Vme, api, type AgentStep, type Attachment } from './types';
 import { AttachmentList } from './components';
 import { parseFolderFlags } from '../../shared/workspace-flags';
+import { parseStringList, resolveTeamChatTeamId } from './team-chat';
 import { isToolResultsMessage, stripActionLines } from '../../shared/tool-results';
 import { useSmoothStream } from './useSmoothStream';
 import { stripHarnessIntro } from '../../shared/harness-intro';
@@ -42,15 +43,16 @@ export function TeamChatView({ teams, agents, vmes, teamConversations, activeId,
   const [artifact, setArtifact] = useState<OpenArtifact | null>(null);
   useEffect(() => { setArtifact(null); }, [activeId]);
   const lastUserRef = useRef<HTMLElement>(null);
+  const activeIdRef = useRef(activeId);
+  activeIdRef.current = activeId;
 
-  const selectedTeam = teams.find((t_) => t_.id === teamId) || teams[0];
-  const roster: string[] = selectedTeam ? JSON.parse(selectedTeam.agent_ids) : [];
+  const selectedTeamId = resolveTeamChatTeamId(teams, teamConversations, activeId, teamId);
+  const selectedTeam = teams.find((t_) => t_.id === selectedTeamId) || teams[0];
+  const roster = parseStringList(selectedTeam?.agent_ids);
   const rosterAgents = roster
     .map((id) => agents.find((a: Agent) => a.id === id))
     .filter(Boolean) as Agent[];
-  const { folders, writable } = parseFolderFlags(
-    selectedTeam?.folders ? (JSON.parse(selectedTeam.folders) as string[]) : []
-  );
+  const { folders, writable } = parseFolderFlags(parseStringList(selectedTeam?.folders));
   const agentBy = (id?: string | null) => agents.find((a: Agent) => a.id === id);
   const speaker = (m: ChatMessage) =>
     m.role === 'user' ? t('chat.you') : agentBy(m.agent_id)?.name || t('team.orchestrator');
@@ -118,8 +120,10 @@ export function TeamChatView({ teams, agents, vmes, teamConversations, activeId,
       }
       setMessages((prev) => [...prev, { id: 'local', role: 'user', content, attachments: files }]);
       await onSend(convId, content, mention || null, files);
+      if (activeIdRef.current && activeIdRef.current !== convId) return;
       setMessages(await api()('teamchat:messages', { id: convId }));
     } catch (e) {
+      if (activeIdRef.current && activeIdRef.current !== convId) return;
       setLocalError(String(e instanceof Error ? e.message : e));
       if (convId) setMessages(await api()('teamchat:messages', { id: convId }).catch(() => []));
     }

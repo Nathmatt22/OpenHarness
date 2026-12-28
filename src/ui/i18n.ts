@@ -1501,7 +1501,7 @@ export function makeT(lang: Lang): TFunction {
   return (key, vars) => {
     let value = dicts[lang][key] ?? dicts.fr[key] ?? key;
     if (vars) {
-      for (const [k, v] of Object.entries(vars)) value = value.replace(`{${k}}`, String(v));
+      for (const [k, v] of Object.entries(vars)) value = value.split(`{${k}}`).join(String(v));
     }
     return value;
   };

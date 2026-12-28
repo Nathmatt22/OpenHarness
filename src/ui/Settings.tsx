@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { PapIcon } from './icons';
 import { Agent, Connection, DebugLogInfo, DesktopUpdate, Endpoints, Team, Vme, McpStatus, SkillInfo, SearchConfig, BrowserStatus, SiteAccount, UsageSummary, api } from './types';
-import { parseFolderFlags, encodeFolderFlags } from '../../shared/workspace-flags';
+import { parseFolderFlags, encodeFolderFlags, reencodeEditedFolders } from '../../shared/workspace-flags';
 import { MATERIAL_SEEDS } from './material-color';
 import type { Lang, TFunction } from './i18n';
 
@@ -341,9 +341,11 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
     const form = e.currentTarget;
     const f = new FormData(form);
     try {
+      const originalFolders = editingTeam ? (JSON.parse(editingTeam.folders) as string[]) : [];
+      const folders = editingTeam ? reencodeEditedFolders(originalFolders, teamFolders) : teamFolders;
       await api()('team:save', {
         id: editingTeam?.id,
-        name: String(f.get('name') || ''), agentIds: teamAgents, folders: teamFolders, allowRun: teamAllowRun,
+        name: String(f.get('name') || ''), agentIds: teamAgents, folders, allowRun: teamAllowRun,
         virtualMachineId: teamVme || undefined, vmAllowRun: teamVmRun
       });
       setEditingTeam(null);
