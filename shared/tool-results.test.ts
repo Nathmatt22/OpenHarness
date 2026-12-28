@@ -36,4 +36,9 @@ describe('tool results', () => {
     expect(stripActionLines('Je vérifie.\nWEB_READ: https://exemple.org\nJe reviens.'))
       .toBe('Je vérifie.\n\nJe reviens.');
   });
+
+  it('never strips marker-like lines inside a fenced code block', () => {
+    const code = 'Voici le code :\n```html\n<pre>\nRUN: npm test\nDELETE: ancien\n</pre>\n```\nTerminé.';
+    expect(stripActionLines(code)).toBe(code);
+  });
 });

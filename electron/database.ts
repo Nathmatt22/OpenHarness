@@ -87,6 +87,14 @@ function migrate(database: Database.Database) {
   if (!messageColumns2.some((c) => c.name === 'hidden')) {
     database.exec('ALTER TABLE messages ADD COLUMN hidden INTEGER DEFAULT 0');
   }
+  // One provider, several models (JSON string array); `model` keeps the default.
+  if (!columns('connections').some((c) => c.name === 'models')) {
+    database.exec('ALTER TABLE connections ADD COLUMN models TEXT');
+  }
+  // Per-conversation model picked in the chat composer (null = provider default).
+  if (!columns('conversations').some((c) => c.name === 'model')) {
+    database.exec('ALTER TABLE conversations ADD COLUMN model TEXT');
+  }
   // Per-turn file checkpoints (revert an agent turn as a whole).
   database.exec(`CREATE TABLE IF NOT EXISTS checkpoints(
       id TEXT PRIMARY KEY,

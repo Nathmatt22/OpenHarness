@@ -500,7 +500,17 @@ function parseRequestLine(action: string, raw: string): ParsedRequest {
 
 /** Extract action requests from model output, in document order, bounded.
  *  Both plain and decorated markers are honored, VM_* included. */
-export function parseWorkspaceRequests(content: string, limit = 8): ParsedRequest[] {
+export function parseWorkspaceRequests(rawContent: string, limit = 8): ParsedRequest[] {
+  // Fenced code blocks are code, not action markers: ignore them entirely.
+  const content = (() => {
+    const lines = String(rawContent ?? '').split('\n');
+    let fenced = false;
+    const out = lines.map((line) => {
+      if (/^\s*```/.test(line)) { fenced = !fenced; return ''; }
+      return fenced ? '' : line;
+    });
+    return out.join('\n');
+  })();
   const requests: ParsedRequest[] = [];
   for (const match of content.matchAll(REQUEST_LINE)) {
     const raw = match[2].replace(/\r$/, '').trim();

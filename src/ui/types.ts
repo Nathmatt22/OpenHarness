@@ -1,6 +1,6 @@
 export interface Agent { id: string; name: string; description: string; instructions: string; icon: string; tools: string; custom: number; }
-export interface Connection { id: string; name: string; type: string; base_url: string; model: string; created_at: string; }
-export interface Conversation { id: string; title: string; agent_id: string; connection_id: string | null; team_id?: string | null; folder_id?: string | null; project_path?: string | null; created_at: string; }
+export interface Connection { id: string; name: string; type: string; base_url: string; model: string; models?: string[]; created_at: string; }
+export interface Conversation { id: string; title: string; agent_id: string; connection_id: string | null; model?: string | null; team_id?: string | null; folder_id?: string | null; project_path?: string | null; created_at: string; }
 /** Optional web-search API configured in Settings. */
 export interface SearchProviderInfo { id: string; label: string; endpoint: string; keyHint: string; docs: string; }
 export interface SearchConfig { providers: SearchProviderInfo[]; provider: string; hasKey: boolean; }
@@ -95,11 +95,12 @@ export interface Invoke {
   (channel: 'app:init'): Promise<AppData>;
   (channel: 'settings:get', data: { key: string }): Promise<string | null>;
   (channel: 'settings:set', data: { key: string; value: string }): Promise<boolean>;
-  (channel: 'connection:save', data: { id?: string; name: string; type: string; baseUrl?: string; apiKey?: string; model: string }): Promise<{ id: string }>;
+  (channel: 'connection:save', data: { id?: string; name: string; type: string; baseUrl?: string; apiKey?: string; model: string; models?: string[] }): Promise<{ id: string }>;
   (channel: 'connection:delete', data: { id: string }): Promise<boolean>;
   (channel: 'connection:test', data: { id?: string; type?: string; baseUrl?: string; apiKey?: string; model?: string }): Promise<boolean>;
-  (channel: 'conversation:create', data: { agentId: string; connectionId?: string | null; title?: string; incognito?: boolean; projectPath?: string | null }): Promise<{ id: string }>;
-  (channel: 'conversation:setProject', data: { id: string; projectPath: string | null }): Promise<boolean>;
+  (channel: 'conversation:create', data: { agentId: string; connectionId?: string | null; model?: string | null; title?: string; incognito?: boolean; projectPath?: string | null }): Promise<{ id: string }>;
+  (channel: 'conversation:setProject', data: { id: string; projectPath: string | null; agentId?: string }): Promise<boolean>;
+  (channel: 'conversation:setModel', data: { id: string; connectionId?: string | null; model?: string | null }): Promise<boolean>;
   (channel: 'project:pick'): Promise<string | null>;
   (channel: 'checkpoints:list', data: { conversationId: string }): Promise<CheckpointInfo[]>;
   (channel: 'checkpoints:revert', data: { id: string }): Promise<{ restored: number; deleted: number; skipped: number }>;
@@ -134,7 +135,7 @@ export interface Invoke {
   (channel: 'folders:rename', data: { id: string; name: string }): Promise<boolean>;
   (channel: 'folders:delete', data: { id: string }): Promise<boolean>;
   (channel: 'conversation:messages', data: { id: string }): Promise<ChatMessage[]>;
-  (channel: 'chat:send', data: { conversationId: string; agentId: string; content: string; attachments?: Attachment[]; think?: boolean }): Promise<{ content: string }>;
+  (channel: 'chat:send', data: { conversationId: string; agentId: string; content: string; attachments?: Attachment[]; think?: boolean; connectionId?: string | null; model?: string | null }): Promise<{ content: string }>;
   (channel: 'chat:stop', data: { id: string }): Promise<boolean>;
   (channel: 'agent:save', data: { id?: string; name: string; description?: string; instructions: string }): Promise<{ id: string }>;
   (channel: 'agent:delete', data: { id: string }): Promise<boolean>;
