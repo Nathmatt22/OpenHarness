@@ -341,7 +341,7 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
     const form = e.currentTarget;
     const f = new FormData(form);
     try {
-      const originalFolders = editingTeam ? (JSON.parse(editingTeam.folders) as string[]) : [];
+      const originalFolders = editingTeam ? (JSON.parse(editingTeam.folders || '[]') as string[]) : [];
       const folders = editingTeam ? reencodeEditedFolders(originalFolders, teamFolders) : teamFolders;
       await api()('team:save', {
         id: editingTeam?.id,
