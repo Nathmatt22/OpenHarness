@@ -41,6 +41,12 @@ class ContinuationTest {
     }
 
     @Test
+    fun shortOverlapWithoutNewlineIsNotDuplicated() {
+        assertEquals("Hello world!", Continuation.merge("Hello world", "world!"))
+        assertEquals("Le chat dort.", Continuation.merge("Le chat dor", "dort."))
+    }
+
+    @Test
     fun restartedDocumentIsRejectedInsteadOfMixed() {
         val base = portfolioHead + "\n          /* CSS cut */"
         val next = "```css\n/* Continuation du CSS qui était partiellement tronqué */\n" +
