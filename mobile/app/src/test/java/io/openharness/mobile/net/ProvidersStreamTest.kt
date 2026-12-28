@@ -1,13 +1,13 @@
 package io.openharness.mobile.net
 
-import com.sun.net.httpserver.HttpServer
 import io.openharness.mobile.data.ProviderInput
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Test
-import java.net.InetSocketAddress
+import java.net.InetAddress
+import java.net.ServerSocket
 
 /** JVM tests for SSE delivery: no dropped, duplicated or reordered tokens. */
 class ProvidersStreamTest {
@@ -17,23 +17,43 @@ class ProvidersStreamTest {
         blankBetweenEvents: Boolean = true,
         block: (baseUrl: String) -> Unit
     ) {
-        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-        server.createContext("/") { exchange ->
-            exchange.responseHeaders.add("Content-Type", "text/event-stream; charset=utf-8")
-            exchange.sendResponseHeaders(200, 0)
-            exchange.responseBody.use { out ->
-                for (line in lines) {
-                    out.write((line + "\n").toByteArray(Charsets.UTF_8))
-                    if (blankBetweenEvents) out.write("\n".toByteArray(Charsets.UTF_8))
+        // Minimal SSE HTTP server on a loopback socket (java.net is available in
+        // Android unit tests, unlike jdk.httpserver).
+        val server = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
+        val worker = Thread {
+            try {
+                server.accept().use { socket ->
+                    socket.soTimeout = 5000
+                    val input = socket.getInputStream().bufferedReader()
+                    while (true) {
+                        val header = input.readLine()
+                        if (header.isNullOrEmpty()) break
+                    }
+                    val out = socket.getOutputStream()
+                    out.write(
+                        ("HTTP/1.1 200 OK\r\n" +
+                            "Content-Type: text/event-stream; charset=utf-8\r\n" +
+                            "Cache-Control: no-cache\r\n" +
+                            "Connection: close\r\n\r\n").toByteArray(Charsets.UTF_8)
+                    )
+                    for (line in lines) {
+                        out.write((line + "\n").toByteArray(Charsets.UTF_8))
+                        if (blankBetweenEvents) out.write("\n".toByteArray(Charsets.UTF_8))
+                        out.flush()
+                    }
                     out.flush()
                 }
+            } catch (_: Throwable) {
+                // The client closed early (e.g. after [DONE]); nothing to clean up.
             }
         }
-        server.start()
+        worker.isDaemon = true
+        worker.start()
         try {
-            block("http://127.0.0.1:${server.address.port}")
+            block("http://127.0.0.1:${server.localPort}")
         } finally {
-            server.stop(0)
+            runCatching { server.close() }
+            worker.join(2000)
         }
     }
 
