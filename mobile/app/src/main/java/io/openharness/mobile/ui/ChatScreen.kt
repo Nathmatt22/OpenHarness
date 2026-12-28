@@ -66,7 +66,7 @@ import io.openharness.mobile.ui.theme.circleShape
  */
 @Composable
 fun FollowChatTail(listState: LazyListState, itemCount: Int, streamingLength: Int) {
-    val threshold = with(LocalDensity.current) { 280.dp.toPx() }
+    val threshold = with(LocalDensity.current) { 280.dp.roundToPx() }
     var lastCount by remember { mutableStateOf(itemCount) }
     LaunchedEffect(itemCount, streamingLength) {
         if (itemCount == 0) {
@@ -81,7 +81,7 @@ fun FollowChatTail(listState: LazyListState, itemCount: Int, streamingLength: In
         val isNewMessage = itemCount > lastCount
         lastCount = itemCount
         val visible = layout.visibleItemsInfo.lastOrNull()
-        val gap = if (visible == null) 0f else
+        val gap = if (visible == null) 0 else
             visible.offset + visible.size + layout.afterContentPadding - layout.viewportEndOffset
         val nearBottom = visible == null || visible.index < last || gap <= threshold
         if (!isNewMessage && !nearBottom) return@LaunchedEffect
@@ -90,7 +90,7 @@ fun FollowChatTail(listState: LazyListState, itemCount: Int, streamingLength: In
             listState.scrollToItem(last)
         } else {
             val delta = lastInfo.offset + lastInfo.size + layout.afterContentPadding - layout.viewportEndOffset
-            if (delta > 0f) listState.scrollBy(delta)
+            if (delta > 0) listState.scrollBy(delta.toFloat())
         }
     }
 }
