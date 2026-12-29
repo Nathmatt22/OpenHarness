@@ -1,0 +1,3 @@
+# Scripts must stay in LF: a CRLF shebang makes Vitest fail to load oh.mjs on Windows.
+*.mjs text eol=lf
+mobile/gradlew text eol=lf
