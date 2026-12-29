@@ -329,6 +329,9 @@ const fr: Dict = {
 
   // Live agent activity
   'act.queued': '{agent} attend son tour',
+  'act.context': '{agent} analyse le contexte…',
+  'act.sending': '{agent} attend la réponse…',
+  'act.streaming': '{agent} rédige…',
   'act.thinking': '{agent} réfléchit…',
   'act.reading': '{agent} lit les dossiers…',
   'act.writing': '{agent} écrit un fichier…',
@@ -342,7 +345,11 @@ const fr: Dict = {
   'act.waiting': 'En attente du premier agent…',
 
   // Turn timeline (collapsed steps, click to see what the agent received)
+  'step.context': 'Analyse du contexte',
+  'step.waiting': 'Attente de la réponse',
   'step.thinking': 'Réflexion',
+  'step.writing': 'Rédaction',
+  'step.timeline': 'Afficher les étapes de cette réponse',
   'step.web': 'Consultation d’une page web',
   'step.mcp': 'Appel d’un outil MCP',
   'step.skill': 'Chargement d’une skill',
@@ -1075,6 +1082,9 @@ const en: Dict = {
 
   // Live agent activity
   'act.queued': '{agent} is waiting for its turn',
+  'act.context': '{agent} is reading the context…',
+  'act.sending': '{agent} is waiting for the response…',
+  'act.streaming': '{agent} is writing…',
   'act.thinking': '{agent} is thinking…',
   'act.reading': '{agent} is reading the folders…',
   'act.writing': '{agent} is writing a file…',
@@ -1088,7 +1098,11 @@ const en: Dict = {
   'act.waiting': 'Waiting for the first agent…',
 
   // Turn timeline (collapsed steps, click to see what the agent received)
+  'step.context': 'Read the context',
+  'step.waiting': 'Waiting for the response',
   'step.thinking': 'Thinking',
+  'step.writing': 'Writing',
+  'step.timeline': 'Show the steps of this answer',
   'step.web': 'Browsed a web page',
   'step.mcp': 'MCP tool call',
   'step.skill': 'Loaded a skill',

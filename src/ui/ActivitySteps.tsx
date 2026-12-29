@@ -7,7 +7,10 @@ import type { TFunction } from './i18n';
 import { api, type Agent } from './types';
 
 const ICONS: Record<StepKind, string> = {
+  context: 'search',
+  waiting: 'layers',
   thinking: 'sparkles',
+  writing: 'edit',
   web: 'globe',
   mcp: 'workflow',
   skill: 'layers',
@@ -33,6 +36,42 @@ export function ActivityBadge({ activity, agent, t }: { activity: Activity; agen
   );
 }
 
+/**
+ * Live turn status: shows what the agent is really doing now (context,
+ * waiting, reasoning, writing, tool call…) and unfolds, on click, the full
+ * timeline of the steps it actually went through, with durations.
+ */
+export function TurnStatus({ activity, agent, steps, t }: {
+  activity?: { agentId?: string; activity: Activity };
+  agent?: Agent;
+  steps: AgentStep[];
+  t: TFunction;
+}) {
+  const [open, setOpen] = useState(false);
+  if (!activity && !steps.length) return null;
+  const last = steps[steps.length - 1];
+  const label = activity
+    ? t(`act.${activity.activity}`, { agent: agent?.name ?? '' })
+    : last ? t(`step.${last.kind}`) : '';
+  return (
+    <div className="turn-status">
+      <button
+        type="button"
+        className={`activity-badge ${activity?.activity ?? 'queued'} turn-status-toggle`}
+        onClick={() => setOpen((value) => !value)}
+        aria-expanded={open}
+        title={t('step.timeline')}
+      >
+        <span className="pulse" />
+        {agent && <PapIcon name={agent.icon || 'sparkles'} size={11} />}
+        <span className="label">{label}</span>
+        <span className="turn-status-caret" aria-hidden="true">{open ? '▴' : '▾'}</span>
+      </button>
+      {open && <ActivitySteps steps={steps} live t={t} />}
+    </div>
+  );
+}
+
 /** Turn one stored tool-results message into finished steps for the history. */
 export function stepsFromToolMessage(messageId: string, content: string): AgentStep[] {
   return parseToolResults(content).map((entry, index) => ({
@@ -42,6 +81,18 @@ export function stepsFromToolMessage(messageId: string, content: string): AgentS
     text: entry.body,
     status: entry.ok ? 'done' : 'failed'
   }));
+}
+
+/** Short duration or start time for one step (only when really observed). */
+export function stepTiming(step: AgentStep): string {
+  if (!step.startedAt) return '';
+  if (step.status === 'running') {
+    return new Date(step.startedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  }
+  if (!step.endedAt) return '';
+  const ms = Math.max(0, step.endedAt - step.startedAt);
+  if (ms < 1000) return `${Math.round(ms)} ms`;
+  return `${(ms / 1000).toFixed(ms < 10000 ? 1 : 0)} s`;
 }
 
 /**
@@ -65,6 +116,7 @@ function ActivityRow({ step, t }: { step: AgentStep; t: TFunction }) {
   const [open, setOpen] = useState(false);
   const text = (step.text ?? '').trim();
   const expandable = text.length > 0;
+  const timing = stepTiming(step);
   return (
     <div className={`activity-step ${step.status} ${expandable ? 'expandable' : ''}`}>
       <button
@@ -92,6 +144,7 @@ function ActivityRow({ step, t }: { step: AgentStep; t: TFunction }) {
           <span className="activity-step-detail" title={step.detail}>{step.detail}</span>
         ))}
         {step.status === 'failed' && <span className="activity-step-failed">{t('step.failed')}</span>}
+        {timing && <span className="activity-step-time">{timing}</span>}
         {expandable && <span className="activity-step-toggle">{open ? t('step.hide') : t('step.details')}</span>}
       </button>
       {open && expandable && (

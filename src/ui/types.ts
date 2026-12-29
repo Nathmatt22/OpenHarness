@@ -46,7 +46,11 @@ export interface ChatMessage {
   duration_ms?: number | null; tokens_estimated?: number | null;
 }
 /** One live step of an agent turn (thinking, web page, tool call…). */
-export interface AgentStep { id: string; kind: import('../../shared/tool-results').StepKind; detail?: string; text?: string; status: 'running' | 'done' | 'failed'; }
+export interface AgentStep {
+  id: string; kind: import('../../shared/tool-results').StepKind; detail?: string; text?: string; status: 'running' | 'done' | 'failed';
+  /** Epoch milliseconds when the step started and finished (when observed). */
+  startedAt?: number; endedAt?: number;
+}
 export interface Team { id: string; name: string; agent_ids: string; folders: string | null; allow_run?: number; virtual_machine?: string | null; vm_allow_run?: number; created_at: string; }
 export interface WorkspaceEntry { name: string; type: 'file' | 'folder'; size?: number; }
 export interface WorkspaceListing { folder: string; entries: WorkspaceEntry[]; }

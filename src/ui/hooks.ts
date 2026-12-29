@@ -137,7 +137,7 @@ export function useAmoled(data: any) {
   return { amoled, setAmoled };
 }
 
-export type Activity = 'thinking' | 'reading' | 'writing' | 'creating' | 'deleting' | 'running' | 'vm' | 'web' | 'mcp' | 'skill' | 'queued' | 'idle';
+export type Activity = 'context' | 'sending' | 'thinking' | 'streaming' | 'reading' | 'writing' | 'creating' | 'deleting' | 'running' | 'vm' | 'web' | 'mcp' | 'skill' | 'queued' | 'idle';
 
 export function useRealtime(
   onDelta: (d: any) => void,
@@ -177,8 +177,14 @@ export function useRealtime(
         if (!x?.conversationId || !x?.id) return;
         setSteps((prev) => {
           const list = [...(prev[x.conversationId] || [])];
-          const step = { id: x.id, kind: x.kind, detail: x.detail, text: x.text, status: x.status } as AgentStep;
           const index = list.findIndex((entry) => entry.id === x.id);
+          const at = typeof x.at === 'number' ? x.at : Date.now();
+          const previous = index === -1 ? undefined : list[index];
+          const step = {
+            id: x.id, kind: x.kind, detail: x.detail, text: x.text, status: x.status,
+            startedAt: previous?.startedAt ?? at,
+            endedAt: x.status === 'running' ? undefined : at
+          } as AgentStep;
           if (index === -1) list.push(step); else list[index] = step;
           return { ...prev, [x.conversationId]: list.slice(-24) };
         });

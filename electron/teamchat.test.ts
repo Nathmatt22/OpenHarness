@@ -224,19 +224,31 @@ describe('team chat (E2E)', () => {
     const acts = mockEvents
       .filter((e) => e.channel === 'agent:activity')
       .map((e) => e.data as { conversationId: string; agentId?: string; activity: string });
-    // The agent is shown thinking, then reading, and ends idle (cleared).
-    expect(acts.some((a) => a.activity === 'thinking' && a.agentId === lecteur.id)).toBe(true);
+    // The agent is shown reading the context, waiting for the reply, writing
+    // the streamed text, running its file read, and ends idle (cleared).
+    // `thinking` is never broadcast when the provider streams no reasoning.
+    expect(acts.some((a) => a.activity === 'context' && a.agentId === lecteur.id)).toBe(true);
+    expect(acts.some((a) => a.activity === 'sending' && a.agentId === lecteur.id)).toBe(true);
+    expect(acts.some((a) => a.activity === 'streaming' && a.agentId === lecteur.id)).toBe(true);
+    expect(acts.some((a) => a.activity === 'thinking')).toBe(false);
     expect(acts.some((a) => a.activity === 'reading' && a.agentId === lecteur.id)).toBe(true);
     expect(acts.at(-1)?.activity).toBe('idle');
     expect(acts.every((a) => a.conversationId === created.id)).toBe(true);
 
-    // The renderer also receives the turn timeline: a thinking step, then one
-    // step per action carrying the payload the agent received (kept collapsed).
+    // The renderer also receives the real turn timeline: context preparation,
+    // waiting for the reply, writing (text streamed), then one step per action
+    // carrying the payload the agent received (kept collapsed). No reasoning
+    // step is invented when the provider streams no reasoning.
     const steps = mockEvents
       .filter((e) => e.channel === 'agent:step')
-      .map((e) => e.data as { id: string; kind: string; detail?: string; text?: string; status: string });
-    expect(steps.some((s) => s.kind === 'thinking' && s.status === 'running')).toBe(true);
-    expect(steps.some((s) => s.kind === 'thinking' && s.status === 'done')).toBe(true);
+      .map((e) => e.data as { id: string; kind: string; detail?: string; text?: string; status: string; at?: number });
+    expect(steps.some((s) => s.kind === 'context' && s.status === 'running')).toBe(true);
+    expect(steps.some((s) => s.kind === 'context' && s.status === 'done')).toBe(true);
+    expect(steps.some((s) => s.kind === 'waiting' && s.status === 'done')).toBe(true);
+    expect(steps.some((s) => s.kind === 'writing' && s.status === 'running')).toBe(true);
+    expect(steps.some((s) => s.kind === 'writing' && s.status === 'done')).toBe(true);
+    expect(steps.some((s) => s.kind === 'thinking')).toBe(false);
+    expect(steps.every((s) => typeof s.at === 'number')).toBe(true);
     const fileStep = steps.find((s) => s.kind === 'file' && s.status === 'done');
     expect(fileStep?.detail).toBe('brief.md');
     expect(fileStep?.text).toContain('cahier des charges v1');

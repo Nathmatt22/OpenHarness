@@ -381,12 +381,12 @@ private fun MessageBubble(
                     when {
                         message.id == "thinking" -> ThinkingStatus(
                             tokens,
-                            vm.thinkingPhrases(),
+                            vm,
                             modifier = Modifier.padding(vertical = 2.dp)
                         )
                         message.id == "streaming" -> {
                             Spacer(Modifier.height(7.dp))
-                            StreamingDots(tokens)
+                            ThinkingStatus(tokens, vm, fontSize = 11)
                         }
                         message.content.isEmpty() -> Text("…", color = tokens.text3, fontSize = 13.5.sp)
                     }
@@ -496,9 +496,6 @@ private fun Composer(state: UiState, vm: AppViewModel, agentName: String?) {
         )
     }
 }
-
-private fun AppViewModel.thinkingPhrases(): List<String> =
-    listOf(t("think.1"), t("think.2"), t("think.3"), t("think.4"))
 
 /** “Auto” toggles automatic model selection straight from the chat. */
 @Composable

@@ -290,7 +290,9 @@ object Providers {
         provider: ProviderInput,
         messages: List<WireMessage>,
         maxTokens: Int = 8192,
-        onFinish: ((String) -> Unit)? = null
+        onFinish: ((String) -> Unit)? = null,
+        /** Real reasoning deltas when the provider streams some (else never called). */
+        onReasoning: ((String) -> Unit)? = null
     ): Flow<String> = callbackFlow {
         val call = client.newCall(build(provider, messages, true, maxTokens))
         val isClaude = provider.type == "claude"
@@ -316,6 +318,7 @@ object Providers {
                     val clean = payload.trim()
                     if (clean.isEmpty()) return true
                     if (clean == "[DONE]") return false
+                    reasoningOf(clean, isClaude)?.let { chunk -> onReasoning?.invoke(chunk) }
                     finishOf(clean, isClaude)?.let { reason -> onFinish?.invoke(reason) }
                     textOf(clean, isClaude)?.let { delta -> send(delta) }
                     return true
@@ -368,6 +371,23 @@ object Providers {
         }
         reason?.takeIf { it.isNotBlank() && it != "null" }
     } catch (_: Exception) {
+        null
+    }
+
+    /** Reasoning delta only when the provider really emits one (never invented). */
+    private fun reasoningOf(payload: String, isClaude: Boolean): String? = try {
+        val parsed = JSONObject(payload)
+        if (isClaude) {
+            if (parsed.optString("type") == "content_block_delta") {
+                val delta = parsed.optJSONObject("delta")
+                if (delta?.optString("type") == "thinking_delta") delta.optString("thinking") else null
+            } else null
+        } else {
+            val delta = parsed.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("delta")
+            val reasoning = delta?.optString("reasoning_content").orEmpty()
+            if (reasoning.isNotEmpty()) reasoning else delta?.optString("reasoning").orEmpty()
+        }
+    }?.takeIf { it.isNotEmpty() } catch (_: Exception) {
         null
     }
 
