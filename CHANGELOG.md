@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.57 - Audit : sécurité, flux et releases
+
+- **Bureau** : confinement des liens symboliques (VM, cwd, grep), courses des contrôleurs de streaming, erreurs SSE et JSON, compaction, checkpoints pris avant écriture et nettoyage des conversations, dépôt de mise à jour, SSRF IPv4 mappée, réassignation des VM et remplacement littéral dans `edit_file`.
+- **Interface** : conservation des droits `[WRITABLE]` à l’édition d’une équipe, marqueurs d’intro coupés seulement en début de ligne, faux échecs d’outils, blocs JSON d’étude multiples, validation de l’historique, interpolation i18n, arrondi des durées, menu contextuel des champs numériques, équipe et fil actifs, réponses asynchrones obsolètes.
+- **Android** : dépôt GitHub des mises à jour, notifications GitHub et slug ASCII, déchunkage UTF-8 par octets, « Exécuter maintenant » forcé et unique, verrou d’envoi, lecture bornée à 64 Ko, overlap court de continuation, aperçu d’artefact ouvert, widget non exporté, hauteur vide et budget mémoire des frames.
+- **Headless et CI** : `oh.mjs` retire les secrets de l’environnement des commandes, accepte un endpoint custom sans clé, borne `grep`, tue l’arbre de processus au timeout ; tests Android avant APK, keystore obligatoire sans repli debug, suppression du doublon de publication Android, plage `auto-release` complète et checkout sans credentials persistants.
+- **Android** : `versionCode` 73 et `versionName` 0.9.57. Détail de l’audit et risques résiduels : `docs/AUDIT-v0.9.57.md`.
+
 ## 0.9.17 - Correctif : plus de crash avec une image sur Android
 
 - Une photo jointe faisait planter l’application : la 0.9.16 stockait l’image en base64 dans la ligne SQLite du message, or Android refuse de relire une ligne de plus d’environ 2 Mo (`Row too big to fit into CursorWindow`), ce qui levait une exception au moment de rafraîchir le fil.

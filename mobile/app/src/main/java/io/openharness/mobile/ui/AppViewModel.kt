@@ -236,6 +236,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val state: StateFlow<UiState> = _state.asStateFlow()
 
     private var chatJob: Job? = null
+    private val turnGate = io.openharness.mobile.util.TurnGate()
     private var missionJob: Job? = null
     private var remoteServer: RemoteServer? = null
     private var peerClient: RemoteClient? = null
@@ -1127,8 +1128,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // Attachment-only message: keep a readable line in the history.
         if (content.isEmpty()) content = t("chat.attachmentOnly")
         val agentId = s.agentId.ifEmpty { s.data.agents.firstOrNull()?.id ?: return }
+        if (!turnGate.tryEnter()) return
         _state.update { it.copy(input = "", attachments = emptyList(), error = "") }
-        chatJob = viewModelScope.launch { runTurn(content, agentId, files) }
+        chatJob = viewModelScope.launch {
+            try { runTurn(content, agentId, files) } finally { turnGate.leave() }
+        }
     }
 
     /**
@@ -1482,7 +1486,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val agentId = s.agentId.ifEmpty { s.data.agents.firstOrNull()?.id ?: return t("remote.noAgent") }
         val text = message.trim()
         if (text.isEmpty()) return t("remote.emptyMessage")
-        chatJob = viewModelScope.launch { runTurn(text, agentId) }
+        if (!turnGate.tryEnter()) return t("remote.busy")
+        chatJob = viewModelScope.launch {
+            try { runTurn(text, agentId) } finally { turnGate.leave() }
+        }
         return null
     }
 

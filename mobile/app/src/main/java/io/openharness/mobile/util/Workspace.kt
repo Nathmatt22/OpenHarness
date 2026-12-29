@@ -5,6 +5,23 @@ import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
 import io.openharness.mobile.data.FolderListing
 import io.openharness.mobile.data.WorkspaceEntry
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
+
+/** Reads at most [maxBytes] bytes; fails as soon as a stream grows past the limit. */
+fun readAtMost(input: InputStream, maxBytes: Long): ByteArray {
+    val out = ByteArrayOutputStream()
+    val buffer = ByteArray(8192)
+    var total = 0L
+    while (true) {
+        val read = input.read(buffer)
+        if (read < 0) break
+        total += read
+        if (total > maxBytes) throw Workspace.PolicyError("Fichier trop volumineux (max ${maxBytes / 1024} Ko).")
+        out.write(buffer, 0, read)
+    }
+    return out.toByteArray()
+}
 
 /**
  * Read-only file access for team missions, confined to the folders explicitly
@@ -44,7 +61,7 @@ object Workspace {
             if (target.length() > MAX_FILE_BYTES) {
                 fail("Fichier trop volumineux (${target.length() / 1024} Ko, max 64 Ko).")
             }
-            val bytes = context.contentResolver.openInputStream(target.uri)?.use { it.readBytes() }
+            val bytes = context.contentResolver.openInputStream(target.uri)?.use { readAtMost(it, MAX_FILE_BYTES) }
                 ?: fail("Fichier illisible.")
             if (looksBinary(bytes)) fail("Fichier binaire non lisible en tant que texte.")
             return String(bytes, Charsets.UTF_8)

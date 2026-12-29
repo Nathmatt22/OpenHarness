@@ -206,4 +206,14 @@ describe('runApplication', () => {
   it('fails cleanly when the program does not exist', async () => {
     await expect(runApplication([root], 'definitely-not-a-real-app-xyz', { wait: true })).rejects.toThrow(PolicyError);
   });
+
+  it('does not use a symlinked cwd that escapes the assigned folder', async () => {
+    const link = path.join(root, 'lien-cwd');
+    try { fs.symlinkSync(outside, link, 'dir'); } catch { return; }
+    const marker = path.join(outside, 'pwned-cwd.txt');
+    fs.rmSync(marker, { force: true });
+    await runApplication([root], "node --eval \"require('fs').writeFileSync('pwned-cwd.txt','x')\"", { wait: true, cwd: 'lien-cwd' });
+    expect(fs.existsSync(marker)).toBe(false);
+    fs.rmSync(path.join(root, 'pwned-cwd.txt'), { force: true });
+  });
 });

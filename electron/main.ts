@@ -55,6 +55,7 @@ import { DESIGN_CORRECTION_PROMPT, DESIGN_TURN_RULE, isDesignRequest } from '../
 import { EVENT_CHANNELS, INVOKE_CHANNELS } from '../shared/ipc-channels';
 import { buildStudyPrompt, normalizeStudyRequest, parseStudyResponse, type StudyKind } from '../shared/study';
 import { SUPABASE_CONFIG, supabaseConfigured } from '../shared/supabase-config';
+import { abortController, releaseController, setController } from './controllers';
 
 let win: BrowserWindow;
 const controllers = new Map<string, AbortController>();
@@ -1534,10 +1535,12 @@ async function runAgentTurn(
             if (request.action === 'WRITE' || request.action === 'DELETE' || request.action === 'MKDIR') editsThisTurn += 1;
             result = await performWorkspaceAction({
               ...ws,
-              journal: (edit) => {
+              beforeEdit: (edit) => {
                 if (projectRoot && edit.path) {
                   try { snapshotFile(database(), checkpointId, projectRoot, edit.path); } catch { /* checkpoint best-effort */ }
                 }
+              },
+              journal: (edit) => {
                 database().prepare(
                   'INSERT INTO file_edits(id,conversation_id,path,before,after,kind,created_at,undone) VALUES(?,?,?,?,?,?,?,0)'
                 ).run(randomUUID(), conversationId, edit.path, edit.before, edit.after, edit.kind, new Date().toISOString());
@@ -1683,7 +1686,7 @@ async function answer(conversationId: string, agentId: string, streamKey: string
     .prepare('SELECT role,content,attachments FROM messages WHERE conversation_id=? ORDER BY created_at')
     .all(conversationId) as any[]).map((row) => ({ role: row.role, content: row.content, attachments: rowAttachments(row.attachments) }));
   const controller = new AbortController();
-  controllers.set(streamKey, controller);
+  setController(controllers, streamKey, controller);
   let result = '';
   try {
     for await (const delta of streamChat(provider, [{ role: 'system', content: a.instructions }, ...history], controller.signal)) {
@@ -1691,7 +1694,7 @@ async function answer(conversationId: string, agentId: string, streamKey: string
       emit('chat:delta', { id: conversationId, streamId: streamKey, delta });
     }
   } finally {
-    controllers.delete(streamKey);
+    releaseController(controllers, streamKey, controller);
   }
   saveMessage(conversationId, 'assistant', result);
   return result;
@@ -1739,7 +1742,11 @@ app.whenReady().then(() => {
       .run(a.id, a.name, a.description, a.instructions, a.icon, JSON.stringify(a.tools));
   }
   // A crash or a forced quit must not leave an incognito thread behind.
-  const purgeIncognito = () => d.exec(`DELETE FROM messages WHERE conversation_id IN (SELECT id FROM conversations WHERE incognito=1);
+  const purgeIncognito = () => d.exec(`DELETE FROM checkpoint_files WHERE checkpoint_id IN
+      (SELECT id FROM checkpoints WHERE conversation_id IN (SELECT id FROM conversations WHERE incognito=1));
+    DELETE FROM checkpoints WHERE conversation_id IN (SELECT id FROM conversations WHERE incognito=1);
+    DELETE FROM agent_runs WHERE conversation_id IN (SELECT id FROM conversations WHERE incognito=1);
+    DELETE FROM messages WHERE conversation_id IN (SELECT id FROM conversations WHERE incognito=1);
     DELETE FROM file_edits WHERE conversation_id IN (SELECT id FROM conversations WHERE incognito=1);
     DELETE FROM conversations WHERE incognito=1;`);
   purgeIncognito();
@@ -2145,6 +2152,9 @@ app.whenReady().then(() => {
   });
 
   register('conversation:delete', (p: any) => {
+    d.prepare('DELETE FROM checkpoint_files WHERE checkpoint_id IN (SELECT id FROM checkpoints WHERE conversation_id=?)').run(p.id);
+    d.prepare('DELETE FROM checkpoints WHERE conversation_id=?').run(p.id);
+    d.prepare('DELETE FROM agent_runs WHERE conversation_id=?').run(p.id);
     d.prepare('DELETE FROM messages WHERE conversation_id=?').run(p.id);
     d.prepare('DELETE FROM file_edits WHERE conversation_id=?').run(p.id);
     d.prepare('DELETE FROM conversations WHERE id=?').run(p.id);
@@ -2466,10 +2476,8 @@ app.whenReady().then(() => {
     saveMessage(p.conversationId, 'user', p.content.trim(), attachments);
     // Solo chats share the action-marker loop (MTOOL / MSKILL / workspace and
     // VM refusals) and the stop button with team conversations.
-    const active = controllers.get(p.conversationId);
-    if (active) active.abort();
     const signal = new AbortController();
-    controllers.set(p.conversationId, signal);
+    setController(controllers, p.conversationId, signal);
     const runId = randomUUID();
     let runOk = false;
     d.prepare('INSERT INTO agent_runs(id,conversation_id,started_at,updated_at,status) VALUES(?,?,?,?,?)')
@@ -2492,13 +2500,13 @@ app.whenReady().then(() => {
       emit('chat:error', { id: p.conversationId, error: String(e instanceof Error ? e.message : e) });
       throw e;
     } finally {
-      controllers.delete(p.conversationId);
+      releaseController(controllers, p.conversationId, signal);
       d.prepare('UPDATE agent_runs SET status=?,updated_at=? WHERE id=?')
         .run(runOk ? 'done' : 'failed', new Date().toISOString(), runId);
     }
   });
 
-  register('chat:stop', (p: any) => { controllers.get(p.id)?.abort(); return true; });
+  register('chat:stop', (p: any) => { abortController(controllers, p.id); return true; });
 
   /** Study workspace: generate a revision sheet, quiz, flashcards or plan. */
   register('study:generate', async (p: any) => {
@@ -2557,10 +2565,8 @@ app.whenReady().then(() => {
     if (!a || !last) fail('Rien à reprendre dans cette conversation.');
     let root = typeof conversation.project_path === 'string' ? conversation.project_path : '';
     if (root) { try { if (!fs.statSync(root).isDirectory()) root = ''; } catch { root = ''; } }
-    const active = controllers.get(p.conversationId);
-    if (active) active.abort();
     const signal = new AbortController();
-    controllers.set(p.conversationId, signal);
+    setController(controllers, p.conversationId, signal);
     try {
       const result = await runAgentTurn(p.conversationId, a.instructions,
         { folders: root ? [root] : [], writable: root ? new Set([root]) : new Set<string>(), allowRun: !!root },
@@ -2569,7 +2575,7 @@ app.whenReady().then(() => {
         .run(new Date().toISOString(), p.conversationId);
       return result;
     } finally {
-      controllers.delete(p.conversationId);
+      releaseController(controllers, p.conversationId, signal);
     }
   });
 
@@ -2644,8 +2650,9 @@ app.whenReady().then(() => {
       virtual_machine=excluded.virtual_machine,vm_allow_run=excluded.vm_allow_run`)
       .run(id, p.name.trim(), JSON.stringify(p.agentIds), JSON.stringify(folders),
         p.allowRun ? 1 : 0, vmeId || null, p.vmAllowRun ? 1 : 0, new Date().toISOString());
-    // Bind or unbind the machine to this team.
+    // Bind or unbind the machine to this team; a previous machine is detached.
     if (vmeId) {
+      d.prepare('UPDATE virtual_machines SET team_id=NULL WHERE team_id=? AND id<>?').run(id, vmeId);
       d.prepare('UPDATE virtual_machines SET team_id=? WHERE id=?').run(id, vmeId);
     } else {
       d.prepare('UPDATE virtual_machines SET team_id=NULL WHERE team_id=?').run(id);
@@ -2871,10 +2878,8 @@ app.whenReady().then(() => {
     const roster: string[] = team?.agent_ids ? JSON.parse(team.agent_ids) : [];
     if (!roster.length) fail('Cette équipe est vide.');
     const ws = teamCapabilities(conversation.team_id);
-    const active = controllers.get(p.conversationId);
-    if (active) active.abort(); // one generation at a time per team conversation
     const signal = new AbortController();
-    controllers.set(p.conversationId, signal);
+    setController(controllers, p.conversationId, signal); // one generation at a time per team conversation
     const mention = isString(p?.mention) && roster.includes(p.mention) ? p.mention : null;
     // Workspace and virtual-machine intros ride with the very first user
     // message of the conversation.
@@ -2914,11 +2919,11 @@ app.whenReady().then(() => {
       emit('chat:error', { id: p.conversationId, error: String(e instanceof Error ? e.message : e) });
       throw e;
     } finally {
-      controllers.delete(p.conversationId);
+      releaseController(controllers, p.conversationId, signal);
     }
   });
 
-  register('teamchat:stop', (p: any) => { controllers.get(p?.id)?.abort(); return true; });
+  register('teamchat:stop', (p: any) => { abortController(controllers, p?.id); return true; });
 
   register('mission:start', async (p: any) => {
     const team = d.prepare('SELECT * FROM teams WHERE id=?').get(p.teamId) as any;
@@ -2926,7 +2931,8 @@ app.whenReady().then(() => {
     const ids = JSON.parse(team.agent_ids) as string[];
     if (!ids.length) fail('L’équipe est vide.');
     const id = randomUUID();
-    controllers.set(id, new AbortController());
+    const missionController = new AbortController();
+    setController(controllers, id, missionController);
     logEvent('mission', 'start', { missionId: id, teamId: p.teamId, task: p.task });
     emit('mission:started', { missionId: id });
     d.prepare('INSERT INTO missions VALUES(?,?,?,?,?,?)').run(id, p.teamId, p.task.trim(), 'running', '', new Date().toISOString());
@@ -2982,12 +2988,12 @@ app.whenReady().then(() => {
       d.prepare('UPDATE missions SET status=? WHERE id=?').run('failed', id);
       throw e;
     } finally {
-      controllers.delete(id);
+      releaseController(controllers, id, missionController);
     }
   });
 
   register('mission:stop', (p: any) => {
-    controllers.get(p.id)?.abort();
+    abortController(controllers, p.id);
     d.prepare('UPDATE missions SET status=? WHERE id=?').run('cancelled', p.id);
     return true;
   });

@@ -67,7 +67,7 @@ export function parseToolResults(content: string): ToolEntry[] {
       tag: current.tag,
       detail: current.detail,
       body: text,
-      ok: !/impossible|refus[ée]|échec|error/i.test(current.detail)
+      ok: !/(?:^|—\s*)(?:impossible|refus[ée]|échec|error)\b/i.test(current.detail)
     });
   };
   for (const line of body.split('\n')) {

@@ -4,6 +4,11 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// One key for every build, committed on purpose so the in-app updater can
+// replace the installed APK. Release builds fail when this file is missing
+// instead of silently falling back to a debug signature.
+val releaseStore = rootProject.file("keystore/openharness-release.jks")
+
 android {
     namespace = "io.openharness.mobile"
     compileSdk = 34
@@ -12,15 +17,10 @@ android {
         applicationId = "io.openharness.mobile"
         minSdk = 24 // Android 7.0 (Nougat); 7.1 is API 25 and is covered too.
         targetSdk = 34
-        versionCode = 72
-        versionName = "0.9.56"
+        versionCode = 73
+        versionName = "0.9.57"
     }
 
-    // One key for every build, committed on purpose: the in-app updater replaces
-    // the installed APK, and Android refuses that when the signatures differ.
-    // A CI runner generating a fresh debug key per run (the old behaviour) would
-    // make every update require a manual uninstall.
-    val releaseStore = rootProject.file("keystore/openharness-release.jks")
     signingConfigs {
         if (releaseStore.exists()) {
             create("release") {
@@ -36,11 +36,7 @@ android {
         release {
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = if (releaseStore.exists()) {
-                signingConfigs.getByName("release")
-            } else {
-                signingConfigs.getByName("debug")
-            }
+            signingConfig = signingConfigs.findByName("release")
         }
         debug {
             applicationIdSuffix = ".debug"
@@ -71,6 +67,16 @@ android {
         resources.excludes += "/META-INF/mimetypes.default"
         resources.excludes += "/META-INF/NOTICE.md"
         resources.excludes += "/META-INF/LICENSE.md"
+    }
+}
+
+tasks.configureEach {
+    if (name == "assembleRelease" || name == "bundleRelease") {
+        doFirst {
+            if (!releaseStore.exists()) {
+                throw GradleException("Keystore de release manquant : $releaseStore")
+            }
+        }
     }
 }
 

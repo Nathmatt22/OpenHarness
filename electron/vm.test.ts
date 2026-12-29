@@ -330,6 +330,42 @@ describe('team machine lifecycle (E2E through the IPC surface)', () => {
     const rows = await invoke('vme:list') as any[];
     expect(rows.every((r) => r.teamId !== team.id)).toBe(true);
   });
+
+  it('detaches the previous machine when a team binds another one', async () => {
+    const first = await invoke('vme:create', { name: 'PC Un' }) as { id: string };
+    const second = await invoke('vme:create', { name: 'PC Deux' }) as { id: string };
+    const agent = await invoke('agent:save', { name: 'Bascule', instructions: 'a' }) as { id: string };
+    const team = await invoke('team:save', { name: 'Équipe bascule', agentIds: [agent.id], virtualMachineId: first.id }) as { id: string };
+    await invoke('team:save', { id: team.id, name: 'Équipe bascule', agentIds: [agent.id], virtualMachineId: second.id });
+    const rows = await invoke('vme:list') as any[];
+    expect(rows.find((r) => r.id === first.id).teamId).toBeNull();
+    expect(rows.find((r) => r.id === second.id).teamId).toBe(team.id);
+    await expect(invoke('vme:delete', { id: first.id })).resolves.toBe(true);
+    await invoke('team:delete', { id: team.id });
+  });
+});
+
+describe('machine file confinement (symlinks)', () => {
+  it('refuses a symlinked file or folder that points outside the machine', () => {
+    const base = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'oh-vme-link-'));
+    const machine = path.join(base, 'machine');
+    const outside = path.join(base, 'outside');
+    fs.mkdirSync(machine);
+    fs.mkdirSync(outside);
+    fs.writeFileSync(path.join(outside, 'secret.txt'), 'SECRET_VM_LINK');
+    try {
+      try {
+        fs.symlinkSync(path.join(outside, 'secret.txt'), path.join(machine, 'lien.txt'), 'file');
+        fs.symlinkSync(outside, path.join(machine, 'dossier-lien'), 'dir');
+      } catch {
+        return; // symlink privileges unavailable on this platform
+      }
+      expect(() => readMachineFile(machine, 'lien.txt')).toThrow(VmPolicyError);
+      expect(() => listMachineFiles(machine, 'dossier-lien')).toThrow(VmPolicyError);
+    } finally {
+      fs.rmSync(base, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('solo chat: skills catalog (regression)', () => {

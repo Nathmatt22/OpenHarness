@@ -52,7 +52,10 @@ object Integrations {
     private val jsonType = "application/json; charset=utf-8".toMediaType()
 
     fun slug(name: String): String {
-        val cleaned = name.lowercase().map { if (it.isLetterOrDigit()) it else '_' }.joinToString("")
+        val folded = java.text.Normalizer.normalize(name, java.text.Normalizer.Form.NFD)
+            .replace(Regex("\\p{M}+"), "")
+            .lowercase()
+        val cleaned = folded.map { if (it in 'a'..'z' || it in '0'..'9') it else '_' }.joinToString("")
         return cleaned.trim('_').ifEmpty { "integration" }
     }
 
@@ -142,16 +145,7 @@ Si aucun outil ne convient, réponds normalement sans MTOOL.
         return when (tool) {
             "notifications" -> {
                 val all = if (args.optBoolean("all", false)) "true" else "false"
-                val body = httpGet("$api/notifications?all=$all&per_page=10", headers)
-                val items = JSONObject(body).optJSONArray("notifications") ?: return "Aucune notification."
-                if (items.length() == 0) return "Aucune notification GitHub non lue."
-                (0 until items.length()).joinToString("\n") { index ->
-                    val item = items.optJSONObject(index) ?: return@joinToString ""
-                    val subject = item.optJSONObject("subject")
-                    val repository = item.optJSONObject("repository")
-                    "• [${subject?.optString("type") ?: "?"}] ${subject?.optString("title") ?: "(sans titre)"}" +
-                        " — ${repository?.optString("full_name") ?: ""} — ${item.optString("reason")}"
-                }
+                formatNotifications(httpGet("$api/notifications?all=$all&per_page=10", headers))
             }
             "issues" -> {
                 require(repo.contains("/")) { "Renseignez « dépôt » (owner/name) dans l’intégration" }
@@ -175,6 +169,25 @@ Si aucun outil ne convient, réponds normalement sans MTOOL.
                 formatIssues(body, key = "items")
             }
             else -> "Outil GitHub inconnu : $tool"
+        }
+    }
+
+    /** GitHub /notifications answers with a bare array; tolerate a wrapped object too. */
+    fun formatNotifications(body: String): String {
+        val trimmed = body.trim()
+        val items = try {
+            if (trimmed.startsWith("[")) org.json.JSONArray(trimmed)
+            else JSONObject(trimmed).optJSONArray("notifications")
+        } catch (_: Throwable) {
+            null
+        }
+        if (items == null || items.length() == 0) return "Aucune notification GitHub non lue."
+        return (0 until items.length()).joinToString("\n") { index ->
+            val item = items.optJSONObject(index) ?: return@joinToString ""
+            val subject = item.optJSONObject("subject")
+            val repository = item.optJSONObject("repository")
+            "• [${subject?.optString("type") ?: "?"}] ${subject?.optString("title") ?: "(sans titre)"}" +
+                " — ${repository?.optString("full_name") ?: ""} — ${item.optString("reason")}"
         }
     }
 

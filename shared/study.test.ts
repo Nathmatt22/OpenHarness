@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  STUDY_LEVELS, buildStudyPrompt, normalizeStudyRequest, normalizeStudyLevel, parseStudyResponse,
+  STUDY_LEVELS, buildStudyPrompt, isStudyMaterial, normalizeStudyRequest, normalizeStudyLevel, parseStudyResponse,
   studyLevelKey, studyToMarkdown
 } from './study';
 
@@ -70,6 +70,19 @@ describe('study workspace helpers', () => {
     expect(material.title).toBe('Les fractions');
     expect(material.sections[0].heading).toBe('Addition');
     expect(material.sections[0].points).toContain('Même dénominateur');
+  });
+
+  it('finds the study JSON block even when another code block comes first', () => {
+    const raw = 'Exemple de code :\n```js\nconsole.log(1)\n```\n\nVoici le quiz :\n```json\n{"title":"Quiz","questions":[{"question":"Q","options":["A","B"],"answer":0,"explanation":"x"}]}\n```';
+    const material = parseStudyResponse('quiz', raw);
+    expect(material.kind).toBe('quiz');
+    if (material.kind === 'quiz') expect(material.questions).toHaveLength(1);
+  });
+
+  it('rejects a malformed history material instead of crashing the page', () => {
+    expect(isStudyMaterial({ kind: 'sheet' })).toBe(false);
+    expect(isStudyMaterial({ kind: 'quiz', title: 'Q', subject: '', questions: 'nope' })).toBe(false);
+    expect(isStudyMaterial({ kind: 'sheet', title: 'T', subject: '', summary: '', sections: [], keyTerms: [], remember: [] })).toBe(true);
   });
 
   it('parses flashcards and study plans from bare arrays', () => {

@@ -21,14 +21,6 @@ export function historyTokens(messages: ChatMessage[]): number {
   return messages.reduce((total, message) => total + messageTokens(message), 0);
 }
 
-/** A safe cut point starts a user turn and is not a tool result. */
-function isTurnStart(messages: ChatMessage[], index: number): boolean {
-  const message = messages[index];
-  if (!message || message.role !== 'user' || message.toolResults?.length) return false;
-  const previous = index > 0 ? messages[index - 1] : undefined;
-  return !previous?.toolCalls?.length;
-}
-
 export function compactHistory(
   messages: ChatMessage[],
   budgetTokens: number,
@@ -42,15 +34,7 @@ export function compactHistory(
   while (start > 0) {
     const candidate = messages[start - 1];
     const candidateTokens = messageTokens(candidate);
-    if (tokens + candidateTokens > budgetTokens) {
-      // Move to the nearest earlier turn start instead of splitting a pair.
-      let cut = start - 1;
-      while (cut > 0 && !isTurnStart(messages, cut)) cut -= 1;
-      if (cut <= 0) break;
-      start = cut;
-      tokens = historyTokens(messages.slice(start));
-      continue;
-    }
+    if (tokens + candidateTokens > budgetTokens) break;
     tokens += candidateTokens;
     start -= 1;
     // Never leave a tool result without its assistant tool-call message.
