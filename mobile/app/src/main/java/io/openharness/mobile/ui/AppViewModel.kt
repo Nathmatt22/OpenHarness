@@ -39,7 +39,11 @@ import io.openharness.mobile.net.RemoteMessage
 import io.openharness.mobile.net.RemoteServer
 import io.openharness.mobile.net.RemoteSnapshot
 import io.openharness.mobile.net.WireMessage
+import io.openharness.mobile.util.Titles
+import io.openharness.mobile.util.Continuation
 import io.openharness.mobile.util.Design
+import io.openharness.mobile.util.StreamPreview
+import io.openharness.mobile.util.StreamThrottle
 import io.openharness.mobile.util.I18n
 import io.openharness.mobile.util.Lang
 import io.openharness.mobile.ui.theme.ThemeStyle
@@ -135,6 +139,13 @@ data class StudyState(
     val history: List<StudyItem> = emptyList()
 )
 
+data class SettingsReturn(
+    val screen: Screen,
+    val conversationId: String,
+    val activeCodeProjectId: String,
+    val teamMode: Boolean
+)
+
 data class UiState(
     val data: AppData = AppData(),
     val screen: Screen = Screen.CHAT,
@@ -162,6 +173,8 @@ data class UiState(
     val lastModel: String = "",
     // a model picked by hand in the chat header or under the composer
     val manualModel: String = "",
+    /** Provider picked in the composer (applies to the open thread or the next one). */
+    val chosenConnectionId: String = "",
     val models: List<String> = emptyList(),
     val modelsLoading: Boolean = false,
     // remote control from another device
@@ -191,6 +204,10 @@ data class UiState(
     val codeFilesError: String = "",
     val codeFilesOpen: Boolean = false,
     val codeTerminalOpen: Boolean = false,
+    // where the user was before opening Settings (the Back button returns there)
+    val settingsReturn: SettingsReturn? = null,
+    // settings section shown in the content pane (chosen from the main drawer)
+    val settingsSection: String = "appearance",
     // settings form feedback
     val testingId: String = "",
     val testResults: Map<String, Boolean> = emptyMap(),
@@ -219,6 +236,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val state: StateFlow<UiState> = _state.asStateFlow()
 
     private var chatJob: Job? = null
+    private val turnGate = io.openharness.mobile.util.TurnGate()
     private var missionJob: Job? = null
     private var remoteServer: RemoteServer? = null
     private var peerClient: RemoteClient? = null
@@ -267,12 +285,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 amoled = data.settings[amoledKey] == "1",
                 materialColor = normalizeMaterialColor(data.settings[materialColorKey]),
                 autoModel = data.settings[autoKey] == "1",
-                manualModel = data.settings[modelKey].orEmpty(),
+                manualModel = if (it.conversationId.isNotEmpty()) it.manualModel else data.settings[modelKey].orEmpty(),
+                chosenConnectionId = it.chosenConnectionId.takeIf { id -> data.connections.any { c -> c.id == id } }
+                    ?: data.connections.firstOrNull()?.id ?: "",
                 peer = it.peer.copy(address = data.settings[peerKey].orEmpty()),
                 study = it.study.copy(history = savedStudy),
                 codeProjects = db.codeProjects(),
                 activeCodeProjectId = it.activeCodeProjectId.takeIf { id -> db.codeProjects().any { p -> p.id == id } } ?: "",
-                agentId = it.agentId.ifEmpty { data.agents.firstOrNull()?.id ?: "" },
+                // Default agent is Assistant (never Analyst); code mode forces Developer.
+                agentId = it.agentId.ifEmpty {
+                    (data.agents.firstOrNull { a -> a.id == "assistant" } ?: data.agents.firstOrNull())?.id ?: ""
+                },
                 selectedTeamId = it.selectedTeamId.ifEmpty { data.teams.firstOrNull()?.id ?: "" }
             )
         }
@@ -346,18 +369,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             _state.update { it.copy(codeError = t("code.errorName")) }
             return@launch
         }
-        val agentId = s.agentId.ifEmpty { s.data.agents.firstOrNull()?.id.orEmpty() }
+        // Code mode is always driven by the Developer agent, never the previous one.
+        val developer = s.data.agents.firstOrNull { it.id == "developer" }
+        val agentId = developer?.id ?: s.agentId.ifEmpty { s.data.agents.firstOrNull()?.id.orEmpty() }
         if (agentId.isEmpty()) {
             _state.update { it.copy(codeError = t("code.errorAgent")) }
             return@launch
         }
-        val convId = db.createConversation(agentId, s.data.connections.firstOrNull()?.id, name)
+        val connectionId = s.chosenConnectionId.ifEmpty { s.data.connections.firstOrNull()?.id }
+        val model = if (s.autoModel) "" else s.manualModel
+        val convId = db.createConversation(agentId, connectionId, name, model.ifBlank { null })
         val projectId = db.createCodeProject(name, s.codeWizardFolder, convId)
         load()
         _state.update {
             it.copy(
                 screen = Screen.CODE, drawerOpen = false, conversationId = convId, messages = emptyList(),
                 input = "", attachments = emptyList(), streaming = "", busy = false, error = "",
+                agentId = agentId, chosenConnectionId = connectionId ?: "", manualModel = model,
                 activeCodeProjectId = projectId,
                 codeWizardOpen = false, codeWizardStep = 0, codeWizardFolder = "", codeWizardName = "",
                 codeError = "", codeFiles = emptyList(), codeFilesError = "",
@@ -370,12 +398,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun openCodeProject(id: String) = viewModelScope.launch {
         val project = _state.value.codeProjects.firstOrNull { it.id == id } ?: return@launch
         val conv = _state.value.data.conversations.firstOrNull { it.id == project.conversationId }
+        val developer = _state.value.data.agents.firstOrNull { it.id == "developer" }
+        val agentId = developer?.id ?: conv?.agentId ?: _state.value.agentId
+        if (conv != null && developer != null && conv.agentId != developer.id) {
+            db.setConversationAgent(project.conversationId, developer.id)
+        }
+        val connectionId = conv?.connectionId?.takeIf { id -> _state.value.data.connections.any { it.id == id } }
+            ?: _state.value.chosenConnectionId.ifEmpty { _state.value.data.connections.firstOrNull()?.id }
         _state.update {
             it.copy(
                 screen = Screen.CODE, teamMode = false, drawerOpen = false, error = "",
                 conversationId = project.conversationId,
                 messages = db.messages(project.conversationId),
-                agentId = conv?.agentId ?: it.agentId,
+                agentId = agentId,
+                chosenConnectionId = connectionId ?: "", manualModel = conv?.model.orEmpty(),
                 streaming = "", activeCodeProjectId = project.id,
                 codeWizardOpen = false, codeError = "",
                 codeFiles = emptyList(), codeFilesError = "",
@@ -434,18 +470,58 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun setDrawerOpen(open: Boolean) = _state.update { it.copy(drawerOpen = open) }
     fun toggleTheme() = _state.update { it.copy(light = !it.light) }
 
-    fun go(screen: Screen) = _state.update {
-        it.copy(
+    /** Opens Paramètres on a given section, keeping the previous view for Back. */
+    fun openSettings(section: String = "appearance") = _state.update { current ->
+        val back = if (current.screen != Screen.SETTINGS) {
+            SettingsReturn(current.screen, current.conversationId, current.activeCodeProjectId, current.teamMode)
+        } else current.settingsReturn
+        current.copy(
+            settingsReturn = back,
+            settingsSection = section.ifEmpty { "appearance" },
+            screen = Screen.SETTINGS, drawerOpen = false, teamMode = false, error = ""
+        )
+    }
+
+    fun setSettingsSection(section: String) = _state.update { it.copy(settingsSection = section) }
+
+    fun go(screen: Screen) = _state.update { current ->
+        val back = if (screen == Screen.SETTINGS && current.screen != Screen.SETTINGS) {
+            SettingsReturn(current.screen, current.conversationId, current.activeCodeProjectId, current.teamMode)
+        } else current.settingsReturn
+        current.copy(
+            settingsReturn = back,
+            settingsSection = if (screen == Screen.SETTINGS) current.settingsSection.ifEmpty { "appearance" } else current.settingsSection,
             screen = screen, drawerOpen = false, teamMode = screen == Screen.TEAM, error = "",
-            codeWizardOpen = if (screen == Screen.CODE) it.codeWizardOpen else false,
+            codeWizardOpen = if (screen == Screen.CODE) current.codeWizardOpen else false,
             codeError = "",
             // “Discuter” leaves code mode; the project stays in the list.
-            activeCodeProjectId = if (screen == Screen.CHAT) "" else it.activeCodeProjectId,
-            codeFiles = if (screen == Screen.CODE) it.codeFiles else emptyList(),
-            codeFilesError = if (screen == Screen.CODE) it.codeFilesError else "",
-            codeFilesOpen = if (screen == Screen.CODE) it.codeFilesOpen else false,
-            codeTerminalOpen = if (screen == Screen.CODE) it.codeTerminalOpen else false
+            activeCodeProjectId = if (screen == Screen.CHAT) "" else current.activeCodeProjectId,
+            codeFiles = if (screen == Screen.CODE) current.codeFiles else emptyList(),
+            codeFilesError = if (screen == Screen.CODE) current.codeFilesError else "",
+            codeFilesOpen = if (screen == Screen.CODE) current.codeFilesOpen else false,
+            codeTerminalOpen = if (screen == Screen.CODE) current.codeTerminalOpen else false
         )
+    }
+
+    /** Back from Settings: reopen exactly the view the user left. */
+    fun backFromSettings() {
+        val back = _state.value.settingsReturn
+        if (back == null || _state.value.screen != Screen.SETTINGS) {
+            go(Screen.CHAT)
+            return
+        }
+        _state.update { it.copy(settingsReturn = null) }
+        if (back.conversationId.isNotEmpty() && (back.screen == Screen.CHAT || back.screen == Screen.CODE)) {
+            openConversation(back.conversationId)
+            return
+        }
+        _state.update {
+            it.copy(
+                screen = back.screen, teamMode = back.teamMode, drawerOpen = false, error = "",
+                activeCodeProjectId = back.activeCodeProjectId,
+                codeWizardOpen = false, codeFiles = emptyList(), codeFilesError = ""
+            )
+        }
     }
 
     fun selectAgent(id: String) {
@@ -453,18 +529,26 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             it.copy(
                 agentId = id, teamMode = false, screen = Screen.CHAT, conversationId = "",
                 messages = emptyList(), streaming = "", error = "", drawerOpen = false,
+                manualModel = "", lastModel = "", autoPicked = "",
+                chosenConnectionId = it.data.connections.firstOrNull()?.id ?: "",
                 activeCodeProjectId = "", codeWizardOpen = false, codeFiles = emptyList(), codeFilesError = ""
             )
         }
+        viewModelScope.launch { db.setSetting(modelKey, "") }
     }
 
-    fun newChat() = _state.update {
-        it.copy(
-            teamMode = false, screen = Screen.CHAT, conversationId = "",
-            messages = emptyList(), attachments = emptyList(),
-            streaming = "", error = "", drawerOpen = false,
-            activeCodeProjectId = "", codeWizardOpen = false, codeFiles = emptyList(), codeFilesError = ""
-        )
+    fun newChat() {
+        _state.update {
+            it.copy(
+                teamMode = false, screen = Screen.CHAT, conversationId = "",
+                messages = emptyList(), attachments = emptyList(),
+                streaming = "", error = "", drawerOpen = false,
+                manualModel = "", lastModel = "", autoPicked = "",
+                chosenConnectionId = it.data.connections.firstOrNull()?.id ?: "",
+                activeCodeProjectId = "", codeWizardOpen = false, codeFiles = emptyList(), codeFilesError = ""
+            )
+        }
+        viewModelScope.launch { db.setSetting(modelKey, "") }
     }
 
     fun openConversation(id: String) = viewModelScope.launch {
@@ -475,7 +559,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 screen = if (project != null) Screen.CODE else Screen.CHAT,
                 teamMode = false, conversationId = id,
                 streaming = "", error = "", drawerOpen = false,
-                agentId = conv?.agentId ?: it.agentId,
+                // A code project always runs on Developer; normal threads keep their agent.
+                agentId = if (project != null) "developer" else conv?.agentId ?: it.agentId,
+                chosenConnectionId = conv?.connectionId?.takeIf { cid -> it.data.connections.any { c -> c.id == cid } }
+                    ?: it.data.connections.firstOrNull()?.id ?: "",
+                manualModel = conv?.model.orEmpty(),
+                lastModel = conv?.model.orEmpty(),
                 messages = db.messages(id),
                 activeCodeProjectId = project?.id ?: "",
                 codeWizardOpen = false, codeError = "",
@@ -483,6 +572,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 codeFilesOpen = project != null,
                 codeTerminalOpen = false
             )
+        }
+        val currentConv = _state.value.data.conversations.firstOrNull { it.id == id }
+        if (project != null && currentConv != null && currentConv.agentId != "developer") {
+            db.setConversationAgent(id, "developer")
+            load()
         }
         if (project != null) refreshCodeFiles()
     }
@@ -639,7 +733,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val files = s.study.attachments
         _state.update { it.copy(study = it.study.copy(busy = true, error = "")) }
         try {
-            val provider = providerForTurn(connection.id)
+            val provider = providerForTurn(connection.id, connection.model)
             val langCode = if (s.lang == Lang.EN) "en" else "fr"
             val prompt = Study.buildPrompt(
                 kind = kind,
@@ -715,7 +809,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ── connections ─────────────────────────────────────────────────────────
-    private fun providerFor(id: String?): ProviderInput {
+    private fun providerFor(id: String?, modelOverride: String? = null): ProviderInput {
         val row = id?.takeIf { it.isNotBlank() }?.let { db.connection(it) }
             ?: db.firstConnectionId()?.let { db.connection(it) }
         if (row == null) throw ProviderError("Choisissez une connexion API dans les paramètres.")
@@ -725,7 +819,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         } catch (_: Throwable) {
             ""
         }
-        return ProviderInput(row.type, row.baseUrl, apiKey, row.model)
+        val model = modelOverride?.trim()?.takeIf { it.isNotEmpty() } ?: row.model
+        return ProviderInput(row.type, row.baseUrl, apiKey, model)
     }
 
     private data class AutoPick(val model: String, val at: Long)
@@ -736,11 +831,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * Cached per connection for ten minutes; falls back to the configured
      * Model ID whenever the listing is unavailable.
      */
-    private suspend fun providerForTurn(connectionId: String?): ProviderInput {
+    private suspend fun providerForTurn(connectionId: String?, modelOverride: String? = null): ProviderInput {
         val base = providerFor(connectionId)
         if (!_state.value.autoModel) {
-            // A model chosen by hand wins over the configured Model ID.
-            val manual = _state.value.manualModel
+            // The thread's own model wins, then the composer choice, then the provider default.
+            val manual = modelOverride?.trim()?.takeIf { it.isNotEmpty() } ?: _state.value.manualModel
             return if (manual.isNotEmpty()) base.copy(model = manual) else base
         }
         val key = connectionId ?: db.firstConnectionId() ?: return base
@@ -771,7 +866,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         if (!enabled) return@launch
         try {
-            val provider = providerForTurn(_state.value.data.connections.firstOrNull()?.id)
+            val chosenId = _state.value.chosenConnectionId.ifEmpty { _state.value.data.connections.firstOrNull()?.id }
+            val provider = providerForTurn(chosenId)
             _state.update { it.copy(autoPicked = provider.model, lastModel = provider.model) }
         } catch (e: Throwable) {
             _state.update { it.copy(error = e.message ?: "Sélection automatique impossible.") }
@@ -780,7 +876,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Model ids the active connection serves, for the chat model menus. */
     fun loadModels() = viewModelScope.launch {
-        val connection = _state.value.data.connections.firstOrNull()
+        val connection = _state.value.data.connections.firstOrNull { it.id == _state.value.chosenConnectionId }
+            ?: _state.value.data.connections.firstOrNull()
         if (connection == null) {
             _state.update { it.copy(error = t("chat.noConnectionBanner")) }
             return@launch
@@ -794,40 +891,66 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Pick a model by hand (ChatGPT header, Claude composer); leaves Auto mode. */
+    /** Pick the provider and model from the chat composer (applies to this thread at once). */
+    fun selectConnectionModel(connectionId: String, model: String) = viewModelScope.launch {
+        val connection = _state.value.data.connections.firstOrNull { it.id == connectionId } ?: return@launch
+        val picked = model.trim().takeIf { it.isNotEmpty() } ?: connection.modelList().firstOrNull().orEmpty()
+        _state.update {
+            it.copy(
+                chosenConnectionId = connection.id,
+                manualModel = picked, autoModel = false, autoPicked = "", lastModel = picked, error = ""
+            )
+        }
+        if (picked.isNotEmpty()) {
+            db.setSetting(modelKey, picked)
+            db.setSetting(autoKey, "0")
+        }
+        val convId = _state.value.conversationId
+        if (convId.isNotEmpty()) db.setConversationModel(convId, connection.id, picked.takeIf { it.isNotEmpty() })
+        setNotice(t("chat.modelSelected", mapOf("model" to (picked.ifEmpty { connection.name }))))
+    }
+
+    /** Pick a model by hand on the current provider; leaves Auto mode. */
     fun selectModel(model: String) = viewModelScope.launch {
         val id = model.trim()
         if (id.isEmpty()) return@launch
-        _state.update {
-            it.copy(manualModel = id, autoModel = false, autoPicked = "", lastModel = id, error = "")
-        }
-        db.setSetting(modelKey, id)
-        db.setSetting(autoKey, "0")
-        setNotice(t("chat.modelSelected", mapOf("model" to id)))
+        val connection = _state.value.chosenConnectionId.ifEmpty { _state.value.data.connections.firstOrNull()?.id.orEmpty() }
+        if (connection.isNotEmpty()) selectConnectionModel(connection, id)
     }
 
-    fun saveConnection(name: String, type: String, baseUrl: String, model: String, apiKey: String, id: String? = null) =
-        viewModelScope.launch {
-            try {
-                require(name.isNotBlank()) { "Le nom de la connexion est requis." }
-                require(model.isNotBlank()) { "Le Model ID est requis." }
-                require(type in listOf("claude", "openai", "custom")) { "Type de fournisseur inconnu." }
-                if (type == "custom") {
-                    require(baseUrl.trim().matches(Regex("^https?://.+"))) { "Base URL HTTP(S) requise pour une API personnalisée." }
-                }
-                val secret = if (apiKey.isNotBlank()) {
-                    require(secrets.isAvailable()) { "Chiffrement keystore indisponible." }
-                    secrets.encrypt(apiKey)
-                } else ""
-                db.saveConnection(
-                    name.trim(), type, if (type == "custom") baseUrl.trim() else "", model.trim(), secret, id
-                )
-                load()
-                setNotice(t("set.savedConnection"))
-            } catch (e: Throwable) {
-                setNotice(e.message ?: "Erreur")
+    fun saveConnection(
+        name: String,
+        type: String,
+        baseUrl: String,
+        model: String,
+        apiKey: String,
+        id: String? = null,
+        models: List<String> = listOf(model)
+    ) = viewModelScope.launch {
+        try {
+            require(name.isNotBlank()) { "Le nom de la connexion est requis." }
+            val cleanModels = ArrayList<String>()
+            val primary = model.trim()
+            if (primary.isNotEmpty()) cleanModels.add(primary)
+            models.forEach { raw -> val m = raw.trim(); if (m.isNotEmpty() && m !in cleanModels) cleanModels.add(m) }
+            require(cleanModels.isNotEmpty()) { "Le Model ID est requis." }
+            require(type in listOf("claude", "openai", "custom")) { "Type de fournisseur inconnu." }
+            if (type == "custom") {
+                require(baseUrl.trim().matches(Regex("^https?://.+"))) { "Base URL HTTP(S) requise pour une API personnalisée." }
             }
+            val secret = if (apiKey.isNotBlank()) {
+                require(secrets.isAvailable()) { "Chiffrement keystore indisponible." }
+                secrets.encrypt(apiKey)
+            } else ""
+            val cleanBase = if (type == "custom") baseUrl.trim() else ""
+            val key = db.saveConnection(name.trim(), type, cleanBase, primary, secret, id, cleanModels)
+            load()
+            _state.update { it.copy(chosenConnectionId = key) }
+            setNotice(t("set.savedConnection"))
+        } catch (e: Throwable) {
+            setNotice(e.message ?: "Erreur")
         }
+    }
 
     fun deleteConnection(id: String) = viewModelScope.launch {
         db.deleteConnection(id)
@@ -955,7 +1078,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun testConnection(payload: TestPayload) = viewModelScope.launch {
         _state.update { it.copy(testingId = payload.key, notice = "") }
         try {
-            val provider = if (payload.id != null) providerFor(payload.id) else ProviderInput(
+            val provider = if (payload.id != null) providerFor(payload.id, payload.model) else ProviderInput(
                 payload.type, payload.baseUrl, payload.apiKey, payload.model
             )
             Providers.test(provider)
@@ -1005,8 +1128,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // Attachment-only message: keep a readable line in the history.
         if (content.isEmpty()) content = t("chat.attachmentOnly")
         val agentId = s.agentId.ifEmpty { s.data.agents.firstOrNull()?.id ?: return }
+        if (!turnGate.tryEnter()) return
         _state.update { it.copy(input = "", attachments = emptyList(), error = "") }
-        chatJob = viewModelScope.launch { runTurn(content, agentId, files) }
+        chatJob = viewModelScope.launch {
+            try { runTurn(content, agentId, files) } finally { turnGate.leave() }
+        }
     }
 
     /**
@@ -1014,25 +1140,54 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * devices drive the very same conversation: the message is persisted, the
      * answer streamed into the UI, and the conversation list refreshed.
      */
+    /**
+     * Name a new thread from its first exchange with the model itself. Runs
+     * after the answer is visible; failures fall back to a clean local title.
+     */
+    private suspend fun autoTitle(convId: String, userContent: String, answer: String, provider: ProviderInput) {
+        val raw = runCatching {
+            Providers.complete(
+                provider,
+                listOf(
+                    WireMessage(
+                        "system",
+                        "Tu nommes les conversations d’une application de chat. À partir du premier message et de la réponse, donne un titre court et parlant de 2 à 5 mots, dans la langue du message de l’utilisateur. Réponds uniquement par ce titre : pas de guillemets, pas d’emoji, pas de ponctuation finale, pas de préfixe « Titre : »."
+                    ),
+                    WireMessage(
+                        "user",
+                        "Message de l’utilisateur : ${userContent.take(900)}\n\nRéponse de l’assistant : ${answer.take(600)}\n\nTitre :"
+                    )
+                ),
+                maxTokens = 128
+            )
+        }.getOrDefault("")
+        val title = Titles.clean(raw).ifEmpty { Titles.fallback(userContent) }
+        if (title.isEmpty()) return
+        runCatching { db.renameConversation(convId, title) }
+    }
+
     private suspend fun runTurn(
         content: String,
         agentId: String,
         attachments: List<Attachment> = emptyList()
     ): String {
-        val agent = db.agent(agentId) ?: return ""
         val current = _state.value
         var convId = current.conversationId
         val created = convId.isEmpty()
+        val defaultTitle = t("side.newChat")
         val title = if (attachments.isNotEmpty() && content == t("chat.attachmentOnly")) {
             attachments.first().name
         } else {
             content
         }
+        val chosenAtStart = current.chosenConnectionId.ifEmpty { current.data.connections.firstOrNull()?.id }
+        val modelAtStart = if (current.autoModel) "" else current.manualModel
         if (created) {
             convId = db.createConversation(
                 agentId,
-                current.data.connections.firstOrNull()?.id,
-                title.take(60)
+                chosenAtStart,
+                defaultTitle,
+                modelAtStart.takeIf { it.isNotBlank() }
             )
         }
         db.saveMessage(convId, "user", content, attachments)
@@ -1051,11 +1206,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val streamed = StringBuilder()
         // Code mode: the project linked to this conversation and its read-only folder.
         val codeProject = db.codeProjectForConversation(convId)
+        // Code mode always uses the Developer agent, even for an older project thread.
+        val agent = if (codeProject != null) {
+            db.agent("developer") ?: db.agent(agentId) ?: return ""
+        } else {
+            db.agent(agentId) ?: return ""
+        }
         val codeFolders = codeProject?.folderUri?.takeIf { it.isNotEmpty() }?.let { listOf(it) } ?: emptyList()
+        var titleProvider: ProviderInput? = null
         try {
             val conversation = _state.value.data.conversations.firstOrNull { it.id == convId }
-            val chosen = conversation?.connectionId ?: _state.value.data.connections.firstOrNull()?.id
-            val provider = providerForTurn(chosen)
+            // The composer's choice wins over the cached conversation row.
+            val chosen = chosenAtStart?.takeIf { id -> _state.value.data.connections.any { it.id == id } }
+                ?: conversation?.connectionId?.takeIf { id -> _state.value.data.connections.any { it.id == id } }
+            val threadModel = modelAtStart.takeIf { it.isNotBlank() } ?: conversation?.model?.takeIf { it.isNotBlank() }
+            val provider = providerForTurn(chosen, threadModel)
+            titleProvider = provider
             _state.update { it.copy(lastModel = provider.model) }
 
             // Enabled integrations (GitHub, Gmail, Stack Overflow, MCP) become
@@ -1095,8 +1261,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     append("Relis ton code avant de répondre (imports, types, cas limites) et indique clairement que l’exécution n’a pas pu être testée sur mobile.")
                 }
             }
+            val codeGuide = if (agent.id == "developer" || codeProject != null) Prompts.codeGuide else ""
             val system = listOf(
-                agent.instructions, Prompts.responseStyle,
+                agent.instructions, Prompts.responseStyle, codeGuide,
                 if (designRequest) Prompts.designTurnRule else "",
                 widgetRule, Integrations.promptSection(tools), codeContext
             ).filter { it.isNotBlank() }.joinToString("\n\n")
@@ -1104,17 +1271,74 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val messages = mutableListOf(WireMessage("system", system))
             messages += history
 
+            var finishReason = ""
+            val throttle = StreamThrottle()
+            fun showStreaming(text: String = streamed.toString()) {
+                _state.update {
+                    it.copy(streaming = StreamPreview.visible(text))
+                }
+            }
+            suspend fun pump(extra: List<WireMessage> = emptyList(), base: String? = null): String {
+                val reply = StringBuilder()
+                finishReason = ""
+                throttle.reset()
+                Providers.stream(
+                    provider, messages + extra, maxTokens = 8192,
+                    onFinish = { reason -> finishReason = reason }
+                ).collect { delta ->
+                    reply.append(delta)
+                    if (base == null) streamed.append(delta)
+                    // Coalesce tokens: the UI relayouts at most every 60 ms instead
+                    // of on every token, which kept the main thread busy on long code.
+                    if (throttle.shouldEmit(System.nanoTime())) {
+                        if (base == null) showStreaming()
+                        else showStreaming(Continuation.merge(base, reply.toString()))
+                    }
+                }
+                // Flush the last tokens that arrived inside the throttle window.
+                if (base == null) showStreaming()
+                else showStreaming(Continuation.merge(base, reply.toString()))
+                return reply.toString()
+            }
+            // A cut answer (token limit) or an unclosed code fence is continued
+            // transparently so long code or pages stay complete. The continuation
+            // is merged safely: exact overlap is trimmed, a restarted document
+            // (second <!DOCTYPE html>, reopened block) is rejected instead of being
+            // mixed with the original text.
+            suspend fun answerWithContinuation(): String {
+                var full = pump()
+                var continuation = 0
+                while (continuation < 5 && ToolCall.parse(full) == null &&
+                    Continuation.shouldContinue(finishReason, full)
+                ) {
+                    continuation += 1
+                    val next = pump(
+                        listOf(
+                            WireMessage("assistant", full),
+                            WireMessage("user", Continuation.PROMPT)
+                        ),
+                        base = full
+                    )
+                    if (next.isEmpty()) break
+                    val merged = Continuation.merge(full, next)
+                    if (merged == full) {
+                        // Restart or empty suffix: keep the clean original answer.
+                        showStreaming()
+                        break
+                    }
+                    full = merged
+                    streamed.setLength(0)
+                    streamed.append(full)
+                    showStreaming()
+                }
+                return full
+            }
+
             var toolRounds = 0
             var designRetried = false
             var answer = ""
             while (true) {
-                val reply = StringBuilder()
-                Providers.stream(provider, messages).collect { delta ->
-                    reply.append(delta)
-                    streamed.append(delta)
-                    _state.update { it.copy(streaming = ToolCall.visible(streamed.toString())) }
-                }
-                val lastReply = reply.toString()
+                val lastReply = answerWithContinuation()
                 val call = ToolCall.parse(lastReply)
                 if (call != null && toolRounds < 2) {
                     toolRounds += 1
@@ -1158,18 +1382,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     )
                     streamed.setLength(0)
                     _state.update { it.copy(streaming = "") }
-                    val next = StringBuilder()
-                    Providers.stream(provider, messages).collect { delta ->
-                        next.append(delta)
-                        streamed.append(delta)
-                        _state.update { it.copy(streaming = ToolCall.visible(streamed.toString())) }
-                    }
-                    answer = next.toString()
+                    // The code written after reading files must also be continued
+                    // when the provider cuts it at the token limit.
+                    answer = answerWithContinuation()
                 }
             }
+            answer = Workspace.stripReadRequests(answer)
             db.saveMessage(convId, "assistant", answer)
-            // A code project keeps its chosen name instead of the first message.
-            if (firstMessage && codeProject == null) db.renameConversation(convId, title.take(60))
+            // Normal threads get an AI title from the first exchange; code
+            // projects keep their chosen project name.
+            if (firstMessage && codeProject == null) {
+                viewModelScope.launch {
+                    runCatching { autoTitle(convId, title, answer, provider) }
+                    load()
+                }
+            }
         } catch (e: CancellationException) {
             if (streamed.isNotEmpty()) db.saveMessage(convId, "assistant", ToolCall.strip(streamed.toString()))
             throw e
@@ -1259,7 +1486,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val agentId = s.agentId.ifEmpty { s.data.agents.firstOrNull()?.id ?: return t("remote.noAgent") }
         val text = message.trim()
         if (text.isEmpty()) return t("remote.emptyMessage")
-        chatJob = viewModelScope.launch { runTurn(text, agentId) }
+        if (!turnGate.tryEnter()) return t("remote.busy")
+        chatJob = viewModelScope.launch {
+            try { runTurn(text, agentId) } finally { turnGate.leave() }
+        }
         return null
     }
 

@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { PapIcon } from './icons';
 import { ArtifactPanel, MessageContent, type OpenArtifact } from './ArtifactPanel';
@@ -10,6 +10,7 @@ import { ConversationUsage, UsageNote } from './Usage';
 import { useSmoothStream } from './useSmoothStream';
 import type { Activity } from './hooks';
 import type { TFunction } from './i18n';
+import './wordmark.css';
 
 export type Space = 'solo' | 'team' | 'teamchat';
 export type Nav = 'chat' | 'code' | 'team' | 'agents' | 'automations' | 'study' | 'connections' | '';
@@ -36,7 +37,7 @@ export function AgentAvatar({ name, index, size = 28 }: { name: string; index?: 
   );
 }
 
-export function Sidebar({ data, nav, connectionLabel, connected, light, open, onClose, onNewChat, onOpenConversation, onDeleteConversation, onRenameConversation, onMoveConversation, onCreateFolder, onRenameFolder, onDeleteFolder, onChat, onCode, onTeams, onAgents, onAutomations, onStudy, onSettings, incognito, onIncognito, onThemeToggle, t } : {
+export function Sidebar({ data, nav, connectionLabel, connected, light, open, onClose, onNewChat, onOpenConversation, onDeleteConversation, onRenameConversation, onMoveConversation, onCreateFolder, onRenameFolder, onDeleteFolder, onChat, onCode, onTeams, onAutomations, onStudy, onSettings, incognito, onIncognito, onThemeToggle, t } : {
   data: any; nav: Nav; connectionLabel: string; connected: boolean; light: boolean;
   open?: boolean; onClose?: () => void; onNewChat: () => void;
   onOpenConversation: (id: string) => void; onDeleteConversation: (id: string) => void;
@@ -45,7 +46,7 @@ export function Sidebar({ data, nav, connectionLabel, connected, light, open, on
   onCreateFolder: (name: string, conversationId?: string) => Promise<void>;
   onRenameFolder: (id: string, name: string) => Promise<void>;
   onDeleteFolder: (id: string) => Promise<void>;
-  onChat: () => void; onCode: () => void; onTeams: () => void; onAgents: () => void; onAutomations: () => void; onStudy: () => void; onSettings: () => void;
+  onChat: () => void; onCode: () => void; onTeams: () => void; onAutomations: () => void; onStudy: () => void; onSettings: () => void;
   incognito?: boolean; onIncognito: () => void;
   onThemeToggle: () => void; t: TFunction;
 }) {
@@ -59,6 +60,37 @@ export function Sidebar({ data, nav, connectionLabel, connected, light, open, on
     | null>(null);
   const [value, setValue] = useState('');
   const [dialogError, setDialogError] = useState('');
+  // Touch/pen long press on a conversation opens its context menu.
+  const press = useRef<{ timer: ReturnType<typeof setTimeout>; x: number; y: number } | null>(null);
+  const suppressClick = useRef(0);
+  const cancelPress = () => {
+    if (press.current) clearTimeout(press.current.timer);
+    press.current = null;
+  };
+  useEffect(() => cancelPress, []);
+  const startPress = (event: ReactPointerEvent<HTMLButtonElement>, conv: Conversation) => {
+    if (event.pointerType === 'mouse') return;
+    cancelPress();
+    const x = event.clientX;
+    const y = event.clientY;
+    press.current = {
+      x,
+      y,
+      timer: setTimeout(() => {
+        press.current = null;
+        suppressClick.current = Date.now();
+        setMenu({
+          x: Math.min(x, Math.max(12, window.innerWidth - 224)),
+          y: Math.min(y, Math.max(12, window.innerHeight - 196)),
+          conv
+        });
+      }, 520)
+    };
+  };
+  const movePress = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    const current = press.current;
+    if (current && Math.hypot(event.clientX - current.x, event.clientY - current.y) > 10) cancelPress();
+  };
 
   useEffect(() => {
     if (!menu) return;
@@ -137,7 +169,16 @@ export function Sidebar({ data, nav, connectionLabel, connected, light, open, on
     <button
       key={c.id}
       className={`history-item ${isCodeProject(c) ? 'code-item' : ''}`}
-      onClick={() => onOpenConversation(c.id)}
+      onClick={() => {
+        // A long press already opened the menu: do not also open the thread.
+        if (Date.now() - suppressClick.current < 800) return;
+        onOpenConversation(c.id);
+      }}
+      onPointerDown={(e) => startPress(e, c)}
+      onPointerUp={cancelPress}
+      onPointerLeave={cancelPress}
+      onPointerCancel={cancelPress}
+      onPointerMove={movePress}
       title={isCodeProject(c) ? c.project_path || t('side.code') : c.team_id ? t('side.teamChat') : t('side.historyTitle')}
       onContextMenu={(e) => {
         e.preventDefault();
@@ -159,7 +200,9 @@ export function Sidebar({ data, nav, connectionLabel, connected, light, open, on
   return (
     <aside className={`sidebar ${open ? 'open' : ''}`}>
       <div className="brand">
-        <span className="brand-word">OpenHarness</span>
+        <span className="oh-wordmark oh-wordmark--sidebar brand-word" role="img" aria-label="OpenHarness">
+          <span className="oh-wordmark__open">Open</span><span className="oh-wordmark__harness">Harness</span>
+        </span>
         <button type="button" className="icon-btn side-close" title={t('side.closeMenu')} aria-label={t('side.closeMenu')} onClick={onClose}>
           <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
             <path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
@@ -181,7 +224,6 @@ export function Sidebar({ data, nav, connectionLabel, connected, light, open, on
         <NavItem icon="code" label={t('side.code')} active={nav === 'code'} onClick={onCode} />
         <NavItem icon="study" label={t('side.study')} active={nav === 'study'} onClick={onStudy} />
         <NavItem icon="users" label={t('side.team')} active={nav === 'team'} onClick={onTeams} />
-        <NavItem icon="sparkles" label={t('side.agents')} active={nav === 'agents'} onClick={onAgents} />
         <NavItem icon="clock" label={t('side.automations')} active={nav === 'automations'} onClick={onAutomations} />
         <NavItem icon="settings" label={t('side.settings')} active={nav === 'connections'} onClick={onSettings} />
       </nav>
@@ -352,22 +394,6 @@ function NavItem({ icon, label, active, onClick }: { icon: string; label: string
   );
 }
 
-export function PageHead({ title, subtitle, menuLabel, onMenu }: { title: string; subtitle?: string; menuLabel: string; onMenu: () => void }) {
-  return (
-    <header className="page-head">
-      <button type="button" className="icon-btn page-menu" title={menuLabel} aria-label={menuLabel} onClick={onMenu}>
-        <svg width="17" height="17" viewBox="0 0 17 17" fill="none" aria-hidden="true">
-          <path d="M2.5 4.5h12M2.5 8.5h12M2.5 12.5h12" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-        </svg>
-      </button>
-      <div className="page-head-text">
-        <h1>{title}</h1>
-        {subtitle && <p>{subtitle}</p>}
-      </div>
-    </header>
-  );
-}
-
 export function AttachmentList({ files, onRemove }: { files?: Attachment[]; onRemove?: (index: number) => void }) {
   if (!files?.length) return null;
   return (
@@ -389,7 +415,7 @@ export function AttachmentList({ files, onRemove }: { files?: Attachment[]; onRe
   );
 }
 
-export function ChatView({ agent, agents, onAgent, messages, streaming, busy, error, text, setText, onSend, onStop, onReloadMessages, onReviseArtifact, connections, connectionId, onConnectionChange, hasConnections, activity, steps, showUsage, sentTick, attachments, onPickFiles, onRemoveAttachment, conversationId, projectPath, onPickProject, think, onThinkChange, handoff, onShowBrowser, onDismissHandoff, approval, onApproval, t } : {
+export function ChatView({ agent, agents, onAgent, messages, streaming, busy, error, text, setText, onSend, onStop, onReloadMessages, onReviseArtifact, connections, connectionId, model, onModelChange, hasConnections, activity, steps, showUsage, sentTick, attachments, onPickFiles, onRemoveAttachment, conversationId, projectPath, onPickProject, think, onThinkChange, handoff, onShowBrowser, onDismissHandoff, approval, onApproval, t } : {
   agent?: Agent; agents: Agent[]; onAgent: (id: string) => void;
   /** Open solo conversation (for per-turn checkpoints). */
   conversationId?: string;
@@ -412,7 +438,10 @@ export function ChatView({ agent, agents, onAgent, messages, streaming, busy, er
   onReloadMessages?: () => Promise<void>;
   /** Ask the agent for a revised artifact page. */
   onReviseArtifact?: (instruction: string, lang?: string) => void;
-  connections: Connection[]; connectionId: string; onConnectionChange: (id: string) => void; hasConnections: boolean;
+  connections: Connection[]; connectionId: string; model?: string;
+  /** Provider + model picked in the composer for the next turns. */
+  onModelChange?: (connectionId: string, model: string) => void;
+  hasConnections: boolean;
   activity?: { agentId?: string; activity: Activity };
   steps?: AgentStep[];
   showUsage?: boolean;
@@ -518,8 +547,10 @@ export function ChatView({ agent, agents, onAgent, messages, streaming, busy, er
           <button
             key={a.id}
             className={`agent-pill ${a.id === agent?.id ? 'selected' : ''}`}
-            onClick={() => onAgent(a.id)}
+            style={{ animationDelay: `${Math.min(i, 12) * 28}ms` }}
+            onClick={() => { if (a.id !== agent?.id) onAgent(a.id); }}
             title={a.description || a.name}
+            aria-pressed={a.id === agent?.id}
           >
             <AgentAvatar name={a.name} index={i} size={22} />
             <span>{a.name}</span>
@@ -590,7 +621,8 @@ export function ChatView({ agent, agents, onAgent, messages, streaming, busy, er
       <div className="messages" ref={messagesRef}>
         {showUsage && <ConversationUsage messages={messages} t={t} />}
         {empty ? (
-          <div className="thread-empty">
+          <div className="thread-empty" key={agent?.id || 'none'}>
+            <AgentAvatar name={agent?.name || 'OpenHarness'} size={54} />
             <h2>{agent?.name || 'OpenHarness'}</h2>
             <p>{agent?.description || t('chat.welcomeSub')}</p>
             <span>{t('chat.emptyHint')}</span>
@@ -704,13 +736,35 @@ export function ChatView({ agent, agents, onAgent, messages, streaming, busy, er
               <PapIcon name="sparkles" size={13} />
               <span>{t('chat.think')}</span>
             </button>
-            {connections.length > 0 ? (
-              <label className="composer-context" title={t('chat.connection')}>
-                <select className="select mini" value={connectionId} onChange={(e) => onConnectionChange(e.target.value)}>
-                  {connections.map((c) => <option key={c.id} value={c.id}>{c.name} · {c.model}</option>)}
-                </select>
-              </label>
-            ) : (
+            {connections.length > 0 ? (() => {
+              const active = connections.find((c) => c.id === connectionId) ?? connections[0];
+              const activeModels = active ? (active.models?.length ? active.models : [active.model]) : [];
+              const activeModel = model && activeModels.includes(model) ? model : activeModels[0] || active?.model || '';
+              return (
+                <label className="composer-context" title={t('chat.connection')}>
+                  <select
+                    className="select mini"
+                    value={`${active?.id ?? ''}::${activeModel}`}
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      const cut = raw.indexOf('::');
+                      const nextConnection = cut === -1 ? raw : raw.slice(0, cut);
+                      const nextModel = cut === -1 ? '' : raw.slice(cut + 2);
+                      onModelChange?.(nextConnection, nextModel);
+                    }}
+                  >
+                    {connections.map((c) => {
+                      const list = c.models?.length ? c.models : [c.model];
+                      return (
+                        <optgroup key={c.id} label={c.name}>
+                          {list.map((m) => <option key={`${c.id}:${m}`} value={`${c.id}::${m}`}>{c.name} · {m}</option>)}
+                        </optgroup>
+                      );
+                    })}
+                  </select>
+                </label>
+              );
+            })() : (
               <span className="composer-context muted">{t('top.noConnectionApi')}</span>
             )}
             {busy

@@ -1,11 +1,24 @@
 import { useEffect, useRef, useState } from 'react';
 import { PapIcon } from './icons';
 import { Agent, Connection, DebugLogInfo, DesktopUpdate, Endpoints, Team, Vme, McpStatus, SkillInfo, SearchConfig, BrowserStatus, SiteAccount, UsageSummary, api } from './types';
-import { parseFolderFlags, encodeFolderFlags } from '../../shared/workspace-flags';
+import { parseFolderFlags, encodeFolderFlags, reencodeEditedFolders } from '../../shared/workspace-flags';
 import { MATERIAL_SEEDS } from './material-color';
 import type { Lang, TFunction } from './i18n';
 
-export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangChange, t, theme, onThemeChange, showUsage, onShowUsageChange, amoled, onAmoledChange, materialColor, onMaterialColorChange, anchor }: {
+const SETTINGS_SECTIONS = [
+  'appearance', 'connections', 'teams', 'vme', 'mcp', 'skills',
+  'agent', 'websearch', 'browser', 'accounts', 'usage', 'logs', 'feedback', 'update'
+] as const;
+type SettingsSection = typeof SETTINGS_SECTIONS[number];
+
+const CONNECTION_DEFAULT_BASE_URL = 'http://localhost:11434/v1';
+
+function modelsOf(connection: Connection): string[] {
+  if (connection.models?.length) return connection.models;
+  return connection.model ? [connection.model] : [];
+}
+
+export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangChange, t, theme, onThemeChange, showUsage, onShowUsageChange, amoled, onAmoledChange, materialColor, onMaterialColorChange, anchor, onBack }: {
   data: any; refresh: () => Promise<void>; notice: string; setNotice: (n: string) => void;
   lang: Lang; onLangChange: (l: Lang) => void; t: TFunction;
   theme?: string; onThemeChange?: (theme: 'dark' | 'light' | 'claude-dark' | 'claude-light' | 'gpt-dark' | 'gpt-light' | 'material-dark' | 'material-light' | 'cli') => void;
@@ -13,10 +26,18 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
   amoled?: boolean; onAmoledChange?: (next: boolean) => void;
   materialColor?: string; onMaterialColorChange?: (next: string) => void;
   anchor?: string;
+  /** Return to the view the user was on before opening Settings. */
+  onBack?: () => void;
 }) {
   const [testing, setTesting] = useState('');
+  const [section, setSection] = useState<SettingsSection>('appearance');
   // Editing an existing row prefills its form; saving then updates in place.
   const [editingConnection, setEditingConnection] = useState<Connection | null>(null);
+  // Provider form: type, base URL and the full model list (one provider, many models).
+  const [connType, setConnType] = useState<'claude' | 'openai' | 'custom'>('claude');
+  const [connBaseUrl, setConnBaseUrl] = useState('');
+  const [connModels, setConnModels] = useState<string[]>([]);
+  const [connModelDraft, setConnModelDraft] = useState('');
   const [editingMcp, setEditingMcp] = useState<McpStatus | null>(null);
   // Desktop update card: latest GitHub release, download then install.
   const [updateInfo, setUpdateInfo] = useState<DesktopUpdate | null>(null);
@@ -74,7 +95,8 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
   // The sidebar's “Paramètres” entry opens this page; anchors target a section.
   useEffect(() => {
     if (!anchor) return;
-    document.getElementById(anchor)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const mapped = anchor.replace(/^set-/, '') as SettingsSection;
+    if ((SETTINGS_SECTIONS as readonly string[]).includes(mapped)) setSection(mapped);
   }, [anchor]);
 
   useEffect(() => {
@@ -242,18 +264,61 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
     finally { setSearchBusy(''); }
   };
 
+  /** Add one or several model IDs (comma or newline separated) to the provider. */
+  const addConnModels = (raw = connModelDraft) => {
+    const parts = raw.split(/[\n,]/).map((value) => value.trim()).filter(Boolean);
+    if (!parts.length) return;
+    setConnModels((prev) => [...new Set([...prev, ...parts])].slice(0, 100));
+    setConnModelDraft('');
+  };
+
+  const removeConnModel = (model: string) => setConnModels((prev) => prev.filter((value) => value !== model));
+
+  const makeConnDefault = (model: string) => setConnModels((prev) => [model, ...prev.filter((value) => value !== model)]);
+
+  const changeConnType = (next: 'claude' | 'openai' | 'custom') => {
+    setConnType(next);
+    if (next === 'custom') {
+      // OpenAI-compatible endpoint: prefill editable defaults (Ollama-style).
+      setConnBaseUrl((prev) => (prev.trim() ? prev : CONNECTION_DEFAULT_BASE_URL));
+      setConnModels((prev) => (prev.length ? prev : ['llama3.2']));
+    } else {
+      setConnBaseUrl('');
+    }
+  };
+
+  const startEditConnection = (c: Connection) => {
+    setEditingConnection(c);
+    setConnType((['claude', 'openai', 'custom'].includes(c.type) ? c.type : 'claude') as 'claude' | 'openai' | 'custom');
+    setConnBaseUrl(c.base_url || '');
+    setConnModels(modelsOf(c));
+    setConnModelDraft('');
+    setSection('connections');
+  };
+
+  const cancelEditConnection = () => {
+    setEditingConnection(null);
+    setConnType('claude');
+    setConnBaseUrl('');
+    setConnModels([]);
+    setConnModelDraft('');
+  };
+
   const save = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const form = e.currentTarget;
     const f = new FormData(form);
+    const pending = connModelDraft.trim();
+    const models = [...new Set([...connModels, ...pending.split(/[\n,]/).map((v) => v.trim()).filter(Boolean)])].slice(0, 100);
+    if (!models.length) { setNotice(t('set.modelsEmpty')); return; }
     const payload = {
-      name: String(f.get('name') || ''), type: String(f.get('type') || ''),
-      baseUrl: String(f.get('baseUrl') || ''), apiKey: String(f.get('apiKey') || ''),
-      model: String(f.get('model') || '')
+      name: String(f.get('name') || ''), type: connType,
+      baseUrl: connType === 'custom' ? connBaseUrl : '', apiKey: String(f.get('apiKey') || ''),
+      model: models[0], models
     };
     try {
       await api()('connection:save', { ...payload, id: editingConnection?.id });
-      setEditingConnection(null);
+      cancelEditConnection();
       connectionFormRef.current?.reset();
       await refresh();
       setNotice(t('set.savedConnection'));
@@ -276,9 +341,11 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
     const form = e.currentTarget;
     const f = new FormData(form);
     try {
+      const originalFolders = editingTeam ? (JSON.parse(editingTeam.folders || '[]') as string[]) : [];
+      const folders = editingTeam ? reencodeEditedFolders(originalFolders, teamFolders) : teamFolders;
       await api()('team:save', {
         id: editingTeam?.id,
-        name: String(f.get('name') || ''), agentIds: teamAgents, folders: teamFolders, allowRun: teamAllowRun,
+        name: String(f.get('name') || ''), agentIds: teamAgents, folders, allowRun: teamAllowRun,
         virtualMachineId: teamVme || undefined, vmAllowRun: teamVmRun
       });
       setEditingTeam(null);
@@ -620,117 +687,140 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
     } catch (err) { setNotice(String(err instanceof Error ? err.message : err)); }
   };
 
+  const navItems: [SettingsSection, string, string][] = [
+    ['appearance', t('set.appearance'), 'sparkles'],
+    ['connections', t('set.connections'), 'settings'],
+    ['teams', t('set.teams'), 'users'],
+    ['vme', t('set.vme'), 'monitor'],
+    ['mcp', t('set.mcp'), 'workflow'],
+    ['skills', t('set.skills'), 'layers'],
+    ['agent', t('set.agent'), 'code'],
+    ['websearch', t('set.websearch'), 'globe'],
+    ['browser', t('browser.settings'), 'search'],
+    ['accounts', t('set.accounts'), 'shield'],
+    ['usage', t('set.usage'), 'chart'],
+    ['logs', t('set.logs'), 'edit'],
+    ['feedback', t('feedback.title'), 'chat'],
+    ['update', t('set.update'), 'clock']
+  ];
+
   return (
     <section className="settings-page">
-      <div className="settings-inner">
-        <div className="settings-toolbar">
-          <div className="lang-picker" title={t('set.themeSub')}>
-            <span className="field-label">{t('set.theme')}</span>
-            <select
-              className="select mini"
-              value={theme}
-              onChange={(e) => onThemeChange?.(e.target.value as 'dark' | 'light' | 'claude-dark' | 'claude-light' | 'gpt-dark' | 'gpt-light' | 'material-dark' | 'material-light' | 'cli')}
-            >
-              <option value="material-dark">{t('set.themeMaterialDark')}</option>
-              <option value="material-light">{t('set.themeMaterialLight')}</option>
-              <option value="dark">{t('set.themeDefaultDark')}</option>
-              <option value="light">{t('set.themeDefaultLight')}</option>
-              <option value="claude-dark">{t('set.themeClaudeDark')}</option>
-              <option value="claude-light">{t('set.themeClaudeLight')}</option>
-              <option value="gpt-dark">{t('set.themeGptDark')}</option>
-              <option value="gpt-light">{t('set.themeGptLight')}</option>
-              <option value="cli">{t('set.themeCli')}</option>
-            </select>
-          </div>
-          <label className="check-item" title={t('set.amoledSub')}>
-            <input
-              type="checkbox"
-              checked={!!amoled}
-              onChange={(e) => onAmoledChange?.(e.target.checked)}
-            />
-            {t('set.amoled')}
-          </label>
-          <div className="lang-picker" title={t('set.languageSub')}>
-            <span className="field-label">{t('set.language')}</span>
-            <select
-              className="select mini"
-              value={lang}
-              onChange={(e) => onLangChange(e.target.value === 'en' ? 'en' : 'fr')}
-            >
-              <option value="fr">Français</option>
-              <option value="en">English</option>
-            </select>
-            <span className="card-sub" style={{ fontSize: 10.5 }}>{t('set.languageInstall')}</span>
-          </div>
-        </div>
-        {theme?.startsWith('material') && (
-          <div className="material-palette" title={t('set.materialColorSub')}>
-            <span className="material-palette-label">{t('set.materialColor')}</span>
-            <button
-              type="button"
-              className={`material-swatch material-swatch-default ${!materialColor ? 'active' : ''}`}
-              title={t('set.materialColorDefault')}
-              aria-label={t('set.materialColorDefault')}
-              onClick={() => onMaterialColorChange?.('')}
-            />
-            {MATERIAL_SEEDS.map((seed) => {
-              const active = materialColor?.toLowerCase() === seed.hex;
-              return (
-                <button
-                  key={seed.id}
-                  type="button"
-                  className={`material-swatch ${active ? 'active' : ''}`}
-                  style={{ background: seed.hex }}
-                  title={t(`set.materialColor_${seed.id}`)}
-                  aria-label={t(`set.materialColor_${seed.id}`)}
-                  onClick={() => onMaterialColorChange?.(seed.hex)}
-                />
-              );
-            })}
-            <label
-              className={`material-custom ${materialColor && !MATERIAL_SEEDS.some((s) => s.hex === materialColor.toLowerCase()) ? 'active' : ''}`}
-              title={t('set.materialColorCustom')}
-            >
-              <input
-                type="color"
-                value={materialColor || '#6750a4'}
-                aria-label={t('set.materialColorCustom')}
-                onChange={(e) => onMaterialColorChange?.(e.target.value)}
-              />
-              <span>{t('set.materialColorCustom')}</span>
-            </label>
-          </div>
-        )}
-        {notice && (
-          <div className={`notice ${noticeType}`} style={{ marginBottom: 18 }}>{notice}</div>
-        )}
+      <div className="settings-shell">
+        <aside className="settings-side">
+          <button type="button" className="settings-back" onClick={onBack} title={t('set.backHint')}>
+            <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+              <path d="M8.5 2.5L4 7l4.5 4.5" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+            <span>{t('set.back')}</span>
+          </button>
+          <div className="settings-side-title">{t('set.title')}</div>
+          <nav className="settings-nav" aria-label={t('set.title')}>
+            {navItems.map(([id, label, icon]) => (
+              <button
+                key={id}
+                type="button"
+                className={`settings-nav-item ${section === id ? 'active' : ''}`}
+                aria-current={section === id ? 'page' : undefined}
+                onClick={() => setSection(id)}
+              >
+                <PapIcon name={icon} size={15} />
+                <span>{label}</span>
+              </button>
+            ))}
+          </nav>
+        </aside>
 
-        <nav className="settings-nav" aria-label={t('set.title')}>
-          {[
-            ['set-connections', t('set.connections')],
-            ['set-teams', t('set.teams')],
-            ['set-vme', t('set.vme')],
-            ['set-mcp', t('set.mcp')],
-            ['set-skills', t('set.skills')],
-            ['set-usage', t('set.usage')],
-            ['set-agent', t('set.agent')],
-            ['set-websearch', t('set.websearch')],
-            ['set-browser', t('browser.settings')],
-            ['set-accounts', t('set.accounts')],
-            ['set-logs', t('set.logs')],
-            ['set-feedback', t('feedback.title')],
-            ['set-update', t('set.update')]
-          ].map(([anchor, label]) => (
-            <button
-              key={anchor}
-              className="settings-nav-item"
-              onClick={() => document.getElementById(anchor)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
-            >{label}</button>
-          ))}
-        </nav>
+        <div className="settings-content">
+          {notice && (
+            <div className={`notice ${noticeType}`} style={{ marginBottom: 18 }}>{notice}</div>
+          )}
+          <div className="settings-pane" key={section}>
+            <div className="settings-grid">
+              <section className="card" hidden={section !== 'appearance'}>
+                <h2>{t('set.appearance')}</h2>
+                <p className="card-sub">{t('set.appearanceSub')}</p>
+                <div className="settings-toolbar">
+                  <div className="lang-picker" title={t('set.themeSub')}>
+                    <span className="field-label">{t('set.theme')}</span>
+                    <select
+                      className="select mini"
+                      value={theme}
+                      onChange={(e) => onThemeChange?.(e.target.value as 'dark' | 'light' | 'claude-dark' | 'claude-light' | 'gpt-dark' | 'gpt-light' | 'material-dark' | 'material-light' | 'cli')}
+                    >
+                      <option value="material-dark">{t('set.themeMaterialDark')}</option>
+                      <option value="material-light">{t('set.themeMaterialLight')}</option>
+                      <option value="dark">{t('set.themeDefaultDark')}</option>
+                      <option value="light">{t('set.themeDefaultLight')}</option>
+                      <option value="claude-dark">{t('set.themeClaudeDark')}</option>
+                      <option value="claude-light">{t('set.themeClaudeLight')}</option>
+                      <option value="gpt-dark">{t('set.themeGptDark')}</option>
+                      <option value="gpt-light">{t('set.themeGptLight')}</option>
+                      <option value="cli">{t('set.themeCli')}</option>
+                    </select>
+                  </div>
+                  <label className="check-item" title={t('set.amoledSub')}>
+                    <input
+                      type="checkbox"
+                      checked={!!amoled}
+                      onChange={(e) => onAmoledChange?.(e.target.checked)}
+                    />
+                    {t('set.amoled')}
+                  </label>
+                  <div className="lang-picker" title={t('set.languageSub')}>
+                    <span className="field-label">{t('set.language')}</span>
+                    <select
+                      className="select mini"
+                      value={lang}
+                      onChange={(e) => onLangChange(e.target.value === 'en' ? 'en' : 'fr')}
+                    >
+                      <option value="fr">Français</option>
+                      <option value="en">English</option>
+                    </select>
+                    <span className="card-sub" style={{ fontSize: 10.5 }}>{t('set.languageInstall')}</span>
+                  </div>
+                </div>
+                {theme?.startsWith('material') && (
+                  <div className="material-palette" title={t('set.materialColorSub')}>
+                    <span className="material-palette-label">{t('set.materialColor')}</span>
+                    <button
+                      type="button"
+                      className={`material-swatch material-swatch-default ${!materialColor ? 'active' : ''}`}
+                      title={t('set.materialColorDefault')}
+                      aria-label={t('set.materialColorDefault')}
+                      onClick={() => onMaterialColorChange?.('')}
+                    />
+                    {MATERIAL_SEEDS.map((seed) => {
+                      const active = materialColor?.toLowerCase() === seed.hex;
+                      return (
+                        <button
+                          key={seed.id}
+                          type="button"
+                          className={`material-swatch ${active ? 'active' : ''}`}
+                          style={{ background: seed.hex }}
+                          title={t(`set.materialColor_${seed.id}`)}
+                          aria-label={t(`set.materialColor_${seed.id}`)}
+                          onClick={() => onMaterialColorChange?.(seed.hex)}
+                        />
+                      );
+                    })}
+                    <label
+                      className={`material-custom ${materialColor && !MATERIAL_SEEDS.some((s) => s.hex === materialColor.toLowerCase()) ? 'active' : ''}`}
+                      title={t('set.materialColorCustom')}
+                    >
+                      <input
+                        type="color"
+                        value={materialColor || '#6750a4'}
+                        aria-label={t('set.materialColorCustom')}
+                        onChange={(e) => onMaterialColorChange?.(e.target.value)}
+                      />
+                      <span>{t('set.materialColorCustom')}</span>
+                    </label>
+                  </div>
+                )}
+              </section>
 
-        <div className="settings-grid">
-          <section className="card" id="set-connections">
+              <section className="card" id="set-connections" hidden={section !== 'connections'}>
             <h2>{t('set.connections')}</h2>
             <p className="card-sub">{t('set.connectionsSub')}</p>
             <form className="form" ref={connectionFormRef} onSubmit={save} key={editingConnection?.id ?? 'new'}>
@@ -738,35 +828,62 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
                 <input className="field" name="name" placeholder="Ma clé Anthropic" defaultValue={editingConnection?.name ?? ''} required />
               </label>
               <label>{t('set.providerType')}
-                <select className="field" name="type" defaultValue={editingConnection?.type ?? 'claude'}>
+                <select className="field" name="type" value={connType} onChange={(e) => changeConnType(e.target.value as 'claude' | 'openai' | 'custom')}>
                   <option value="claude">Claude (Anthropic)</option>
                   <option value="openai">ChatGPT / OpenAI</option>
                   <option value="custom">{t('set.custom')}</option>
                 </select>
               </label>
-              <div className="endpoint-hint">
-                Endpoint Claude : <code>{endpoints?.claude ?? 'https://api.anthropic.com/v1/messages'}</code><br />
-                Endpoint OpenAI : <code>{endpoints?.openai ?? 'https://api.openai.com/v1/chat/completions'}</code><br />
-                {t('set.customUrlHint')} <code>http://localhost:11434/v1</code>).
+              {connType === 'custom' ? (
+                <>
+                  <div className="endpoint-hint">
+                    {t('set.customNote')}<br />
+                    {t('set.customUrlHint')} <code>http://localhost:11434/v1</code>).
+                  </div>
+                  <label>{t('set.baseUrl')} <span style={{ color: 'var(--text-3)' }}>{t('set.baseUrlEditable')}</span>
+                    <input className="field" name="baseUrl" required placeholder="http://localhost:11434/v1" value={connBaseUrl} onChange={(e) => setConnBaseUrl(e.target.value)} />
+                  </label>
+                </>
+              ) : (
+                <div className="endpoint-hint">
+                  Endpoint {connType === 'claude' ? 'Claude' : 'OpenAI'} : <code>{connType === 'claude' ? (endpoints?.claude ?? 'https://api.anthropic.com/v1/messages') : (endpoints?.openai ?? 'https://api.openai.com/v1/chat/completions')}</code>
+                </div>
+              )}
+              <div>
+                <span className="field-label">{t('set.models')} <span style={{ color: 'var(--text-3)', fontWeight: 400 }}>{t('set.modelsSub')}</span></span>
+                {connModels.length > 0 && (
+                  <div className="model-chips">
+                    {connModels.map((m, index) => (
+                      <span className={`model-chip ${index === 0 ? 'default' : ''}`} key={m}>
+                        <button type="button" className="model-chip-name" title={t('set.modelDefault')} onClick={() => makeConnDefault(m)}>{m}</button>
+                        {index === 0 && <span className="model-chip-tag">{t('set.modelDefaultTag')}</span>}
+                        <button type="button" className="chip-remove" title={t('set.delete')} onClick={() => removeConnModel(m)}>×</button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+                <div className="model-add">
+                  <input
+                    className="field"
+                    name="model"
+                    placeholder={t('set.modelPlaceholder')}
+                    value={connModelDraft}
+                    onChange={(e) => setConnModelDraft(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addConnModels(); } }}
+                  />
+                  <button type="button" className="btn btn-ghost" onClick={() => addConnModels()}>{t('set.modelAdd')}</button>
+                </div>
               </div>
-              <label>{t('set.baseUrl')} <span style={{ color: 'var(--text-3)' }}>{t('set.baseUrlHint')}</span>
-                <input className="field" name="baseUrl" placeholder="http://localhost:11434/v1" defaultValue={editingConnection?.base_url ?? ''} />
+              <label>{t('set.apiKey')}
+                <input className="field" name="apiKey" type="password" autoComplete="new-password" placeholder={editingConnection ? t('set.apiKeyKeep') : t('set.apiKeyPlaceholder')} />
               </label>
-              <div className="form-row">
-                <label>{t('set.modelId')}
-                  <input className="field" name="model" placeholder="claude-3-5-sonnet-latest" defaultValue={editingConnection?.model ?? ''} required />
-                </label>
-                <label>{t('set.apiKey')}
-                  <input className="field" name="apiKey" type="password" autoComplete="new-password" placeholder={editingConnection ? t('set.apiKeyKeep') : t('set.apiKeyPlaceholder')} />
-                </label>
-              </div>
               <div className="form-actions">
                 <button className="btn btn-primary">{editingConnection ? t('set.updateConnection') : t('set.saveConnection')}</button>
                 {editingConnection && (
                   <button
                     type="button"
                     className="btn btn-ghost"
-                    onClick={() => { setEditingConnection(null); connectionFormRef.current?.reset(); }}
+                    onClick={() => { cancelEditConnection(); connectionFormRef.current?.reset(); }}
                   >{t('set.cancel')}</button>
                 )}
               </div>
@@ -777,7 +894,7 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
                 <div className="connection-row" key={c.id}>
                   <div className="meta">
                     <div className="name">{c.name} <span className="status-chip">{c.type}</span></div>
-                    <div className="sub">{c.model}{c.base_url ? ` · ${c.base_url}` : ''}</div>
+                    <div className="sub">{(c.models?.length ? c.models : [c.model]).join(' · ')}{c.base_url ? ` · ${c.base_url}` : ''}</div>
                   </div>
                   <button
                     className="text-btn"
@@ -786,13 +903,7 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
                   >
                     {testing === c.id ? t('set.testing') : (testResult[c.id] === 'ok' ? t('set.testOk') : testResult[c.id] === 'err' ? t('set.testFail') : t('set.test'))}
                   </button>
-                  <button
-                    className="text-btn"
-                    onClick={() => {
-                      setEditingConnection(c);
-                      document.getElementById('set-connections')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                    }}
-                  >{t('set.edit')}</button>
+                  <button className="text-btn" onClick={() => startEditConnection(c)}>{t('set.edit')}</button>
                   <button className="text-btn danger" onClick={async () => { await api()('connection:delete', { id: c.id }); await refresh(); }}>{t('set.delete')}</button>
                 </div>
               ))}
@@ -802,8 +913,8 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
             </p>
           </section>
 
-          <section style={{ display: 'grid', gap: 18 }}>
-            <div className="card" id="set-teams">
+          <div className="settings-sections">
+            <div className="card" id="set-teams" hidden={section !== 'teams'}>
               <h2>{t('set.teams')}</h2>
               <p className="card-sub">{t('set.teamsSub')}</p>
               <form className="form" ref={teamFormRef} onSubmit={saveTeam} key={editingTeam?.id ?? 'new'}>
@@ -974,7 +1085,7 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
               })}
             </div>
 
-            <div className="card" id="set-vme">
+            <div className="card" id="set-vme" hidden={section !== 'vme'}>
               <h2>{t('set.vme')}</h2>
               <p className="card-sub">{t('set.vmeSub')}</p>
               <form className="form" ref={vmeFormRef} onSubmit={createVme}>
@@ -1039,7 +1150,7 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
               </div>
             </div>
 
-            <div className="card" id="set-mcp" onMouseEnter={() => { if (!mcpServers.length) void refreshMcp(); }}>
+            <div className="card" id="set-mcp" hidden={section !== 'mcp'} onMouseEnter={() => { if (!mcpServers.length) void refreshMcp(); }}>
               <h2>{t('set.mcp')}</h2>
               <p className="card-sub">{t('set.mcpSub')}</p>
               <form className="form" ref={mcpFormRef} onSubmit={saveMcp} key={editingMcp?.name ?? 'new'}>
@@ -1097,7 +1208,7 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
               <p className="card-sub" style={{ marginTop: 14 }}>{t('set.mcpHint')}</p>
             </div>
 
-            <div className="card" id="set-skills" onMouseEnter={() => { if (!skills.length) void refreshSkills(); }}>
+            <div className="card" id="set-skills" hidden={section !== 'skills'} onMouseEnter={() => { if (!skills.length) void refreshSkills(); }}>
               <h2>{t('set.skills')}</h2>
               <p className="card-sub">{t('set.skillsSub')}</p>
               <label className="check-item" style={{ marginBottom: 14 }}>
@@ -1141,7 +1252,7 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
               <p className="card-sub" style={{ marginTop: 6 }}>{t('set.skillsHint')}</p>
             </div>
 
-            <div className="card" id="set-usage">
+            <div className="card" id="set-usage" hidden={section !== 'usage'}>
               <h2>{t('set.usage')}</h2>
               <p className="card-sub">{t('set.usageSub')}</p>
               <label className="check-item">
@@ -1155,7 +1266,7 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
               <p className="card-sub" style={{ marginTop: 8 }}>{t('set.usageHint')}</p>
             </div>
 
-            <div className="card" id="set-agent">
+            <div className="card" id="set-agent" hidden={section !== 'agent'}>
               <h2>{t('set.agent')}</h2>
               <p className="card-sub">{t('set.agentSub')}</p>
               <form className="form" onSubmit={saveAgentSettings}>
@@ -1208,7 +1319,7 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
               </form>
             </div>
 
-            <div className="card" id="set-usage" onMouseEnter={() => { void refreshUsage(); }}>
+            <div className="card" id="set-usage-stats" hidden={section !== 'usage'} onMouseEnter={() => { void refreshUsage(); }}>
               <h2>{t('usage.title')}</h2>
               <p className="card-sub">{t('usage.hint')}</p>
               <div className="usage-totals">
@@ -1243,7 +1354,7 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
               ) : null}
             </div>
 
-            <div className="card" id="set-websearch">
+            <div className="card" id="set-websearch" hidden={section !== 'websearch'}>
               <h2>{t('set.websearch')}</h2>
               <p className="card-sub">{t('set.websearchSub')}</p>
               <div className="form">
@@ -1285,7 +1396,7 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
               </div>
             </div>
 
-            <div className="card" id="set-browser" onMouseEnter={() => { void refreshBrowser(); }}>
+            <div className="card" id="set-browser" hidden={section !== 'browser'} onMouseEnter={() => { void refreshBrowser(); }}>
               <h2>{t('browser.settings')}</h2>
               <p className="card-sub">{t('browser.settingsSub')}</p>
               <label className="check-item">
@@ -1314,7 +1425,7 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
               </div>
             </div>
 
-            <div className="card" id="set-accounts" onMouseEnter={() => { if (!siteAccounts.length) void refreshAccounts(); }}>
+            <div className="card" id="set-accounts" hidden={section !== 'accounts'} onMouseEnter={() => { if (!siteAccounts.length) void refreshAccounts(); }}>
               <h2>{t('set.accounts')}</h2>
               <p className="card-sub">{t('set.accountsSub')}</p>
               <form className="form" ref={accountFormRef} onSubmit={saveAccount} key={editingAccount?.id ?? 'new'}>
@@ -1375,7 +1486,7 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
               <p className="card-sub" style={{ marginTop: 8 }}>{t('set.accountHint')}</p>
             </div>
 
-            <div className="card" id="set-logs" onMouseEnter={() => { if (!logInfo || !logTail) void refreshLogs(); }}>
+            <div className="card" id="set-logs" hidden={section !== 'logs'} onMouseEnter={() => { if (!logInfo || !logTail) void refreshLogs(); }}>
               <h2>{t('set.logs')}</h2>
               <p className="card-sub">{t('set.logsSub')}</p>
               <label className="check-item">
@@ -1417,7 +1528,7 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
               <pre className="skill-preview log-preview">{logTail || t('set.logsEmpty')}</pre>
               <p className="card-sub" style={{ marginTop: 8 }}>{t('set.logsHint')}</p>
             </div>
-            <div className="card" id="set-feedback">
+            <div className="card" id="set-feedback" hidden={section !== 'feedback'}>
               <h2>{t('feedback.title')}</h2>
               <p className="card-sub">{t('feedback.sub')}</p>
               {feedbackCfg && !feedbackCfg.configured && (
@@ -1468,7 +1579,7 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
                 )}
               </div>
             </div>
-            <div className="card" id="set-update">
+            <div className="card" id="set-update" hidden={section !== 'update'}>
               <h2>{t('set.update')}</h2>
               <p className="card-sub">{t('set.updateSub')}</p>
               <div className="connection-row" style={{ alignItems: 'flex-start' }}>
@@ -1519,7 +1630,9 @@ export function SettingsPage({ data, refresh, notice, setNotice, lang, onLangCha
                 </div>
               </div>
             )}
-          </section>
+          </div>
+            </div>
+          </div>
         </div>
       </div>
     </section>

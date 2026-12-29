@@ -17,6 +17,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Quiz
@@ -47,6 +48,7 @@ object HarnessIcons {
         "edit" -> Icons.Filled.Edit
         "shield" -> Icons.Filled.Security
         "layers" -> Icons.Filled.Layers
+        "menu" -> Icons.Filled.Menu
         "chart" -> Icons.Filled.BarChart
         "workflow" -> Icons.Filled.AccountTree
         "settings" -> Icons.Filled.Settings
@@ -70,7 +72,7 @@ object HarnessIcons {
         else -> Icons.Filled.AutoAwesome
     }
 
-    /** Brand monogram: the same “H” mark as the desktop application icon. */
+    /** Le Pont mark: two white stems joined by an arch (same as the app icon). */
     val logo: ImageVector by lazy {
         ImageVector.Builder(
             name = "OpenHarnessLogo",
@@ -81,13 +83,20 @@ object HarnessIcons {
         ).apply {
             path(
                 stroke = SolidColor(Color.White),
-                strokeLineWidth = 2.3f,
+                strokeLineWidth = 2.2f,
                 strokeLineCap = StrokeCap.Round,
                 strokeLineJoin = StrokeJoin.Round
             ) {
-                moveTo(7f, 5f); verticalLineTo(19f)
-                moveTo(17f, 5f); verticalLineTo(19f)
-                moveTo(7f, 12f); horizontalLineTo(17f)
+                moveTo(8f, 4.5f); verticalLineTo(19.5f)
+                moveTo(16f, 4.5f); verticalLineTo(19.5f)
+            }
+            path(
+                stroke = SolidColor(Color.White),
+                strokeLineWidth = 1.9f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(8f, 13.5f); curveTo(10.67f, 10.5f, 13.33f, 10.5f, 16f, 13.5f)
             }
         }.build()
     }

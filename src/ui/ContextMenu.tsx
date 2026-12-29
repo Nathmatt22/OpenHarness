@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from './types';
 import type { TFunction } from './i18n';
+import { isEditableInputType } from './editable';
 
 /**
  * A generic right-click menu for text: cut / copy / paste / select all.
@@ -29,11 +30,7 @@ function editableTarget(node: EventTarget | null): HTMLElement | null {
   const field = el.closest('input, textarea') as HTMLInputElement | HTMLTextAreaElement | null;
   if (field) {
     if (field.disabled || field.readOnly) return null;
-    if (field instanceof HTMLInputElement) {
-      const type = (field.type || 'text').toLowerCase();
-      const textual = ['text', 'search', 'url', 'tel', 'email', 'password', 'number'];
-      if (!textual.includes(type)) return null;
-    }
+    if (field instanceof HTMLInputElement && !isEditableInputType(field.type)) return null;
     return field;
   }
   return el.closest('[contenteditable="true"]') as HTMLElement | null;

@@ -55,6 +55,7 @@ import { DESIGN_CORRECTION_PROMPT, DESIGN_TURN_RULE, isDesignRequest } from '../
 import { EVENT_CHANNELS, INVOKE_CHANNELS } from '../shared/ipc-channels';
 import { buildStudyPrompt, normalizeStudyRequest, parseStudyResponse, type StudyKind } from '../shared/study';
 import { SUPABASE_CONFIG, supabaseConfigured } from '../shared/supabase-config';
+import { abortController, releaseController, setController } from './controllers';
 
 let win: BrowserWindow;
 const controllers = new Map<string, AbortController>();
@@ -87,13 +88,13 @@ function connectionRow(id: string): any {
   return database().prepare('SELECT * FROM connections WHERE id=?').get(id) as any;
 }
 
-function providerFor(id: string): ProviderInput {
+function providerFor(id: string, modelOverride?: string): ProviderInput {
   const row = connectionRow(id);
   if (!row) fail('Choisissez une connexion API dans les paramètres.');
   return {
     type: row.type,
     baseUrl: row.base_url,
-    model: row.model,
+    model: isString(modelOverride) && modelOverride.trim() ? modelOverride.trim() : row.model,
     apiKey: row.secret && safeStorage.isEncryptionAvailable()
       ? safeStorage.decryptString(Buffer.from(row.secret, 'base64'))
       : ''
@@ -557,6 +558,24 @@ function firstConnectionId(): string | undefined {
   return (database().prepare('SELECT id FROM connections ORDER BY created_at LIMIT 1').get() as any)?.id;
 }
 
+/** Models of one provider (always includes the legacy single `model` value). */
+function parseModels(raw: unknown, fallback: string): string[] {
+  let list: unknown = [];
+  if (typeof raw === 'string' && raw) { try { list = JSON.parse(raw); } catch { list = []; } }
+  const models = (Array.isArray(list) ? list : []).filter((m): m is string => isString(m) && !!m.trim()).map((m) => m.trim());
+  if (isString(fallback) && fallback.trim() && !models.includes(fallback.trim())) models.unshift(fallback.trim());
+  return [...new Set(models)];
+}
+
+/** Built-in agents in their authored order, then custom agents by name. */
+function orderedAgents(d: any): any[] {
+  const order = new Map(builtInAgents.map((a, index) => [a.id, index]));
+  const rows = d.prepare('SELECT * FROM agents ORDER BY custom, name').all() as any[];
+  return rows.sort((a, b) => (Number(a.custom) || 0) - (Number(b.custom) || 0)
+    || (order.get(a.id) ?? 999) - (order.get(b.id) ?? 999)
+    || String(a.name).localeCompare(String(b.name)));
+}
+
 /**
  * Store one message; team messages carry the speaking agent's id in the
  * agent_id column so the renderer can attribute every bubble.
@@ -749,7 +768,7 @@ function stepKindFor(action: string): StepKind {
 const RESPONSE_STYLE = [
   'Règles de réponse (communes à tous les agents) :',
   '- Parle comme une personne compétente, pas comme un formulaire. Pas de sections « Faits : », « Incertitudes : », « Hypothèses : », « Note : », « Source : » ni de plan étiqueté : ces étiquettes sont interdites, même quand la question est incertaine.',
-  '- Réponds court par défaut : 1 à 4 phrases, ou une courte liste. Va droit au but, sans préambule, sans rappel de la question, sans récapitulatif ni formule finale.',
+  '- Réponds court par défaut : 1 à 4 phrases, ou une courte liste. Va droit au but, sans préambule, sans rappel de la question, sans récapitulatif ni formule finale. Exception : quand tu écris du code, un fichier ou une page, la brièveté ne s’applique pas — le code doit être complet et entier.',
   '- Développe seulement si l’utilisateur demande le détail ou si la tâche l’exige.',
   '- Ne raconte pas tes outils ni tes hésitations : l’utilisateur voit déjà l’activité. Une phrase suffit si quelque chose a échoué, et tu ne relances pas la même recherche plus d’une fois.',
   '- Si tu as besoin de plusieurs recherches ou lectures, enchaîne-les AVANT de rédiger. Tu ne produis qu’une seule réponse finale, pas une réponse partielle entre deux actions.',
@@ -795,6 +814,14 @@ const NATIVE_TOOL_GUIDE = [
   '- browser_screenshot te renvoie une vraie capture de la page : utilise-la quand le texte seul ne suffit pas (mise en page, image, résultat visuel).',
   '- N’essaie JAMAIS de contourner un captcha ou une vérification : appelle browser_request_user, demande à l’utilisateur de la résoudre dans la fenêtre, puis reprends après sa confirmation.',
   '- Pour un site où l’utilisateur a enregistré un compte (Paramètres → Comptes de sites), appelle list_site_accounts puis site_login : il ouvre la page, remplit identifiant et mot de passe et valide. Ne demande et n’écris jamais un mot de passe toi-même ; si une vérification (captcha, 2FA) apparaît, utilise browser_request_user.'
+].join('\n');
+
+const CODE_GUIDE = [
+  'Contrat de code (obligatoire) :',
+  '- Fournis toujours du code complet, syntaxiquement valide et directement exécutable : aucune troncature, aucun placeholder, aucun « … » ni commentaire « reste du code ».',
+  '- HTML/CSS/JS : balises équilibrées, chaque règle CSS ouverte est fermée, chaque couleur est valide (#111111, rgb(...) ou nom) — jamais #text. Relis ton code avant de répondre.',
+  '- Pour une page ou une démo visuelle, réponds avec UN seul bloc ```html autonome (HTML, CSS et JS ensemble), sans dépendance externe.',
+  '- Préfère un code concis mais complet à un code long qui serait coupé.'
 ].join('\n');
 
 function settingValue(key: string, fallback: string): string {
@@ -1279,7 +1306,8 @@ async function runAgentTurn(
   const thinkGuide = opts?.think
     ? 'Mode réflexion : analyse le problème en profondeur et vérifie ton raisonnement avant de répondre. Ne montre pas ton raisonnement interne, seulement la réponse finale.'
     : '';
-  let system = `${instructions}\n\n${RESPONSE_STYLE}${designRequest ? `\n\n${DESIGN_TURN_RULE}` : ''}${guide ? `\n\n${guide}` : ''}${thinkGuide ? `\n\n${thinkGuide}` : ''}${projectContext ? `\n\n${projectContext}` : ''}${opts?.extraSystem ? `\n\n${opts.extraSystem}` : ''}`;
+  const codeGuide = opts?.agentId === 'developer' || projectRoot ? CODE_GUIDE : '';
+  let system = `${instructions}\n\n${RESPONSE_STYLE}${codeGuide ? `\n\n${codeGuide}` : ''}${designRequest ? `\n\n${DESIGN_TURN_RULE}` : ''}${guide ? `\n\n${guide}` : ''}${thinkGuide ? `\n\n${thinkGuide}` : ''}${projectContext ? `\n\n${projectContext}` : ''}${opts?.extraSystem ? `\n\n${opts.extraSystem}` : ''}`;
   const turnStartedAt = Date.now();
   const checkpointId = projectRoot ? createCheckpoint(database(), conversationId, new Date().toISOString()) : '';
   let editsThisTurn = 0;
@@ -1293,7 +1321,7 @@ async function runAgentTurn(
   try {
     for (let round = 1; round <= maxRounds; round += 1) {
       const conversation = database().prepare('SELECT * FROM conversations WHERE id=?').get(conversationId) as any;
-      const provider = providerFor(conversation?.connection_id || firstConnectionId());
+      const provider = providerFor(conversation?.connection_id || firstConnectionId(), conversation?.model || '');
       const compacted = compactHistory(loadAgentHistory(conversationId), contextBudgetSetting());
       const history = compacted.messages;
       if (compacted.omitted) {
@@ -1308,14 +1336,21 @@ async function runAgentTurn(
       const toolCalls: ToolCall[] = [];
       let thinkingText = '';
       const startedAt = Date.now();
+      let finishReason = '';
       const streamOptions = {
         tools: tools?.specs.length ? tools.specs : undefined,
-        maxTokens: maxTokensSetting() || undefined, cache: provider.type === 'claude', think: !!opts?.think
+        maxTokens: maxTokensSetting() || undefined, cache: provider.type === 'claude', think: !!opts?.think,
+        onFinish: (reason: string) => { finishReason = reason; }
       };
-      const pump = async (active: ProviderInput) => {
+      const pump = async (active: ProviderInput, extra: ChatMessage[] = []) => {
+        finishReason = '';
+        const request: ChatMessage[] = [{ role: 'system', content: system }, ...history, ...extra];
         const events: AsyncIterable<ChatEvent | string> = tools?.specs.length
-          ? streamChatEvents(active, [{ role: 'system', content: system }, ...history], signal, streamOptions, (reported) => { usage = reported; })
-          : streamChat(active, [{ role: 'system', content: system }, ...history], signal, (reported) => { usage = reported; }, { maxTokens: maxTokensSetting() || undefined, cache: active.type === 'claude' });
+          ? streamChatEvents(active, request, signal, streamOptions, (reported) => { usage = reported; })
+          : streamChat(active, request, signal, (reported) => { usage = reported; }, {
+            maxTokens: maxTokensSetting() || undefined, cache: active.type === 'claude',
+            onFinish: (reason: string) => { finishReason = reason; }
+          });
         for await (const event of events) {
           if (typeof event === 'string') {
             content += event;
@@ -1334,13 +1369,24 @@ async function runAgentTurn(
       };
       const primaryId = conversation?.connection_id || firstConnectionId();
       const fallbackId = settingValue('agent.fallbackConnection', '');
+      let activeProvider = provider;
       try {
         await pump(provider);
       } catch (error) {
         const canFallback = !content && !toolCalls.length && fallbackId && fallbackId !== primaryId && connectionRow(fallbackId);
         if (!canFallback) throw error;
         logEvent('agent', 'provider.fallback', { conversationId, from: primaryId, to: fallbackId });
-        await pump(providerFor(fallbackId));
+        activeProvider = providerFor(fallbackId);
+        await pump(activeProvider);
+      }
+      // A cut answer (token limit) is continued transparently so long code or
+      // files stay complete instead of ending mid-rule or mid-tag.
+      for (let continuation = 1; continuation <= 2 && !toolCalls.length && content.trim() && /^(length|max_tokens)$/i.test(finishReason); continuation += 1) {
+        logEvent('agent', 'continuation', { conversationId, agentId: opts?.agentId, round, continuation, finishReason, contentLength: content.length });
+        await pump(activeProvider, [
+          { role: 'assistant', content },
+          { role: 'user', content: 'Ta réponse précédente a été coupée par la limite de tokens. Continue exactement là où tu t’es arrêté, sans rien répéter et sans rouvrir un bloc déjà commencé.' }
+        ]);
       }
       lastText = content;
       const messageId = saveTeamMessage(conversationId, 'assistant', content, opts?.agentId, undefined,
@@ -1489,10 +1535,12 @@ async function runAgentTurn(
             if (request.action === 'WRITE' || request.action === 'DELETE' || request.action === 'MKDIR') editsThisTurn += 1;
             result = await performWorkspaceAction({
               ...ws,
-              journal: (edit) => {
+              beforeEdit: (edit) => {
                 if (projectRoot && edit.path) {
                   try { snapshotFile(database(), checkpointId, projectRoot, edit.path); } catch { /* checkpoint best-effort */ }
                 }
+              },
+              journal: (edit) => {
                 database().prepare(
                   'INSERT INTO file_edits(id,conversation_id,path,before,after,kind,created_at,undone) VALUES(?,?,?,?,?,?,?,0)'
                 ).run(randomUUID(), conversationId, edit.path, edit.before, edit.after, edit.kind, new Date().toISOString());
@@ -1575,9 +1623,21 @@ function cleanAutoTitle(raw: string): string {
   return first.split(/\s+/).slice(0, 6).join(' ').slice(0, 60).trim();
 }
 
+/** Local fallback used only when the model cannot name the thread. */
+function fallbackTitle(raw: string): string {
+  const text = String(raw ?? '')
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/[#>*_`~]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!text) return '';
+  return text.split(' ').slice(0, 6).join(' ').replace(/[.,;:!?]+$/, '').slice(0, 60).trim();
+}
+
 /**
- * Name a brand-new conversation from its first exchange. Runs after the answer
- * is already visible; failures are silent and never block the chat.
+ * Name a brand-new conversation from its first exchange with the model itself.
+ * Runs after the answer is already visible; failures stay silent and the next
+ * turn retries while the thread still has its default title.
  */
 async function autoTitle(conversationId: string) {
   // Keep the scripted providers in the test suite isolated from this extra call.
@@ -1594,18 +1654,21 @@ async function autoTitle(conversationId: string) {
     const connectionId = conv.connection_id || firstConnectionId();
     if (!connectionId) return;
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 20000);
+    const timer = setTimeout(() => controller.abort(), 30000);
     let raw = '';
     try {
-      for await (const delta of streamChat(providerFor(connectionId), [
-        { role: 'system', content: 'Tu nommes des conversations. Réponds uniquement par un titre de 2 à 5 mots, dans la langue du message, sans guillemets, sans emoji et sans ponctuation finale.' },
-        { role: 'user', content: `Message : ${String(user.content).slice(0, 700)}\n\nRéponse : ${String(assistant?.content ?? '').slice(0, 700)}\n\nTitre :` }
-      ], controller.signal)) raw += delta;
+      for await (const delta of streamChat(providerFor(connectionId, conv.model || ''), [
+        { role: 'system', content: 'Tu nommes les conversations d’une application de chat. À partir du premier message et de la réponse, donne un titre court et parlant de 2 à 5 mots, dans la langue du message de l’utilisateur. Réponds uniquement par ce titre : pas de guillemets, pas d’emoji, pas de ponctuation finale, pas de préfixe « Titre : ».' },
+        { role: 'user', content: `Message de l’utilisateur : ${String(user.content).slice(0, 900)}\n\nRéponse de l’assistant : ${String(assistant?.content ?? '').slice(0, 600)}\n\nTitre :` }
+      ], controller.signal, undefined, { maxTokens: 128 })) raw += delta;
     } finally {
       clearTimeout(timer);
     }
-    const title = cleanAutoTitle(raw);
+    const title = cleanAutoTitle(raw) || fallbackTitle(String(user.content));
     if (!title) return;
+    // A manual rename while the title was generating always wins.
+    const still = d.prepare('SELECT title FROM conversations WHERE id=?').get(conversationId) as any;
+    if (!still || (still.title && !DEFAULT_TITLES.has(still.title))) return;
     d.prepare('UPDATE conversations SET title=? WHERE id=?').run(title, conversationId);
     emit('conversation:updated', { id: conversationId, title });
   } catch { /* a title is a nicety, never a failure of the chat */ }
@@ -1623,7 +1686,7 @@ async function answer(conversationId: string, agentId: string, streamKey: string
     .prepare('SELECT role,content,attachments FROM messages WHERE conversation_id=? ORDER BY created_at')
     .all(conversationId) as any[]).map((row) => ({ role: row.role, content: row.content, attachments: rowAttachments(row.attachments) }));
   const controller = new AbortController();
-  controllers.set(streamKey, controller);
+  setController(controllers, streamKey, controller);
   let result = '';
   try {
     for await (const delta of streamChat(provider, [{ role: 'system', content: a.instructions }, ...history], controller.signal)) {
@@ -1631,7 +1694,7 @@ async function answer(conversationId: string, agentId: string, streamKey: string
       emit('chat:delta', { id: conversationId, streamId: streamKey, delta });
     }
   } finally {
-    controllers.delete(streamKey);
+    releaseController(controllers, streamKey, controller);
   }
   saveMessage(conversationId, 'assistant', result);
   return result;
@@ -1679,7 +1742,11 @@ app.whenReady().then(() => {
       .run(a.id, a.name, a.description, a.instructions, a.icon, JSON.stringify(a.tools));
   }
   // A crash or a forced quit must not leave an incognito thread behind.
-  const purgeIncognito = () => d.exec(`DELETE FROM messages WHERE conversation_id IN (SELECT id FROM conversations WHERE incognito=1);
+  const purgeIncognito = () => d.exec(`DELETE FROM checkpoint_files WHERE checkpoint_id IN
+      (SELECT id FROM checkpoints WHERE conversation_id IN (SELECT id FROM conversations WHERE incognito=1));
+    DELETE FROM checkpoints WHERE conversation_id IN (SELECT id FROM conversations WHERE incognito=1);
+    DELETE FROM agent_runs WHERE conversation_id IN (SELECT id FROM conversations WHERE incognito=1);
+    DELETE FROM messages WHERE conversation_id IN (SELECT id FROM conversations WHERE incognito=1);
     DELETE FROM file_edits WHERE conversation_id IN (SELECT id FROM conversations WHERE incognito=1);
     DELETE FROM conversations WHERE incognito=1;`);
   purgeIncognito();
@@ -1716,9 +1783,10 @@ app.whenReady().then(() => {
   });
 
   register('app:init', () => ({
-    agents: d.prepare('SELECT * FROM agents ORDER BY custom,name').all(),
-    connections: d.prepare('SELECT id,name,type,base_url,model,created_at FROM connections ORDER BY created_at').all(),
-    conversations: d.prepare('SELECT id,title,agent_id,connection_id,team_id,folder_id,project_path,created_at FROM conversations WHERE incognito=0 ORDER BY created_at DESC').all(),
+    agents: orderedAgents(d),
+    connections: (d.prepare('SELECT id,name,type,base_url,model,models,created_at FROM connections ORDER BY created_at').all() as any[])
+      .map((row) => ({ ...row, models: parseModels(row.models, row.model) })),
+    conversations: d.prepare('SELECT id,title,agent_id,connection_id,model,team_id,folder_id,project_path,created_at FROM conversations WHERE incognito=0 ORDER BY created_at DESC').all(),
     folders: d.prepare('SELECT id,name,created_at FROM folders ORDER BY name').all(),
     teams: d.prepare('SELECT id,name,agent_ids,folders,allow_run,virtual_machine,vm_allow_run,created_at FROM teams ORDER BY created_at DESC').all(),
     vmes: listVmeRows(),
@@ -1885,19 +1953,26 @@ app.whenReady().then(() => {
 
   register('connection:save', (p: any) => {
     if (!isString(p?.name) || !p.name.trim()) fail('Le nom de la connexion est requis.');
-    if (!isString(p?.model) || !p.model.trim()) fail('Le Model ID est requis.');
     if (!['claude', 'openai', 'custom'].includes(p.type)) fail('Type de fournisseur inconnu.');
     if (p.type === 'custom' && !/^https?:\/\/.+/i.test(p.baseUrl || '')) fail('Base URL HTTP(S) requise pour une API personnalisée.');
+    const rawModels = Array.isArray(p?.models) ? p.models : [];
+    const models = [...new Set<string>(rawModels
+      .filter((m: unknown) => isString(m) && !!m.trim())
+      .map((m: string) => m.trim().slice(0, 160)))].slice(0, 100);
+    const requested = isString(p?.model) && p.model.trim() ? p.model.trim().slice(0, 160) : models[0];
+    if (!requested) fail('Ajoutez au moins un modèle.');
+    if (!models.includes(requested)) models.unshift(requested);
+    const primary = requested;
     const id = p.id || randomUUID();
     const secret = p.apiKey
       ? (safeStorage.isEncryptionAvailable()
         ? safeStorage.encryptString(String(p.apiKey)).toString('base64')
         : fail('Chiffrement système indisponible.'))
       : '';
-    d.prepare(`INSERT INTO connections(id,name,type,base_url,model,secret,created_at) VALUES(?,?,?,?,?,?,?)
+    d.prepare(`INSERT INTO connections(id,name,type,base_url,model,secret,created_at,models) VALUES(?,?,?,?,?,?,?,?)
       ON CONFLICT(id) DO UPDATE SET name=excluded.name,type=excluded.type,base_url=excluded.base_url,
-      model=excluded.model,secret=CASE WHEN excluded.secret='' THEN connections.secret ELSE excluded.secret END`)
-      .run(id, p.name.trim(), p.type, p.type === 'custom' ? String(p.baseUrl).trim() : '', p.model, secret, new Date().toISOString());
+      model=excluded.model,models=excluded.models,secret=CASE WHEN excluded.secret='' THEN connections.secret ELSE excluded.secret END`)
+      .run(id, p.name.trim(), p.type, p.type === 'custom' ? String(p.baseUrl).trim() : '', primary, secret, new Date().toISOString(), JSON.stringify(models));
     return { id };
   });
 
@@ -1905,7 +1980,7 @@ app.whenReady().then(() => {
   register('connection:test', async (p: any) => {
     // With an id, use the stored (encrypted) key; without one, test the unsaved form values.
     const provider: ProviderInput = p.id
-      ? providerFor(p.id)
+      ? providerFor(p.id, isString(p.model) && p.model.trim() ? p.model.trim() : (isString(p.selectedModel) ? p.selectedModel : ''))
       : { type: p.type, baseUrl: p.baseUrl, apiKey: isString(p.apiKey) ? p.apiKey : '', model: p.model };
     if (!isString(provider.model) || !provider.model.trim()) fail('Model ID requis pour tester la connexion.');
     return testProvider(provider);
@@ -1925,9 +2000,24 @@ app.whenReady().then(() => {
       if (!valid) fail('Dossier de projet introuvable.');
       projectPath = candidate;
     }
-    d.prepare('INSERT INTO conversations(id,title,agent_id,connection_id,created_at,incognito,project_path) VALUES(?,?,?,?,?,?,?)')
-      .run(id, isString(p.title) && p.title.trim() ? p.title.trim() : (incognito ? 'Conversation incognito' : 'Nouvelle conversation'), p.agentId, connectionId, new Date().toISOString(), incognito, projectPath);
+    const model = isString(p.model) && p.model.trim() ? p.model.trim().slice(0, 160) : null;
+    d.prepare('INSERT INTO conversations(id,title,agent_id,connection_id,model,created_at,incognito,project_path) VALUES(?,?,?,?,?,?,?,?)')
+      .run(id, isString(p.title) && p.title.trim() ? p.title.trim() : (incognito ? 'Conversation incognito' : 'Nouvelle conversation'), p.agentId, connectionId, model, new Date().toISOString(), incognito, projectPath);
     return { id };
+  });
+
+  /** Switch the provider or model of an open conversation from the chat composer. */
+  register('conversation:setModel', (p: any) => {
+    if (!isString(p?.id) || !p.id) fail('Conversation requise.');
+    if (!d.prepare('SELECT id FROM conversations WHERE id=?').get(p.id)) fail('Conversation inconnue.');
+    const model = isString(p.model) && p.model.trim() ? p.model.trim().slice(0, 160) : null;
+    if (isString(p.connectionId) && p.connectionId) {
+      if (!connectionRow(p.connectionId)) fail('Connexion inconnue.');
+      d.prepare('UPDATE conversations SET connection_id=?, model=? WHERE id=?').run(p.connectionId, model, p.id);
+    } else {
+      d.prepare('UPDATE conversations SET model=? WHERE id=?').run(model, p.id);
+    }
+    return true;
   });
 
   /** Attach (or detach) the project folder a conversation works in. */
@@ -1942,6 +2032,10 @@ app.whenReady().then(() => {
       projectPath = candidate;
     }
     d.prepare('UPDATE conversations SET project_path=? WHERE id=?').run(projectPath, p.id);
+    // Code mode: the project conversation is driven by the Developer agent.
+    if (projectPath && isString(p.agentId) && agent(p.agentId)) {
+      d.prepare('UPDATE conversations SET agent_id=? WHERE id=?').run(p.agentId, p.id);
+    }
     invalidateProjectContext(projectPath || undefined);
     return true;
   });
@@ -2058,6 +2152,9 @@ app.whenReady().then(() => {
   });
 
   register('conversation:delete', (p: any) => {
+    d.prepare('DELETE FROM checkpoint_files WHERE checkpoint_id IN (SELECT id FROM checkpoints WHERE conversation_id=?)').run(p.id);
+    d.prepare('DELETE FROM checkpoints WHERE conversation_id=?').run(p.id);
+    d.prepare('DELETE FROM agent_runs WHERE conversation_id=?').run(p.id);
     d.prepare('DELETE FROM messages WHERE conversation_id=?').run(p.id);
     d.prepare('DELETE FROM file_edits WHERE conversation_id=?').run(p.id);
     d.prepare('DELETE FROM conversations WHERE id=?').run(p.id);
@@ -2135,6 +2232,48 @@ app.whenReady().then(() => {
   });
   register('conversation:messages', (p: any) =>
     visibleMessages(d.prepare('SELECT * FROM messages WHERE conversation_id=? ORDER BY created_at').all(p.id) as any[]));
+
+  /** Export one conversation and all of its messages as a portable JSON file. */
+  register('conversation:export', async (p: any) => {
+    const id = isString(p?.id) ? p.id : '';
+    if (!id) fail('Conversation inconnue.');
+    const conversation = d.prepare('SELECT * FROM conversations WHERE id=?').get(id) as any;
+    if (!conversation) fail('Conversation introuvable.');
+    const messages = d.prepare('SELECT * FROM messages WHERE conversation_id=? ORDER BY created_at').all(id) as any[];
+    const slug = String(conversation.title || 'conversation')
+      .toLowerCase()
+      .replace(/[^a-z0-9._-]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 60) || 'conversation';
+    const result = await dialog.showSaveDialog(win, {
+      title: 'Exporter la conversation',
+      defaultPath: path.join(app.getPath('downloads'), `${slug}.json`),
+      filters: [{ name: 'JSON', extensions: ['json'] }]
+    });
+    if (result.canceled || !result.filePath) return { canceled: true };
+    fs.writeFileSync(result.filePath, JSON.stringify({
+      format: 'openharness.conversation',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      conversation: {
+        id: conversation.id,
+        title: conversation.title,
+        agentId: conversation.agent_id,
+        connectionId: conversation.connection_id,
+        projectPath: conversation.project_path ?? null,
+        createdAt: conversation.created_at
+      },
+      messages: messages.map((m) => ({
+        id: m.id,
+        role: m.role,
+        content: m.content,
+        createdAt: m.created_at,
+        attachments: rowAttachments(m.attachments)
+      }))
+    }, null, 2), 'utf8');
+    logEvent('conversation', 'export', { id, messages: messages.length, path: result.filePath });
+    return { canceled: false, path: result.filePath, messages: messages.length };
+  });
 
   /** Open a real http(s) link in the user's browser (never inside the app). */
   register('link:open', async (p: any) => {
@@ -2319,6 +2458,14 @@ app.whenReady().then(() => {
     // them (the catalog can change between messages).
     const intro = `${buildMcpContext()}${skillsEnabled() ? buildSkillsContext() : ''}${buildWebContext()}`;
     const attachments = cleanAttachments(p.attachments);
+    // The composer's provider/model choice is applied atomically with the turn
+    // so a quick send right after changing the model never uses the old one.
+    if (isString(p.connectionId) && p.connectionId && connectionRow(p.connectionId)) {
+      d.prepare('UPDATE conversations SET connection_id=?, model=? WHERE id=?')
+        .run(p.connectionId, isString(p.model) && p.model.trim() ? p.model.trim().slice(0, 160) : null, p.conversationId);
+    } else if (isString(p.model) && p.model.trim()) {
+      d.prepare('UPDATE conversations SET model=? WHERE id=?').run(p.model.trim().slice(0, 160), p.conversationId);
+    }
     const incognito = conversationIsIncognito(p.conversationId);
     if (!incognito) {
       logEvent('chat', 'send', {
@@ -2329,10 +2476,8 @@ app.whenReady().then(() => {
     saveMessage(p.conversationId, 'user', p.content.trim(), attachments);
     // Solo chats share the action-marker loop (MTOOL / MSKILL / workspace and
     // VM refusals) and the stop button with team conversations.
-    const active = controllers.get(p.conversationId);
-    if (active) active.abort();
     const signal = new AbortController();
-    controllers.set(p.conversationId, signal);
+    setController(controllers, p.conversationId, signal);
     const runId = randomUUID();
     let runOk = false;
     d.prepare('INSERT INTO agent_runs(id,conversation_id,started_at,updated_at,status) VALUES(?,?,?,?,?)')
@@ -2355,13 +2500,13 @@ app.whenReady().then(() => {
       emit('chat:error', { id: p.conversationId, error: String(e instanceof Error ? e.message : e) });
       throw e;
     } finally {
-      controllers.delete(p.conversationId);
+      releaseController(controllers, p.conversationId, signal);
       d.prepare('UPDATE agent_runs SET status=?,updated_at=? WHERE id=?')
         .run(runOk ? 'done' : 'failed', new Date().toISOString(), runId);
     }
   });
 
-  register('chat:stop', (p: any) => { controllers.get(p.id)?.abort(); return true; });
+  register('chat:stop', (p: any) => { abortController(controllers, p.id); return true; });
 
   /** Study workspace: generate a revision sheet, quiz, flashcards or plan. */
   register('study:generate', async (p: any) => {
@@ -2420,10 +2565,8 @@ app.whenReady().then(() => {
     if (!a || !last) fail('Rien à reprendre dans cette conversation.');
     let root = typeof conversation.project_path === 'string' ? conversation.project_path : '';
     if (root) { try { if (!fs.statSync(root).isDirectory()) root = ''; } catch { root = ''; } }
-    const active = controllers.get(p.conversationId);
-    if (active) active.abort();
     const signal = new AbortController();
-    controllers.set(p.conversationId, signal);
+    setController(controllers, p.conversationId, signal);
     try {
       const result = await runAgentTurn(p.conversationId, a.instructions,
         { folders: root ? [root] : [], writable: root ? new Set([root]) : new Set<string>(), allowRun: !!root },
@@ -2432,7 +2575,7 @@ app.whenReady().then(() => {
         .run(new Date().toISOString(), p.conversationId);
       return result;
     } finally {
-      controllers.delete(p.conversationId);
+      releaseController(controllers, p.conversationId, signal);
     }
   });
 
@@ -2507,8 +2650,9 @@ app.whenReady().then(() => {
       virtual_machine=excluded.virtual_machine,vm_allow_run=excluded.vm_allow_run`)
       .run(id, p.name.trim(), JSON.stringify(p.agentIds), JSON.stringify(folders),
         p.allowRun ? 1 : 0, vmeId || null, p.vmAllowRun ? 1 : 0, new Date().toISOString());
-    // Bind or unbind the machine to this team.
+    // Bind or unbind the machine to this team; a previous machine is detached.
     if (vmeId) {
+      d.prepare('UPDATE virtual_machines SET team_id=NULL WHERE team_id=? AND id<>?').run(id, vmeId);
       d.prepare('UPDATE virtual_machines SET team_id=? WHERE id=?').run(id, vmeId);
     } else {
       d.prepare('UPDATE virtual_machines SET team_id=NULL WHERE team_id=?').run(id);
@@ -2734,10 +2878,8 @@ app.whenReady().then(() => {
     const roster: string[] = team?.agent_ids ? JSON.parse(team.agent_ids) : [];
     if (!roster.length) fail('Cette équipe est vide.');
     const ws = teamCapabilities(conversation.team_id);
-    const active = controllers.get(p.conversationId);
-    if (active) active.abort(); // one generation at a time per team conversation
     const signal = new AbortController();
-    controllers.set(p.conversationId, signal);
+    setController(controllers, p.conversationId, signal); // one generation at a time per team conversation
     const mention = isString(p?.mention) && roster.includes(p.mention) ? p.mention : null;
     // Workspace and virtual-machine intros ride with the very first user
     // message of the conversation.
@@ -2777,11 +2919,11 @@ app.whenReady().then(() => {
       emit('chat:error', { id: p.conversationId, error: String(e instanceof Error ? e.message : e) });
       throw e;
     } finally {
-      controllers.delete(p.conversationId);
+      releaseController(controllers, p.conversationId, signal);
     }
   });
 
-  register('teamchat:stop', (p: any) => { controllers.get(p?.id)?.abort(); return true; });
+  register('teamchat:stop', (p: any) => { abortController(controllers, p?.id); return true; });
 
   register('mission:start', async (p: any) => {
     const team = d.prepare('SELECT * FROM teams WHERE id=?').get(p.teamId) as any;
@@ -2789,7 +2931,8 @@ app.whenReady().then(() => {
     const ids = JSON.parse(team.agent_ids) as string[];
     if (!ids.length) fail('L’équipe est vide.');
     const id = randomUUID();
-    controllers.set(id, new AbortController());
+    const missionController = new AbortController();
+    setController(controllers, id, missionController);
     logEvent('mission', 'start', { missionId: id, teamId: p.teamId, task: p.task });
     emit('mission:started', { missionId: id });
     d.prepare('INSERT INTO missions VALUES(?,?,?,?,?,?)').run(id, p.teamId, p.task.trim(), 'running', '', new Date().toISOString());
@@ -2845,12 +2988,12 @@ app.whenReady().then(() => {
       d.prepare('UPDATE missions SET status=? WHERE id=?').run('failed', id);
       throw e;
     } finally {
-      controllers.delete(id);
+      releaseController(controllers, id, missionController);
     }
   });
 
   register('mission:stop', (p: any) => {
-    controllers.get(p.id)?.abort();
+    abortController(controllers, p.id);
     d.prepare('UPDATE missions SET status=? WHERE id=?').run('cancelled', p.id);
     return true;
   });

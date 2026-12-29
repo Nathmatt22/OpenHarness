@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -36,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.openharness.mobile.BuildConfig
@@ -52,6 +55,91 @@ import io.openharness.mobile.ui.theme.shape
 import io.openharness.mobile.ui.theme.circleShape
 
 @Composable
+private fun settingsSections(vm: AppViewModel): List<Triple<String, String, String>> = listOf(
+    Triple("appearance", vm.t("set.appearance"), "sparkles"),
+    Triple("connections", vm.t("set.connections"), "settings"),
+    Triple("teams", vm.t("set.teams"), "users"),
+    Triple("integrations", vm.t("set.integrations"), "workflow"),
+    Triple("automations", vm.t("set.automations"), "clock"),
+    Triple("agents", vm.t("set.agents"), "edit"),
+    Triple("feedback", vm.t("feedback.title"), "chat"),
+    Triple("update", vm.t("set.update"), "globe")
+)
+
+/**
+ * Settings navigation in the main drawer: same sidebar style as the main
+ * navigation, with Back first and one section at a time.
+ */
+@Composable
+fun SettingsSidebar(state: UiState, vm: AppViewModel, close: () -> Unit) {
+    val tokens = LocalTokens.current
+    val activeSection = state.settingsSection.ifEmpty { "appearance" }
+    Column(
+        Modifier
+            .fillMaxHeight()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 12.dp, vertical = 16.dp)
+    ) {
+        BrandBlock(tokens)
+        Spacer(Modifier.height(14.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(tokens.shape(if (tokens.material) 20.dp else 8.dp))
+                .background(tokens.surface2)
+                .clickable { vm.backFromSettings(); close() }
+                .padding(horizontal = 10.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("←", color = tokens.accent, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+            Spacer(Modifier.width(8.dp))
+            Text(vm.t("set.back"), color = tokens.accent, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+        }
+        Spacer(Modifier.height(14.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                HarnessIcons.of("settings"), contentDescription = null,
+                tint = tokens.text2, modifier = Modifier.size(18.dp)
+            )
+            Spacer(Modifier.width(10.dp))
+            Text(
+                vm.t("set.title"), color = tokens.text, fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(tokens.line))
+        Spacer(Modifier.height(8.dp))
+        settingsSections(vm).forEach { (id, label, icon) ->
+            val active = activeSection == id
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 1.dp)
+                    .clip(tokens.shape(if (tokens.material) 20.dp else 8.dp))
+                    .background(if (active) tokens.accentSoft else Color.Transparent)
+                    .clickable { vm.setSettingsSection(id); close() }
+                    .padding(horizontal = 10.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    HarnessIcons.of(icon), contentDescription = null,
+                    tint = if (active) tokens.accent else tokens.text3,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    label,
+                    color = if (active) tokens.accent else tokens.text2,
+                    fontSize = 15.sp, fontWeight = FontWeight.Medium
+                )
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+    }
+}
+
+@Composable
 fun SettingsScreen(
     state: UiState,
     vm: AppViewModel,
@@ -61,20 +149,16 @@ fun SettingsScreen(
 ) {
     val tokens = LocalTokens.current
     val scroll = rememberScrollState()
+    val section = state.settingsSection.ifEmpty { "appearance" }
 
     Column(
         Modifier
-            .fillMaxWidth()
+            .fillMaxSize()
+            .background(tokens.bg)
             .verticalScroll(scroll)
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Column {
-            PageTitle(vm.t("set.title"), tokens)
-            Spacer(Modifier.height(3.dp))
-            Caption(vm.t("set.lede"), tokens)
-        }
-
         if (state.notice.isNotEmpty()) {
             val positive = state.notice.startsWith("✓")
             Box(
@@ -95,27 +179,21 @@ fun SettingsScreen(
             }
         }
 
-        UpdateCard(state, vm)
-
-        LanguageCard(state, vm)
-
-        ThemeCard(state, vm)
-
-        AutoModelCard(state, vm)
-
-        ConnectionCard(state, vm)
-
-        IntegrationsCard(state, vm)
-
-        AutomationsCard(state, vm)
-
-        TeamsCard(state, vm, newTeamFolders, onNewTeamFolders, onPickFolder)
-
-        AgentsCard(state, vm)
-
-        FeedbackCard(state, vm)
-
-        Spacer(Modifier.height(24.dp))
+        when (section) {
+            "appearance" -> {
+                LanguageCard(state, vm)
+                ThemeCard(state, vm)
+                AutoModelCard(state, vm)
+            }
+            "connections" -> ConnectionCard(state, vm)
+            "teams" -> TeamsCard(state, vm, newTeamFolders, onNewTeamFolders, onPickFolder)
+            "integrations" -> IntegrationsCard(state, vm)
+            "automations" -> AutomationsCard(state, vm)
+            "agents" -> AgentsCard(state, vm)
+            "feedback" -> FeedbackCard(state, vm)
+            "update" -> UpdateCard(state, vm)
+        }
+        Spacer(Modifier.height(20.dp))
     }
 }
 
@@ -499,11 +577,25 @@ private fun ConnectionCard(state: UiState, vm: AppViewModel) {
     val tokens = LocalTokens.current
     var name by remember { mutableStateOf("") }
     var type by remember { mutableStateOf("claude") }
-    var model by remember { mutableStateOf("") }
     var baseUrl by remember { mutableStateOf("") }
     var apiKey by remember { mutableStateOf("") }
+    // A provider can hold several models; the first one is its default.
+    var models by remember { mutableStateOf(listOf<String>()) }
+    var modelDraft by remember { mutableStateOf("") }
     // Editing an existing row prefills the form; saving then updates in place.
     var editingId by remember { mutableStateOf<String?>(null) }
+
+    fun addModels(raw: String) {
+        val parts = raw.split(",", "\n").map { it.trim() }.filter { it.isNotEmpty() }
+        if (parts.isEmpty()) return
+        models = (models + parts).distinct().take(100)
+        modelDraft = ""
+    }
+
+    fun resetForm() {
+        editingId = null
+        name = ""; type = "claude"; baseUrl = ""; apiKey = ""; models = emptyList(); modelDraft = ""
+    }
 
     HarnessCard(tokens) {
         SectionHeader(vm.t("set.connections"), tokens)
@@ -519,25 +611,86 @@ private fun ConnectionCard(state: UiState, vm: AppViewModel) {
                 HarnessButton(
                     label, tokens,
                     primary = type == value,
-                    onClick = { type = value },
+                    onClick = {
+                        type = value
+                        if (value == "custom") {
+                            // OpenAI-compatible endpoint: editable prefilled defaults.
+                            if (baseUrl.isBlank()) baseUrl = "http://localhost:11434/v1"
+                            if (models.isEmpty()) {
+                                models = listOf("llama3.2")
+                                modelDraft = ""
+                            }
+                        } else {
+                            baseUrl = ""
+                        }
+                    },
                     modifier = Modifier.weight(1f)
                 )
             }
         }
 
         Text(
-            "Claude : https://api.anthropic.com/v1/messages\nOpenAI : https://api.openai.com/v1/chat/completions\n" +
-                vm.t("set.customUrlHint") + " http://localhost:11434/v1)",
+            if (type == "custom") {
+                vm.t("set.customNote") + "\n" + vm.t("set.customUrlHint") + " http://localhost:11434/v1)"
+            } else {
+                "Claude : https://api.anthropic.com/v1/messages\nOpenAI : https://api.openai.com/v1/chat/completions"
+            },
             color = tokens.text3, fontSize = 10.5.sp, lineHeight = 15.sp
         )
         Spacer(Modifier.height(10.dp))
 
         if (type == "custom") {
-            Field(baseUrl, { baseUrl = it }, vm.t("set.baseUrl"), vm, "http://localhost:11434/v1")
+            Field(baseUrl, { baseUrl = it }, vm.t("set.baseUrl") + " " + vm.t("set.baseUrlEditable"), vm, "http://localhost:11434/v1")
             Spacer(Modifier.height(8.dp))
         }
-        Field(model, { model = it }, vm.t("set.modelId"), vm, "claude-3-5-sonnet-latest")
-        Spacer(Modifier.height(8.dp))
+
+        Caption(vm.t("set.models"), tokens)
+        Spacer(Modifier.height(2.dp))
+        Caption(vm.t("set.modelsSub"), tokens)
+        Spacer(Modifier.height(6.dp))
+        models.forEachIndexed { index, item ->
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 2.dp)
+                    .clip(tokens.shape(if (tokens.material) 18.dp else 7.dp))
+                    .background(if (index == 0) tokens.accentSoft else tokens.surface2)
+                    .padding(start = 10.dp, end = 2.dp, top = 4.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    item + if (index == 0) "  ·  " + vm.t("set.modelDefaultTag") else "",
+                    color = if (index == 0) tokens.accent else tokens.text, fontSize = 12.sp,
+                    maxLines = 1, modifier = Modifier.weight(1f)
+                )
+                if (index != 0) {
+                    Text(
+                        vm.t("set.modelDefault"), color = tokens.text3, fontSize = 10.sp,
+                        modifier = Modifier
+                            .clickable { models = listOf(item) + models.filter { it != item } }
+                            .padding(horizontal = 6.dp, vertical = 4.dp)
+                    )
+                }
+                Text(
+                    "×", color = tokens.text3, fontSize = 15.sp,
+                    modifier = Modifier
+                        .clickable { models = models.filter { it != item } }
+                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                )
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.weight(1f)) {
+                Field(modelDraft, { modelDraft = it }, "", vm, vm.t("set.modelPlaceholder"))
+            }
+            HarnessButton(
+                vm.t("set.modelAdd"), tokens,
+                onClick = { addModels(modelDraft) }
+            )
+        }
+
+        Spacer(Modifier.height(10.dp))
         Field(
             apiKey, { apiKey = it }, vm.t("set.apiKey"), vm,
             if (editingId != null) vm.t("set.apiKeyKeep") else vm.t("set.apiKeyPlaceholder"),
@@ -545,14 +698,15 @@ private fun ConnectionCard(state: UiState, vm: AppViewModel) {
         )
 
         Spacer(Modifier.height(12.dp))
+        val pending = modelDraft.trim().split(",", "\n").map { it.trim() }.filter { it.isNotEmpty() }
+        val allModels = (models + pending).distinct()
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             HarnessButton(
                 if (editingId != null) vm.t("set.updateConnection") else vm.t("set.saveConnection"),
                 tokens, primary = true,
                 onClick = {
-                    vm.saveConnection(name, type, baseUrl, model, apiKey, editingId)
-                    editingId = null
-                    name = ""; model = ""; baseUrl = ""; apiKey = ""
+                    vm.saveConnection(name, type, baseUrl, allModels.firstOrNull().orEmpty(), apiKey, editingId, allModels)
+                    resetForm()
                 },
                 modifier = Modifier.weight(1f)
             )
@@ -561,7 +715,8 @@ private fun ConnectionCard(state: UiState, vm: AppViewModel) {
                 onClick = {
                     vm.testConnection(
                         AppViewModel.TestPayload(
-                            key = "form", type = type, baseUrl = baseUrl, apiKey = apiKey, model = model
+                            key = "form", type = type, baseUrl = baseUrl, apiKey = apiKey,
+                            model = allModels.firstOrNull().orEmpty()
                         )
                     )
                 },
@@ -572,10 +727,7 @@ private fun ConnectionCard(state: UiState, vm: AppViewModel) {
             Spacer(Modifier.height(8.dp))
             HarnessButton(
                 vm.t("set.cancel"), tokens,
-                onClick = {
-                    editingId = null
-                    name = ""; type = "claude"; model = ""; baseUrl = ""; apiKey = ""
-                },
+                onClick = { resetForm() },
                 modifier = Modifier.fillMaxWidth()
             )
         }
@@ -591,7 +743,8 @@ private fun ConnectionCard(state: UiState, vm: AppViewModel) {
                 name = connection.name
                 type = connection.type
                 baseUrl = connection.baseUrl
-                model = connection.model
+                models = connection.modelList()
+                modelDraft = ""
                 apiKey = ""
             })
         }
@@ -620,7 +773,7 @@ private fun ConnectionRow(
                 Pill(connection.type, tokens)
             }
             Text(
-                connection.model + if (connection.baseUrl.isNotEmpty()) " · ${connection.baseUrl}" else "",
+                connection.modelList().joinToString(" · ") + if (connection.baseUrl.isNotEmpty()) " · ${connection.baseUrl}" else "",
                 color = tokens.text3, fontSize = 11.sp
             )
         }

@@ -108,13 +108,14 @@ class RemoteClient(val host: String, val port: Int, val code: String) {
             if (payload.isNotEmpty()) out.write(payload)
             out.flush()
 
-            val raw = readAll(socket.getInputStream()).toString(Charsets.UTF_8)
-            val split = raw.indexOf("\r\n\r\n")
+            val raw = readAll(socket.getInputStream())
+            val split = headerEnd(raw)
             if (split < 0) throw IllegalStateException("Réponse illisible.")
-            val headPart = raw.substring(0, split)
+            val headPart = String(raw, 0, split, Charsets.ISO_8859_1)
             val status = headPart.substringBefore("\r\n").split(' ').getOrNull(1)?.toIntOrNull() ?: 0
-            var text = raw.substring(split + 4)
-            if (headPart.lowercase().contains("transfer-encoding: chunked")) text = dechunk(text)
+            var body = raw.copyOfRange(split + 4, raw.size)
+            if (headPart.lowercase().contains("transfer-encoding: chunked")) body = dechunk(body)
+            val text = String(body, Charsets.UTF_8)
             if (status !in 200..299) {
                 val reason = runCatching { JSONObject(text).optString("error") }.getOrNull()
                 throw IllegalStateException(reason?.takeIf { it.isNotBlank() } ?: "HTTP $status")
@@ -136,26 +137,34 @@ class RemoteClient(val host: String, val port: Int, val code: String) {
         return buffer.toByteArray()
     }
 
-    /** Our server answers with Content-Length, but a proxy may re-chunk. */
-    private fun dechunk(raw: String): String {
-        val out = StringBuilder()
-        var index = 0
-        while (index < raw.length) {
-            val lineEnd = raw.indexOf("\r\n", index)
-            if (lineEnd < 0) break
-            val size = raw.substring(index, lineEnd).trim().toIntOrNull(16) ?: break
-            if (size == 0) break
-            val start = lineEnd + 2
-            if (start + size > raw.length) break
-            out.append(raw, start, start + size)
-            index = start + size + 2
+    private fun headerEnd(raw: ByteArray): Int {
+        for (i in 0 until raw.size - 3) {
+            if (raw[i] == 13.toByte() && raw[i + 1] == 10.toByte() && raw[i + 2] == 13.toByte() && raw[i + 3] == 10.toByte()) return i
         }
-        return out.toString()
+        return -1
     }
 
     companion object {
         private const val TIMEOUT_MS = 6_000
         private const val MAX_RESPONSE = 4 * 1024 * 1024
+
+        /** Our server answers with Content-Length, but a proxy may re-chunk. Sizes are bytes. */
+        fun dechunk(raw: ByteArray): ByteArray {
+            val out = ByteArrayOutputStream()
+            var index = 0
+            while (index < raw.size) {
+                var lineEnd = index
+                while (lineEnd + 1 < raw.size && !(raw[lineEnd] == 13.toByte() && raw[lineEnd + 1] == 10.toByte())) lineEnd += 1
+                if (lineEnd + 1 >= raw.size) break
+                val size = String(raw, index, lineEnd - index, Charsets.ISO_8859_1).substringBefore(';').trim().toIntOrNull(16) ?: break
+                if (size <= 0) break
+                val start = lineEnd + 2
+                if (start + size > raw.size) break
+                out.write(raw, start, size)
+                index = start + size + 2
+            }
+            return out.toByteArray()
+        }
 
         /** "192.168.1.24", "192.168.1.24:8787" and full URLs all work. */
         fun parseTarget(raw: String): Pair<String, Int>? {

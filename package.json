@@ -1,7 +1,7 @@
 {
   "name": "openharness",
-  "version": "0.9.46",
   "private": true,
+  "version": "0.9.57",
   "description": "One Platform. Multiple AI Agents.",
   "main": "dist-electron/electron/main.js",
   "bin": {
@@ -82,7 +82,8 @@
     },
     "mac": {
       "target": "dmg",
-      "artifactName": "OpenHarness-${version}-${arch}.${ext}"
+      "artifactName": "OpenHarness-${version}-${arch}.${ext}",
+      "icon": "build/icon/512.png"
     }
   }
 }

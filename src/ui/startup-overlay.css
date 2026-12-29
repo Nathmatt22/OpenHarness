@@ -1,0 +1,201 @@
+/* OpenHarness · Le Pont — surcouche de démarrage (web / Electron)
+   Dépendances : aucune. Deux polices locales (OFL) dans ./fonts/.
+   Les timings sont appliqués par StartupOverlay.tsx (ou oh-startup.js pour la démo).
+   Le premier écran est identique au splash natif : fond Encre #0C0D11, rien d’autre. */
+
+@font-face {
+  font-family: "OpenHarness Display";
+  src: url("./fonts/NewsreaderDisplay-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: block;
+}
+@font-face {
+  font-family: "OpenHarness Display";
+  src: url("./fonts/NewsreaderDisplay-Italic.woff2") format("woff2");
+  font-weight: 400;
+  font-style: italic;
+  font-display: block;
+}
+
+.oh-startup {
+  --oh-icon: 146px;
+  --oh-word: 42px;
+  --oh-word-mt: 26px;
+  --oh-tag: 12.5px;
+  --oh-tag-mt: 13px;
+  --oh-pad-bottom: 12px;
+  --oh-background: #0C0D11;
+  --oh-sans: "Avenir Next", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+
+  position: absolute;
+  inset: 0;
+  z-index: 200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: var(--oh-background);
+  color: #FFFFFF;
+  font-family: var(--oh-sans);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  user-select: none;
+  touch-action: none;
+  opacity: 1;
+}
+
+.oh-startup--desktop {
+  --oh-icon: 146px;
+  --oh-word: 42px;
+  --oh-word-mt: 26px;
+  --oh-tag: 12.5px;
+  --oh-tag-mt: 13px;
+  --oh-pad-bottom: 12px;
+}
+
+.oh-startup--phone {
+  --oh-icon: 112px;
+  --oh-word: 31px;
+  --oh-word-mt: 24px;
+  --oh-tag: 10.5px;
+  --oh-tag-mt: 11px;
+  --oh-pad-bottom: 0px;
+}
+
+/* Fenêtre étroite (Electron redimensionné ou petit écran) : mêmes valeurs que la variante téléphone. */
+@media (max-width: 420px) {
+  .oh-startup:not(.oh-startup--desktop) {
+    --oh-icon: 112px;
+    --oh-word: 31px;
+    --oh-word-mt: 24px;
+    --oh-tag: 10.5px;
+    --oh-tag-mt: 11px;
+    --oh-pad-bottom: 0px;
+  }
+}
+
+.oh-startup__lockup {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding-bottom: var(--oh-pad-bottom);
+}
+
+/* L’icône est masquée par défaut : le premier rendu est donc le fond Encre seul,
+   exactement comme le splash natif, avant même le premier tick JavaScript. */
+.oh-startup__icon {
+  display: block;
+  flex: none;
+  width: var(--oh-icon);
+  height: var(--oh-icon);
+  overflow: visible;
+  opacity: 0;
+  transform: scale(0.94);
+  will-change: transform, opacity;
+}
+
+.oh-startup__stem,
+.oh-startup__arch {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+}
+
+.oh-startup__halo {
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+  pointer-events: none;
+}
+
+.oh-startup__word {
+  display: flex;
+  align-items: baseline;
+  margin-top: var(--oh-word-mt);
+  padding-bottom: 3px;
+  white-space: nowrap;
+  font-family: "OpenHarness Display", "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  font-weight: 400;
+  font-size: var(--oh-word);
+  line-height: 1;
+  letter-spacing: 0;
+  font-synthesis: none;
+}
+
+.oh-startup__open,
+.oh-startup__harness {
+  display: inline-block;
+  opacity: 0;
+  will-change: transform, opacity;
+}
+
+.oh-startup__open {
+  color: #FFFFFF;
+  letter-spacing: -0.018em;
+  transform: translateY(10px);
+}
+
+/* « Harness » : italique monochrome, même blanc que « Open » sur Encre. */
+.oh-startup__harness {
+  font-style: italic;
+  letter-spacing: -0.012em;
+  padding: 0.05em 0.07em 0.08em 0.01em;
+  margin: -0.05em -0.07em -0.08em 0.023em;
+  color: #FFFFFF;
+  transform: translateY(10px);
+}
+
+.oh-startup__tagline {
+  margin: var(--oh-tag-mt) 0 0;
+  max-width: 230px;
+  font-family: var(--oh-sans);
+  font-size: var(--oh-tag);
+  font-weight: 500;
+  line-height: 1.5;
+  letter-spacing: 0.03em;
+  color: #FFFFFF;
+  opacity: 0;
+  transform: translateY(8px);
+  will-change: transform, opacity;
+}
+
+/* Mode « réduire les animations » : état final, sans tracé. */
+.oh-startup--reduced .oh-startup__icon {
+  opacity: 1;
+  transform: none;
+}
+.oh-startup--reduced .oh-startup__stem,
+.oh-startup--reduced .oh-startup__arch {
+  stroke-dashoffset: 0;
+}
+.oh-startup--reduced .oh-startup__halo {
+  opacity: 0;
+}
+.oh-startup--reduced .oh-startup__open,
+.oh-startup--reduced .oh-startup__harness,
+.oh-startup--reduced .oh-startup__tagline {
+  transform: none;
+}
+.oh-startup--reduced .oh-startup__open,
+.oh-startup--reduced .oh-startup__harness {
+  opacity: 1;
+}
+.oh-startup--reduced .oh-startup__tagline {
+  opacity: 0.62;
+}
+
+/* Fin de la surcouche : le parent retire le nœud après onFinished. */
+.oh-startup--done {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .oh-startup__icon,
+  .oh-startup__open,
+  .oh-startup__harness,
+  .oh-startup__tagline {
+    will-change: auto;
+  }
+}

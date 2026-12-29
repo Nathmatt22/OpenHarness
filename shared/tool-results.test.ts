@@ -28,6 +28,16 @@ describe('tool results', () => {
     expect(entries[2]).toMatchObject({ kind: 'web', ok: false });
   });
 
+  it('does not mark a successful result as failed when its URL or path contains error', () => {
+    const entries = parseToolResults(`${TOOL_RESULTS_PREFIX} (dossiers assignés) :
+WEB_CONTENT https://exemple.org/error-handling
+Guide des erreurs HTTP
+
+FILE_CONTENT /projet/error.log
+journal`);
+    expect(entries.map((entry) => entry.ok)).toEqual([true, true]);
+  });
+
   it('keeps the internal continuation line out of every body', () => {
     for (const entry of parseToolResults(stored)) expect(entry.body).not.toContain('Continue à partir');
   });
@@ -35,5 +45,10 @@ describe('tool results', () => {
   it('strips action markers from a draft answer', () => {
     expect(stripActionLines('Je vérifie.\nWEB_READ: https://exemple.org\nJe reviens.'))
       .toBe('Je vérifie.\n\nJe reviens.');
+  });
+
+  it('never strips marker-like lines inside a fenced code block', () => {
+    const code = 'Voici le code :\n```html\n<pre>\nRUN: npm test\nDELETE: ancien\n</pre>\n```\nTerminé.';
+    expect(stripActionLines(code)).toBe(code);
   });
 });

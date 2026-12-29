@@ -30,6 +30,17 @@ describe('history compaction', () => {
     expect(historyTokens(compacted.messages)).toBeLessThanOrEqual(400 + messageTokens(messages[2]) + messageTokens(messages[3]));
   });
 
+  it('never exceeds the budget when only the kept tail fits', () => {
+    const messages = [
+      user('a'.repeat(200)), assistant('b'.repeat(200)),
+      user('c'.repeat(200)), assistant('d'.repeat(200))
+    ];
+    const budget = messageTokens(messages[3]) + 10;
+    const compacted = compactHistory(messages, budget, 1);
+    expect(historyTokens(compacted.messages)).toBeLessThanOrEqual(budget);
+    expect(compacted.omitted).toBeGreaterThan(0);
+  });
+
   it('never separates a tool call from its result', () => {
     const messages = [
       user('ancien '.repeat(300)), assistant('x '.repeat(300)),

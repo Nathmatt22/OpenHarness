@@ -7,6 +7,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,6 +38,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,15 +57,17 @@ import io.openharness.mobile.ui.BrandBlock
 import io.openharness.mobile.ui.ChatScreen
 import io.openharness.mobile.ui.CodeScreen
 import io.openharness.mobile.ui.ClaudeSidebar
-import io.openharness.mobile.ui.ClaudeTopbar
 import io.openharness.mobile.ui.Eyebrow
 import io.openharness.mobile.ui.GptSidebar
-import io.openharness.mobile.ui.GptTopbar
 import io.openharness.mobile.ui.HarnessButton
 import io.openharness.mobile.ui.HarnessIcons
+import io.openharness.mobile.ui.HarnessMenuButton
+import io.openharness.mobile.ui.HarnessNavIconButton
 import io.openharness.mobile.ui.RemoteScreen
 import io.openharness.mobile.ui.Screen
 import io.openharness.mobile.ui.SettingsScreen
+import io.openharness.mobile.ui.SettingsSidebar
+import io.openharness.mobile.ui.StartupOverlay
 import io.openharness.mobile.ui.StudyScreen
 import io.openharness.mobile.ui.TeamScreen
 import io.openharness.mobile.ui.theme.HarnessTheme
@@ -131,6 +135,11 @@ private fun HarnessApp(vm: AppViewModel = viewModel()) {
         }
 
         val close: () -> Unit = { scope.launch { drawer.close() }; Unit }
+        val openMenu: () -> Unit = { scope.launch { drawer.open() }; Unit }
+        // Le Pont startup overlay: once per cold start, not on rotation.
+        var showStartup by rememberSaveable { mutableStateOf(true) }
+        var appReady by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) { appReady = true }
 
         LaunchedEffect(state.drawerOpen) {
             if (state.drawerOpen) drawer.open() else drawer.close()
@@ -139,6 +148,7 @@ private fun HarnessApp(vm: AppViewModel = viewModel()) {
             vm.setDrawerOpen(drawer.currentValue == DrawerValue.Open)
         }
 
+        Box(Modifier.fillMaxSize()) {
         ModalNavigationDrawer(
             drawerState = drawer,
             gesturesEnabled = true,
@@ -148,68 +158,70 @@ private fun HarnessApp(vm: AppViewModel = viewModel()) {
                     drawerContentColor = tokens.text,
                     modifier = Modifier.width(304.dp)
                 ) {
-                    when (state.theme) {
-                        ThemeStyle.CLAUDE -> ClaudeSidebar(state, vm, close)
-                        ThemeStyle.GPT -> GptSidebar(state, vm, close)
-                        ThemeStyle.HARNESS, ThemeStyle.MATERIAL, ThemeStyle.CLI -> Sidebar(state, vm, close)
+                    // Settings uses the very same sidebar as the main navigation,
+                    // with Back and the settings sections inside it.
+                    if (state.screen == Screen.SETTINGS) {
+                        SettingsSidebar(state, vm, close)
+                    } else {
+                        when (state.theme) {
+                            ThemeStyle.CLAUDE -> ClaudeSidebar(state, vm, close)
+                            ThemeStyle.GPT -> GptSidebar(state, vm, close)
+                            ThemeStyle.HARNESS, ThemeStyle.MATERIAL, ThemeStyle.CLI -> Sidebar(state, vm, close)
+                        }
                     }
                 }
             }
         ) {
-            Column(Modifier.fillMaxSize().background(tokens.bg)) {
-                when (state.theme) {
-                    ThemeStyle.CLAUDE -> ClaudeTopbar(
-                        state, vm,
-                        onMenu = { scope.launch { drawer.open() } },
-                        onNewChat = { vm.newChat() }
-                    )
-                    ThemeStyle.GPT -> GptTopbar(
-                        state, vm,
-                        onMenu = { scope.launch { drawer.open() } },
-                        onNewChat = { vm.newChat() }
-                    )
-                    ThemeStyle.HARNESS, ThemeStyle.MATERIAL, ThemeStyle.CLI -> Topbar(state, vm, onMenu = { scope.launch { drawer.open() } })
-                }
-                Box(Modifier.fillMaxWidth().weight(1f)) {
-                    when (state.screen) {
-                        Screen.CHAT -> ChatScreen(state, vm)
-                        Screen.CODE -> CodeScreen(state, vm, onPickFolder = {
-                            pendingCodeFolder = true
-                            folderPicker.launch(null)
-                        })
-                        Screen.STUDY -> StudyScreen(state, vm)
-                        Screen.TEAM -> TeamScreen(state, vm)
-                        Screen.REMOTE -> RemoteScreen(state, vm)
-                        Screen.SETTINGS -> SettingsScreen(
-                            state = state,
-                            vm = vm,
-                            newTeamFolders = pendingFolders,
-                            onNewTeamFolders = { pendingFolders = it },
-                            onPickFolder = { teamId ->
-                                pendingTeamId = teamId
+            Box(Modifier.fillMaxSize().background(tokens.bg)) {
+                Column(Modifier.fillMaxSize()) {
+                    // Chat keeps its menu button inside the agent row; the other
+                    // screens get the same three-line button in a slim header row.
+                    if (state.screen != Screen.CHAT) {
+                        ScreenHeader(state, vm, onMenu = openMenu)
+                    }
+                    Box(Modifier.fillMaxWidth().weight(1f)) {
+                        when (state.screen) {
+                            Screen.CHAT -> ChatScreen(state, vm, onMenu = openMenu)
+                            Screen.CODE -> CodeScreen(state, vm, onPickFolder = {
+                                pendingCodeFolder = true
                                 folderPicker.launch(null)
-                            }
-                        )
+                            })
+                            Screen.STUDY -> StudyScreen(state, vm)
+                            Screen.TEAM -> TeamScreen(state, vm)
+                            Screen.REMOTE -> RemoteScreen(state, vm)
+                            Screen.SETTINGS -> SettingsScreen(
+                                state = state,
+                                vm = vm,
+                                newTeamFolders = pendingFolders,
+                                onNewTeamFolders = { pendingFolders = it },
+                                onPickFolder = { teamId ->
+                                    pendingTeamId = teamId
+                                    folderPicker.launch(null)
+                                }
+                            )
+                        }
                     }
                 }
             }
         }
+        if (showStartup) {
+            StartupOverlay(appReady = appReady, onFinished = { showStartup = false })
+        }
+        }
     }
 }
 
-/** Compact header: menu, page title with its context, then the screen actions. */
+/** Slim header for non-chat screens: three-line menu, title, settings/back action. */
 @Composable
-private fun Topbar(state: io.openharness.mobile.ui.UiState, vm: AppViewModel, onMenu: () -> Unit) {
+private fun ScreenHeader(state: io.openharness.mobile.ui.UiState, vm: AppViewModel, onMenu: () -> Unit) {
     val tokens = LocalTokens.current
-    val agent = state.data.agents.firstOrNull { it.id == state.agentId }
-    val connection = state.data.connections.firstOrNull()
     val title = when (state.screen) {
         Screen.SETTINGS -> vm.t("top.settings")
         Screen.STUDY -> vm.t("study.pageTitle")
         Screen.CODE -> vm.t("code.pageTitle")
         Screen.TEAM -> vm.t("top.team")
         Screen.REMOTE -> vm.t("top.remote")
-        else -> if (state.teamMode) vm.t("tchat.title") else agent?.name ?: "OpenHarness"
+        else -> "OpenHarness"
     }
     val subtitle = when (state.screen) {
         Screen.SETTINGS -> vm.t("set.lede")
@@ -217,69 +229,41 @@ private fun Topbar(state: io.openharness.mobile.ui.UiState, vm: AppViewModel, on
         Screen.CODE -> state.codeProjects.firstOrNull { it.id == state.activeCodeProjectId }?.name ?: vm.t("code.pageSub")
         Screen.TEAM -> vm.t("team.eyebrow")
         Screen.REMOTE -> vm.t("top.remote")
-        else -> connection?.let { "${it.name} · ${it.model}" } ?: vm.t("top.noConnectionApi")
+        else -> ""
     }
-    val subtitleColor = when {
-        state.screen == Screen.CHAT && connection == null -> tokens.danger
-        else -> tokens.text3
-    }
-
-    Column(Modifier.fillMaxWidth().background(tokens.bg)) {
+    Box(Modifier.fillMaxWidth().background(tokens.bg)) {
         Row(
-            Modifier
-                .fillMaxWidth()
-                .height(56.dp)
-                .padding(horizontal = 6.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
-                Modifier
-                    .size(40.dp)
-                    .clip(if (tokens.material) tokens.circleShape else tokens.shape(10.dp))
-                    .clickable { onMenu() },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    HarnessIcons.of("layers"), contentDescription = vm.t("side.menu"),
-                    tint = tokens.text2, modifier = Modifier.size(20.dp)
-                )
-            }
-            Spacer(Modifier.width(4.dp))
-            Column(Modifier.weight(1f)) {
+            HarnessMenuButton(tokens, vm.t("side.menu"), onMenu)
+            Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
                 Text(
                     title, color = tokens.text, fontSize = 14.5.sp,
                     fontWeight = FontWeight.SemiBold, maxLines = 1
                 )
-                Text(
-                    subtitle, color = subtitleColor, fontSize = 10.sp,
-                    fontFamily = FontFamily.Monospace, maxLines = 1
-                )
-            }
-            if (state.screen == Screen.CHAT) {
-                Box(
-                    Modifier
-                        .size(40.dp)
-                        .clip(if (tokens.material) tokens.circleShape else tokens.shape(10.dp))
-                        .clickable { vm.newChat() },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        HarnessIcons.of("plus"), contentDescription = vm.t("chat.newChat"),
-                        tint = tokens.text2, modifier = Modifier.size(19.dp)
+                if (subtitle.isNotEmpty()) {
+                    Text(
+                        subtitle, color = tokens.text3, fontSize = 10.sp,
+                        fontFamily = FontFamily.Monospace, maxLines = 1
                     )
                 }
             }
-            Box(
-                Modifier
-                    .size(40.dp)
-                    .clip(if (tokens.material) tokens.circleShape else tokens.shape(10.dp))
-                    .clickable { vm.go(Screen.SETTINGS) },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    HarnessIcons.of("settings"), contentDescription = vm.t("side.settings"),
-                    tint = tokens.text2, modifier = Modifier.size(19.dp)
-                )
+            if (state.screen == Screen.SETTINGS) {
+                Row(
+                    modifier = Modifier
+                        .clip(tokens.shape(if (tokens.material) 20.dp else 10.dp))
+                        .clickable { vm.backFromSettings() }
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "← " + vm.t("set.back"), color = tokens.accent,
+                        fontSize = 12.5.sp, fontWeight = FontWeight.Medium
+                    )
+                }
+            } else {
+                HarnessNavIconButton("settings", tokens, vm.t("side.settings")) { vm.openSettings("appearance") }
             }
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(tokens.line))
@@ -332,45 +316,8 @@ private fun Sidebar(state: io.openharness.mobile.ui.UiState, vm: AppViewModel, c
         SideNavItem(vm.t("side.remote"), "globe", state.screen == Screen.REMOTE, tokens) {
             vm.go(Screen.REMOTE); close()
         }
-        SideNavItem(vm.t("side.connectionsNav"), "settings", state.screen == Screen.SETTINGS, tokens) {
-            vm.go(Screen.SETTINGS); close()
-        }
-
-        Spacer(Modifier.height(18.dp))
-        Eyebrow(vm.t("side.agents"), tokens)
-        Spacer(Modifier.height(6.dp))
-        state.data.agents.forEach { agent ->
-            val active = agent.id == state.agentId && !state.teamMode && state.screen == Screen.CHAT
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 1.dp)
-                    .clip(tokens.shape(if (tokens.material) 16.dp else 9.dp))
-                    .background(if (active) tokens.surface2 else Color.Transparent)
-                    .clickable { vm.selectAgent(agent.id); close() }
-                    .padding(horizontal = 10.dp, vertical = 9.dp)
-            ) {
-                Icon(
-                    HarnessIcons.of(agent.icon), contentDescription = null,
-                    tint = if (active) tokens.accent else tokens.text3,
-                    modifier = Modifier.size(15.dp)
-                )
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    agent.name,
-                    color = if (active) tokens.text else tokens.text2,
-                    fontSize = 13.sp,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 1
-                )
-                if (agent.custom == 1) {
-                    Text(
-                        vm.t("common.bespoke"), color = tokens.text3,
-                        fontSize = 8.5.sp, letterSpacing = 0.5.sp
-                    )
-                }
-            }
+        SideNavItem(vm.t("side.settings"), "settings", state.screen == Screen.SETTINGS, tokens) {
+            vm.openSettings("appearance"); close()
         }
 
         Spacer(Modifier.height(16.dp))
@@ -439,7 +386,9 @@ private fun Sidebar(state: io.openharness.mobile.ui.UiState, vm: AppViewModel, c
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 6.dp)
+                .clip(tokens.shape(if (tokens.material) 20.dp else 8.dp))
+                .clickable { vm.openSettings("connections"); close() }
+                .padding(horizontal = 10.dp, vertical = 8.dp)
         ) {
             Box(
                 Modifier

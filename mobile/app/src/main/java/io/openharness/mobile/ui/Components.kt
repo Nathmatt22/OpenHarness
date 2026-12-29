@@ -3,6 +3,10 @@ package io.openharness.mobile.ui
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -12,6 +16,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -34,19 +39,77 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.openharness.mobile.R
 import io.openharness.mobile.data.Attachment
 import io.openharness.mobile.ui.theme.Tokens
 import io.openharness.mobile.ui.theme.fontFamilyFor
 import io.openharness.mobile.ui.theme.shape
 import io.openharness.mobile.ui.theme.circleShape
+
+/** Three-line menu button shared by the chat agent row and every screen header. */
+@Composable
+fun HarnessMenuButton(
+    tokens: Tokens,
+    description: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .size(38.dp)
+            .clip(if (tokens.material) tokens.circleShape else tokens.shape(10.dp))
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = HarnessIcons.of("menu"),
+            contentDescription = description,
+            tint = tokens.text2,
+            modifier = Modifier.size(21.dp)
+        )
+    }
+}
+
+/** Small icon action used in the agent row and screen headers (settings, refresh…). */
+@Composable
+fun HarnessNavIconButton(
+    icon: String,
+    tokens: Tokens,
+    description: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = modifier
+            .size(38.dp)
+            .clip(if (tokens.material) tokens.circleShape else tokens.shape(10.dp))
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = HarnessIcons.of(icon),
+            contentDescription = description,
+            tint = tokens.text2,
+            modifier = Modifier.size(19.dp)
+        )
+    }
+}
 
 /**
  * Paperclip button shared by the three themes: “Photos” opens the gallery,
@@ -194,31 +257,59 @@ fun AttachmentNames(attachments: List<Attachment>, tokens: Tokens) {
 
 @Composable
 fun BrandMark(tokens: Tokens, size: Int = 34) {
+    // Le Pont monochrome sign, no tile: currentColor follows the light/dark theme.
     Box(
-        modifier = Modifier
-            .size(size.dp)
-            .clip(tokens.shape((size / 3.4).dp))
-            .background(tokens.accent),
+        modifier = Modifier.size(size.dp),
         contentAlignment = Alignment.Center
     ) {
-        Icon(
-            imageVector = HarnessIcons.logo,
-            contentDescription = "OpenHarness",
-            tint = tokens.accentInk,
-            modifier = Modifier.size((size * 0.55).dp)
-        )
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val u = this.size.minDimension / 512f
+            val ink = tokens.text
+            val stem = Stroke(width = 56f * u, cap = StrokeCap.Round)
+            drawLine(ink, Offset(180f * u, 112f * u), Offset(180f * u, 400f * u), strokeWidth = stem.width, cap = StrokeCap.Round)
+            drawLine(ink, Offset(332f * u, 112f * u), Offset(332f * u, 400f * u), strokeWidth = stem.width, cap = StrokeCap.Round)
+            val arch = Path().apply {
+                moveTo(180f * u, 288f * u)
+                quadraticBezierTo(256f * u, 196f * u, 332f * u, 288f * u)
+            }
+            drawPath(
+                path = arch,
+                color = ink,
+                style = Stroke(width = 48f * u, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            )
+        }
     }
 }
 
+/** Wordmark « OpenHarness » monochrome: Open roman, Harness italic, theme text colour. */
 @Composable
 fun BrandBlock(tokens: Tokens) {
-    Text(
-        "OpenHarness",
-        color = tokens.text,
-        fontSize = 21.sp,
-        fontWeight = FontWeight.Bold,
-        letterSpacing = (-0.4).sp
-    )
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            "Open",
+            style = TextStyle(
+                fontFamily = FontFamily(Font(R.font.oh_display_regular, FontWeight.Normal, FontStyle.Normal)),
+                fontWeight = FontWeight.Normal,
+                fontSize = 28.sp,
+                lineHeight = 28.sp,
+                letterSpacing = (-0.018f * 28f).sp,
+                color = tokens.text
+            ),
+            modifier = Modifier.alignByBaseline()
+        )
+        Text(
+            "Harness",
+            style = TextStyle(
+                fontFamily = FontFamily(Font(R.font.oh_display_italic, FontWeight.Normal, FontStyle.Italic)),
+                fontWeight = FontWeight.Normal,
+                fontSize = 28.sp,
+                lineHeight = 28.sp,
+                letterSpacing = (-0.012f * 28f).sp,
+                color = tokens.text
+            ),
+            modifier = Modifier.alignByBaseline().padding(start = 1.dp)
+        )
+    }
 }
 
 @Composable
@@ -297,12 +388,15 @@ fun HarnessButton(
     modifier: Modifier = Modifier
 ) {
     val tonal = tokens.material && !primary && tokens.secondaryContainer != Color.Unspecified
-    val background = when {
-        !enabled -> tokens.surface2
-        primary -> tokens.accent
-        tonal -> tokens.secondaryContainer
-        else -> tokens.surface
-    }
+    val background by animateColorAsState(
+        when {
+            !enabled -> tokens.surface2
+            primary -> tokens.accent
+            tonal -> tokens.secondaryContainer
+            else -> tokens.surface
+        },
+        tween(200), label = "btn-bg"
+    )
     val contentColor = when {
         primary -> tokens.accentInk
         tonal -> tokens.onSecondaryContainer
@@ -313,6 +407,7 @@ fun HarnessButton(
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
+            .animateContentSize(tween(220))
             .clip(shape)
             .background(background)
             .then(if (!primary && !tonal && enabled) Modifier.border(1.dp, tokens.line, shape) else Modifier)
@@ -341,6 +436,7 @@ fun HarnessCard(tokens: Tokens, modifier: Modifier = Modifier, content: @Composa
     val shape = tokens.shape(16.dp)
     Box(
         modifier = modifier
+            .animateContentSize(tween(240))
             .fillMaxWidth()
             .clip(shape)
             .background(tokens.surface)

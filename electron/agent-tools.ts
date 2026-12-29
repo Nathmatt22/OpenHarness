@@ -85,6 +85,7 @@ function walk(root: string, start: string, out: string[], limit: number): void {
   entries.sort((a, b) => a.name.localeCompare(b.name));
   for (const entry of entries) {
     if (out.length >= limit) return;
+    if (entry.isSymbolicLink()) continue;
     if (entry.name.startsWith('.') && entry.name !== '.env.example' && entry.name !== '.github') {
       // Dotfiles are hidden from automatic listing, but tools can still read them.
       if (entry.isDirectory()) continue;
@@ -393,7 +394,7 @@ export async function executeProjectTool(name: string, rawInput: unknown, ctx: P
         const count = before.split(oldString).length - 1;
         if (count === 0) throw new Error('old_string introuvable — relis le fichier et copie un extrait exact.');
         if (count > 1 && !input.replace_all) throw new Error(`old_string apparaît ${count} fois : ajoute du contexte ou passe replace_all=true.`);
-        const after = input.replace_all ? before.split(oldString).join(newString) : before.replace(oldString, newString);
+        const after = input.replace_all ? before.split(oldString).join(newString) : before.replace(oldString, () => newString);
         if (Buffer.byteLength(after, 'utf8') > MAX_WRITE_BYTES) throw new Error('Résultat trop volumineux.');
         ctx.onBeforeWrite?.(target);
         fs.writeFileSync(target, after, 'utf8');

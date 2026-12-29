@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 12+ native splash: plain Encre background, no icon, matching the
+         first frame of the Compose StartupOverlay. -->
+    <style name="Theme.OpenHarness" parent="android:Theme.Material.NoActionBar">
+        <item name="android:statusBarColor">#0C0D11</item>
+        <item name="android:navigationBarColor">#0C0D11</item>
+        <item name="android:windowBackground">#0C0D11</item>
+        <item name="android:windowSplashScreenBackground">#0C0D11</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@android:color/transparent</item>
+    </style>
+</resources>

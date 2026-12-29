@@ -51,6 +51,13 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x gradlew
 
+      - name: Check release keystore
+        run: |
+          test -f keystore/openharness-release.jks || {
+            echo "::error::Keystore de release manquant (mobile/keystore/openharness-release.jks)."
+            exit 1
+          }
+
       - name: Run unit tests
         run: ./gradlew --no-daemon --stacktrace testDebugUnitTest
 
@@ -75,24 +82,3 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-  release:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - name: Download APKs
-        uses: actions/download-artifact@v4
-        with:
-          name: OpenHarness-Android
-          path: apk
-      # The debug APK stays in the workflow artifacts only: it has another
-      # package name (.debug), so publishing it next to the release APK led
-      # users to install a copy that receives updates as a second app.
-      - name: Publish release APK on GitHub release
-        uses: softprops/action-gh-release@v2
-        with:
-          name: OpenHarness ${{ github.ref_name }}
-          generate_release_notes: true
-          files: apk/OpenHarness-release.apk

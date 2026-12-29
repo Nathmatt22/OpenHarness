@@ -257,3 +257,42 @@ describe('mission with assigned folder (E2E)', () => {
     expect(capturedBodies[1]).toContain('Code de sortie : 0');
   }, 30000);
 });
+
+describe('project checkpoints (E2E)', () => {
+  it('snapshots a WRITE before modifying the file and cleans checkpoints on delete', async () => {
+    const notes = path.join(wsDir, 'notes.txt');
+    const original = fs.readFileSync(notes, 'utf8');
+    await invoke('connection:save', { name: 'fake-cp', type: 'custom', baseUrl: serverUrl, model: 'fake-model' });
+    const agent = await invoke('agent:save', { name: 'Checkpoint', instructions: 'Tu écris.' }) as { id: string };
+    const conv = await invoke('conversation:create', { agentId: agent.id, projectPath: wsDir }) as { id: string };
+
+    turnScripts.length = 0;
+    turnScripts.push('WRITE: notes.txt | nouveau contenu', 'Terminé.');
+    turnIndex = 0;
+    await invoke('chat:send', { conversationId: conv.id, agentId: agent.id, content: 'Modifie notes' });
+    expect(fs.readFileSync(notes, 'utf8')).toBe('nouveau contenu');
+    const first = await invoke('checkpoints:list', { conversationId: conv.id }) as any[];
+    expect(first.length).toBeGreaterThan(0);
+    await invoke('checkpoints:revert', { id: first[0].id });
+    expect(fs.readFileSync(notes, 'utf8')).toBe(original);
+
+    turnScripts.length = 0;
+    turnScripts.push('WRITE: notes.txt | encore', 'Terminé.');
+    turnIndex = 0;
+    await invoke('chat:send', { conversationId: conv.id, agentId: agent.id, content: 'Encore' });
+    const saved = await invoke('checkpoints:list', { conversationId: conv.id }) as any[];
+    const checkpointId = saved[0].id;
+    await invoke('conversation:delete', { id: conv.id });
+
+    const Database = (await import('better-sqlite3')).default as unknown as new (file: string) => {
+      prepare: (sql: string) => { get: (...params: unknown[]) => any };
+      close: () => void;
+    };
+    const db = new Database(path.join(dataDir, 'openharness.sqlite'));
+    expect((db.prepare('SELECT COUNT(*) AS n FROM checkpoints WHERE conversation_id=?').get(conv.id) as any).n).toBe(0);
+    expect((db.prepare('SELECT COUNT(*) AS n FROM checkpoint_files WHERE checkpoint_id=?').get(checkpointId) as any).n).toBe(0);
+    expect((db.prepare('SELECT COUNT(*) AS n FROM agent_runs WHERE conversation_id=?').get(conv.id) as any).n).toBe(0);
+    db.close();
+    fs.writeFileSync(notes, original);
+  }, 30000);
+});

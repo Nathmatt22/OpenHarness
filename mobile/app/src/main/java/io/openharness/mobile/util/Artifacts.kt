@@ -31,6 +31,10 @@ sealed class MessagePart {
  * preview runs in an isolated WebView (see ui/ArtifactView.kt).
  */
 object Artifacts {
+    /** Above these limits the inline preview is deferred so a huge page never freezes the chat. */
+    const val AUTO_PREVIEW_MAX_LINES = 450
+    const val AUTO_PREVIEW_MAX_CHARS = 24_000
+
     private val artifactLangs = setOf("html", "htm", "svg", "ohdesign")
     private val widgetLang = "widget"
     private val fenceLine = Regex("^\\s*```([^\\s`]*)\\s*$")
@@ -105,6 +109,10 @@ object Artifacts {
         return parts
     }
 
+    /** Whether the inline card may render this artifact automatically in a WebView. */
+    fun shouldAutoPreview(part: MessagePart.Artifact, codeLines: Int = part.code.count { it == '\n' } + 1): Boolean =
+        !part.open && codeLines <= AUTO_PREVIEW_MAX_LINES && part.code.length <= AUTO_PREVIEW_MAX_CHARS
+
     /** Languages of the artifact fences in an answer, in reading order. */
     fun artifactLanguages(source: String): List<String> =
         extract(source).filterIsInstance<MessagePart.Artifact>().map { it.lang }
@@ -116,6 +124,9 @@ object Artifacts {
 
     /** Title from `<!-- title: … -->`, <title> or the first <h1>. */
     fun title(code: String): String {
+        // Titles live near the top (<!-- title -->, <title>, first <h1>); scan a
+        // bounded prefix so a huge streaming page does not rescan every token.
+        val sample = if (code.length > 16_000) code.substring(0, 16_000) else code
         fun strip(raw: String): String = raw
             .replace(Regex("<[^>]*>"), " ")
             .replace(Regex("&[a-zA-Z#0-9]+;"), " ")
@@ -124,11 +135,11 @@ object Artifacts {
             .take(80)
 
         Regex("<!--\\s*(?:title|titre)\\s*:\\s*([\\s\\S]*?)\\s*-->", RegexOption.IGNORE_CASE)
-            .find(code)?.let { return strip(it.groupValues[1]) }
+            .find(sample)?.let { return strip(it.groupValues[1]) }
         Regex("<title[^>]*>([\\s\\S]*?)</title>", RegexOption.IGNORE_CASE)
-            .find(code)?.let { return strip(it.groupValues[1]) }
+            .find(sample)?.let { return strip(it.groupValues[1]) }
         Regex("<h1[^>]*>([\\s\\S]*?)</h1>", RegexOption.IGNORE_CASE)
-            .find(code)?.let { return strip(it.groupValues[1]) }
+            .find(sample)?.let { return strip(it.groupValues[1]) }
         return ""
     }
 

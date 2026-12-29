@@ -291,6 +291,8 @@ export interface StreamOptions {
   /** Ask the model to reason before answering (extended thinking / reasoning effort). */
   think?: boolean;
   timeoutMs?: number;
+  /** Provider stop reason (`length` / `max_tokens` means the answer was cut). */
+  onFinish?: (reason: string) => void;
 }
 
 /**
@@ -370,6 +372,7 @@ export async function* streamChatEvents(
   let reported = false;
   let outputChars = 0;
   let responseText = '';
+  let finishReason = '';
   let streamError: unknown;
   const report = (estimated: boolean): TokenUsage => {
     const promptChars = messages.reduce((sum, message) => sum + messageText(message).length, 0);
@@ -403,9 +406,9 @@ export async function* streamChatEvents(
         yield* emitTools();
         return;
       }
-      try {
-        const parsed = JSON.parse(frame.data);
-        if (isClaude) {
+      let parsed: any;
+      try { parsed = JSON.parse(frame.data); } catch { continue; }
+      if (isClaude) {
           const usage = parsed.type === 'message_start' ? parsed.message?.usage
             : parsed.type === 'message_delta' ? parsed.usage : undefined;
           if (usage) {
@@ -416,6 +419,9 @@ export async function* streamChatEvents(
             }
             if (typeof usage.output_tokens === 'number') output = usage.output_tokens;
             reported = true;
+          }
+          if (parsed.type === 'message_delta' && typeof parsed.delta?.stop_reason === 'string') {
+            finishReason = parsed.delta.stop_reason;
           }
           if (parsed.type === 'content_block_start' && parsed.content_block?.type === 'tool_use') {
             anthropicTools.set(Number(parsed.index) || 0, {
@@ -443,6 +449,9 @@ export async function* streamChatEvents(
             if (typeof parsed.usage.completion_tokens === 'number') output = parsed.usage.completion_tokens;
             reported = true;
           }
+          if (typeof parsed.choices?.[0]?.finish_reason === 'string' && parsed.choices[0].finish_reason) {
+            finishReason = parsed.choices[0].finish_reason;
+          }
           const calls = parsed.choices?.[0]?.delta?.tool_calls;
           if (Array.isArray(calls)) {
             for (const call of calls) {
@@ -468,10 +477,7 @@ export async function* streamChatEvents(
             yield { type: 'text', text };
           }
         }
-        if (parsed.error?.message) fail(String(parsed.error.message));
-      } catch (e) {
-        if (e instanceof TypeError) throw e;
-      }
+      if (parsed.error?.message) fail(String(parsed.error.message));
     }
     yield* emitTools();
   } catch (error) {
@@ -483,6 +489,7 @@ export async function* streamChatEvents(
   } finally {
     clearTimeout(timer);
     signal.removeEventListener('abort', onAbort);
+    try { if (finishReason && !streamError) opts.onFinish?.(finishReason); } catch { /* listener must not break streaming */ }
     // Always hand back a number, flagged when part of it had to be estimated.
     const usage = report(!reported || !input || !output);
     if (streamError !== undefined) {

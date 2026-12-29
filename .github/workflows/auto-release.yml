@@ -43,10 +43,19 @@ jobs:
 
       - name: Skip when this push already bumps the version
         id: check
+        env:
+          BEFORE: ${{ github.event.before }}
         run: |
           set -euo pipefail
-          if git rev-parse -q --verify HEAD^ >/dev/null \
+          bumped=false
+          if [ -n "$BEFORE" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ] \
+            && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            if git diff "$BEFORE" HEAD -- package.json | grep -qE '^[-+][[:space:]]+"version"'; then bumped=true; fi
+          elif git rev-parse -q --verify HEAD^ >/dev/null \
             && git diff HEAD^ HEAD -- package.json | grep -qE '^[-+][[:space:]]+"version"'; then
+            bumped=true
+          fi
+          if [ "$bumped" = true ]; then
             echo "skip=true" >> "$GITHUB_OUTPUT"
             echo "package.json was bumped in this push: release.yml publishes it."
           else

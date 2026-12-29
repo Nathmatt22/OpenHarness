@@ -439,7 +439,7 @@ private fun CodeWorkspace(state: UiState, vm: AppViewModel, project: CodeProject
         Box(Modifier.fillMaxWidth().weight(1f)) {
             // The same chat as the other screens: it reads the project from the
             // open conversation and shows the code context to the agent.
-            ChatScreen(state, vm)
+            ChatScreen(state, vm, showNavRow = false)
         }
     }
 }

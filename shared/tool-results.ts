@@ -67,7 +67,7 @@ export function parseToolResults(content: string): ToolEntry[] {
       tag: current.tag,
       detail: current.detail,
       body: text,
-      ok: !/impossible|refus[ée]|échec|error/i.test(current.detail)
+      ok: !/(?:^|—\s*)(?:impossible|refus[ée]|échec|error)\b/i.test(current.detail)
     });
   };
   for (const line of body.split('\n')) {
@@ -83,13 +83,28 @@ export function parseToolResults(content: string): ToolEntry[] {
   return entries;
 }
 
-/** Full-line action markers an agent writes to request work. */
-const ACTION_LINE = /^[ \t]*(WEB_SEARCH|WEB_READ|MTOOL|MSKILL|VM_[A-Z_]+|READ|WRITE|DELETE|MKDIR|RUN_WAIT|RUN)[ \t]*[:：].*$/gim;
+/**
+ * Blank out fenced code blocks (``` … ```) so code the model writes is never
+ * mistaken for action markers or stripped from the visible answer. Fence lines
+ * themselves are kept.
+ */
+export function maskFencedCode(content: string): string {
+  let fenced = false;
+  return String(content ?? '').split('\n').map((line) => {
+    if (/^\s*```/.test(line)) { fenced = !fenced; return line; }
+    return fenced ? '' : line;
+  }).join('\n');
+}
 
 /** The model's own words in a round, without the action markers it emitted. */
 export function stripActionLines(content: string): string {
-  return String(content ?? '')
-    .replace(ACTION_LINE, '')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
+  const source = String(content ?? '');
+  let fenced = false;
+  const kept = source.split('\n').flatMap((line) => {
+    if (/^\s*```/.test(line)) { fenced = !fenced; return [line]; }
+    if (fenced) return [line];
+    return /^[ \t]*(WEB_SEARCH|WEB_READ|MTOOL|MSKILL|VM_[A-Z_]+|READ|WRITE|DELETE|MKDIR|RUN_WAIT|RUN)[ \t]*[:：].*$/i.test(line)
+      ? [''] : [line];
+  });
+  return kept.join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }

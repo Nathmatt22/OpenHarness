@@ -20,6 +20,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 
 const VERSION = '0.1.0';
 const MAX_TOOL_CALLS = 48;
@@ -105,17 +106,17 @@ function projectRoot(value) {
   return fs.realpathSync.native(target);
 }
 
-function resolveConfig(options) {
+export function resolveConfig(options) {
   const env = process.env;
   const requested = String(options.connection || env.OPENHARNESS_CONNECTION || '').toLowerCase();
   const connection = requested || (env.OPENAI_API_KEY ? 'openai' : env.ANTHROPIC_API_KEY ? 'claude' : 'openai');
   if (!['openai', 'claude', 'custom'].includes(connection)) {
     throw new UsageError(`Connexion inconnue : ${connection} (openai, claude ou custom).`);
   }
-  const key = connection === 'claude'
+  const key = (connection === 'claude'
     ? env.ANTHROPIC_API_KEY || env.OPENHARNESS_API_KEY
-    : env.OPENAI_API_KEY || env.OPENHARNESS_API_KEY;
-  if (!key) {
+    : env.OPENAI_API_KEY || env.OPENHARNESS_API_KEY) || '';
+  if (!key && connection !== 'custom') {
     throw new UsageError(`Clé API manquante : définissez ${connection === 'claude' ? 'ANTHROPIC_API_KEY' : 'OPENAI_API_KEY'} ou OPENHARNESS_API_KEY.`);
   }
   const explicitBase = options.baseUrl || env.OPENHARNESS_BASE_URL
@@ -241,6 +242,26 @@ function listDirTool(root, args) {
   return `${path.relative(root, absolute) || '.'}\n${entries.join('\n') || '(vide)'}`;
 }
 
+export function requestHeaders(connection, key) {
+  if (connection === 'claude') {
+    const headers = { 'anthropic-version': '2023-06-01' };
+    if (key) headers['x-api-key'] = key;
+    return headers;
+  }
+  return key ? { authorization: `Bearer ${key}` } : {};
+}
+
+/** Environment for the shell tool: never leak API keys, tokens or secrets. */
+export function buildChildEnv(env = process.env) {
+  const sensitive = /(?:^|_)(?:API_?KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIALS?)(?:_|$)/i;
+  const output = {};
+  for (const [name, value] of Object.entries(env)) {
+    if (typeof value !== 'string' || sensitive.test(name)) continue;
+    output[name] = value;
+  }
+  return output;
+}
+
 function grepTool(root, args) {
   const pattern = String(args.pattern ?? '');
   if (!pattern || pattern.length > 300) throw new Error('pattern requis (300 caractères max).');
@@ -253,6 +274,7 @@ function grepTool(root, args) {
   const matches = [];
   for (const file of files) {
     if (matches.length >= 100) break;
+    try { if (fs.statSync(file).size > 400_000) continue; } catch { continue; }
     let content;
     try { content = fs.readFileSync(file, 'utf8'); } catch { continue; }
     if (content.includes('\0')) continue;
@@ -272,11 +294,23 @@ function runCommandTool(root, args) {
   if (!fs.statSync(cwd).isDirectory()) throw new Error('cwd doit être un dossier.');
   const timeout = Math.max(1000, Math.min(600_000, Number(args.timeout_ms) || DEFAULT_TIMEOUT));
   return new Promise((resolve) => {
-    const child = spawn(command, { cwd, shell: true, windowsHide: true, env: { ...process.env, PWD: cwd } });
+    const detached = process.platform !== 'win32';
+    const child = spawn(command, {
+      cwd, shell: true, windowsHide: true, detached,
+      env: { ...buildChildEnv(process.env), PWD: cwd }
+    });
     let stdout = '';
     let stderr = '';
     let timedOut = false;
-    const timer = setTimeout(() => { timedOut = true; child.kill(); }, timeout);
+    const killTree = () => {
+      if (!child.pid) { child.kill(); return; }
+      if (process.platform === 'win32') {
+        try { spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true }); } catch { child.kill(); }
+      } else {
+        try { process.kill(-child.pid, 'SIGKILL'); } catch { child.kill('SIGKILL'); }
+      }
+    };
+    const timer = setTimeout(() => { timedOut = true; killTree(); }, timeout);
     child.stdout.on('data', (chunk) => { if (stdout.length < MAX_TOOL_OUTPUT) stdout += chunk.toString(); });
     child.stderr.on('data', (chunk) => { if (stderr.length < MAX_TOOL_OUTPUT) stderr += chunk.toString(); });
     child.on('error', (error) => {
@@ -293,7 +327,7 @@ function runCommandTool(root, args) {
   });
 }
 
-function executeTool(root, name, rawArguments) {
+export function executeTool(root, name, rawArguments) {
   let args;
   try { args = rawArguments?.trim() ? JSON.parse(rawArguments) : {}; } catch { return 'ERROR: arguments JSON invalides.'; }
   try {
@@ -333,7 +367,7 @@ async function postJson(url, headers, body) {
 }
 
 async function openAiCall(config, messages) {
-  const data = await postJson(`${config.baseUrl}/chat/completions`, { authorization: `Bearer ${config.key}` }, {
+  const data = await postJson(`${config.baseUrl}/chat/completions`, requestHeaders('openai', config.key), {
     model: config.model,
     messages,
     tools: TOOL_SPECS.map((tool) => ({ type: 'function', function: { name: tool.name, description: tool.description, parameters: tool.parameters } })),
@@ -391,10 +425,7 @@ async function claudeCall(config, messages) {
   };
   if (converted.system) body.system = converted.system;
   const endpoint = `${config.baseUrl}${config.baseUrl.endsWith('/v1') ? '' : '/v1'}/messages`;
-  const data = await postJson(endpoint, {
-    'x-api-key': config.key,
-    'anthropic-version': '2023-06-01'
-  }, body);
+  const data = await postJson(endpoint, requestHeaders('claude', config.key), body);
   const blocks = Array.isArray(data?.content) ? data.content : [];
   const text = blocks.filter((block) => block.type === 'text').map((block) => block.text).join('\n');
   const toolCalls = blocks.filter((block) => block.type === 'tool_use').map((block) => ({
@@ -459,13 +490,16 @@ async function main() {
   throw new Error(`Nombre maximal d’étapes atteint (${options.maxSteps}) sans réponse finale.`);
 }
 
-main().then((code) => { process.exitCode = code; }).catch((error) => {
-  if (error instanceof UsageError) {
-    console.error(`oh: ${error.message}`);
-    console.error('Utilisez --help pour l’aide.');
-    process.exitCode = 2;
-  } else {
-    console.error(`oh: ${error instanceof Error ? error.message : String(error)}`);
-    process.exitCode = 1;
-  }
-});
+const isMain = process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
+if (isMain) {
+  main().then((code) => { process.exitCode = code; }).catch((error) => {
+    if (error instanceof UsageError) {
+      console.error(`oh: ${error.message}`);
+      console.error('Utilisez --help pour l’aide.');
+      process.exitCode = 2;
+    } else {
+      console.error(`oh: ${error instanceof Error ? error.message : String(error)}`);
+      process.exitCode = 1;
+    }
+  });
+}

@@ -16,7 +16,7 @@ export const INVOKE_CHANNELS = [
   // conversations and folders
   'conversation:create', 'conversation:list', 'conversation:messages',
   'conversation:delete', 'conversation:rename', 'conversation:move',
-  'conversation:setProject', 'project:pick',
+  'conversation:setProject', 'conversation:setModel', 'conversation:export', 'project:pick',
   'project:files', 'project:read', 'project:run',
   'checkpoints:list', 'checkpoints:revert',
   'search:config', 'search:save', 'search:test',

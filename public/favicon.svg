@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 512 512" role="img" aria-label="OpenHarness">
+  <rect width="512" height="512" rx="116" fill="#0C0D11"/>
+  <g fill="none" stroke="#FFFFFF" stroke-linecap="round" stroke-linejoin="round">
+    <path stroke-width="56" d="M180 112 V400 M332 112 V400"/>
+    <path stroke-width="48" d="M180 288 Q256 196 332 288"/>
+  </g>
+</svg>

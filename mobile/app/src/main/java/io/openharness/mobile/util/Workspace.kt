@@ -5,6 +5,23 @@ import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
 import io.openharness.mobile.data.FolderListing
 import io.openharness.mobile.data.WorkspaceEntry
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
+
+/** Reads at most [maxBytes] bytes; fails as soon as a stream grows past the limit. */
+fun readAtMost(input: InputStream, maxBytes: Long): ByteArray {
+    val out = ByteArrayOutputStream()
+    val buffer = ByteArray(8192)
+    var total = 0L
+    while (true) {
+        val read = input.read(buffer)
+        if (read < 0) break
+        total += read
+        if (total > maxBytes) throw Workspace.PolicyError("Fichier trop volumineux (max ${maxBytes / 1024} Ko).")
+        out.write(buffer, 0, read)
+    }
+    return out.toByteArray()
+}
 
 /**
  * Read-only file access for team missions, confined to the folders explicitly
@@ -44,7 +61,7 @@ object Workspace {
             if (target.length() > MAX_FILE_BYTES) {
                 fail("Fichier trop volumineux (${target.length() / 1024} Ko, max 64 Ko).")
             }
-            val bytes = context.contentResolver.openInputStream(target.uri)?.use { it.readBytes() }
+            val bytes = context.contentResolver.openInputStream(target.uri)?.use { readAtMost(it, MAX_FILE_BYTES) }
                 ?: fail("Fichier illisible.")
             if (looksBinary(bytes)) fail("Fichier binaire non lisible en tant que texte.")
             return String(bytes, Charsets.UTF_8)
@@ -75,9 +92,37 @@ object Workspace {
         return tail.trimEnd('/').substringAfterLast('/').ifEmpty { decoded }
     }
 
-    /** Extract file requests the model expressed as "READ: <relative path>" lines. */
+    /** Blank out fenced code blocks so code is never read as action markers. */
+    fun maskFencedCode(content: String): String {
+        var fenced = false
+        return content.split("\n").joinToString("\n") { line ->
+            if (Regex("^\\s*```").containsMatchIn(line)) {
+                fenced = !fenced
+                line
+            } else if (fenced) "" else line
+        }
+    }
+
+    private val fenceLine = Regex("^\\s*```")
+    private val blankRuns = Regex("\\n{3,}")
+    private val readLine = Regex("^[ \\t]*READ[ \\t]*[:：][ \\t]+(.+?)[ \\t]*$", RegexOption.IGNORE_CASE)
+
+    /** Extract file requests the model expressed as "READ: <relative path>" lines (outside code fences). */
     fun parseReadRequests(content: String, limit: Int = 5): List<String> {
-        val regex = Regex("^[ \\t]*READ:[ \\t]+(.+?)[ \\t]*$", setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE))
-        return regex.findAll(content).take(limit).map { it.groupValues[1].trim() }.filter { it.isNotEmpty() }.toList()
+        if (!content.contains("READ", ignoreCase = true)) return emptyList()
+        return maskFencedCode(content).split("\n").mapNotNull { line -> readLine.find(line)?.groupValues?.get(1)?.trim() }
+            .filter { it.isNotEmpty() }.take(limit)
+    }
+
+    /** Remove READ request lines outside fenced code blocks from the visible answer. */
+    fun stripReadRequests(content: String): String {
+        if (!content.contains("READ", ignoreCase = true)) return content.trim()
+        var fenced = false
+        val kept = content.split("\n").map { line ->
+            if (fenceLine.containsMatchIn(line)) { fenced = !fenced; line }
+            else if (fenced) line
+            else if (readLine.containsMatchIn(line)) "" else line
+        }
+        return kept.joinToString("\n").replace(blankRuns, "\n\n").trim()
     }
 }

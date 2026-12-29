@@ -1,0 +1,967 @@
+<!doctype html>
+<html lang="fr" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenHarness — Prototype « Atelier 2 » (proche de l'existant)</title>
+<style>
+/* ════════════════════════════════════════════════════════════════════════
+   PROTOTYPE « ATELIER 2 » — même structure et même identité que l'app
+   actuelle (menthe sur ardoise, sidebar, en-tête, pastilles, composeur),
+   mais avec une hiérarchie, des espacements et des détails plus soignés.
+   ════════════════════════════════════════════════════════════════════════ */
+:root[data-theme="dark"]{
+  --bg:#171a1f; --surface:#1c2026; --surface-2:#232830; --surface-3:#2b323c;
+  --line:#293038; --line-2:#39424d;
+  --text:#eef2f5; --text-2:#a6b0ba; --text-3:#7a8692;
+  --accent:#4fd8bf; --accent-hover:#66e3cc; --accent-ink:#07211c; --accent-soft:#4fd8bf18;
+  --nav-active:#1b3a34;
+  --ok:#57d98a; --warn:#e2b34a; --danger:#f2727f;
+  --shadow-s:0 1px 2px rgba(0,0,0,.25);
+  --shadow-m:0 2px 6px rgba(0,0,0,.28), 0 18px 40px -22px rgba(0,0,0,.65);
+  color-scheme:dark;
+}
+:root[data-theme="light"]{
+  --bg:#eef2f3; --surface:#ffffff; --surface-2:#f2f6f5; --surface-3:#e5ecea;
+  --line:#dfe7e5; --line-2:#c8d4d1;
+  --text:#14211e; --text-2:#4d5c57; --text-3:#6c7b76;
+  --accent:#0e9a83; --accent-hover:#0c8773; --accent-ink:#ffffff; --accent-soft:#0e9a8314;
+  --nav-active:#dcf3ee;
+  --ok:#1f9d6b; --warn:#a97a12; --danger:#c8434f;
+  --shadow-s:0 1px 2px rgba(20,33,30,.06);
+  --shadow-m:0 2px 6px rgba(20,33,30,.05), 0 18px 40px -24px rgba(20,33,30,.18);
+  color-scheme:light;
+}
+*,*::before,*::after{box-sizing:border-box}
+[hidden]{display:none !important}
+html,body{height:100%}
+body{
+  margin:0;background:var(--bg);color:var(--text);overflow:hidden;
+  font-family:ui-sans-serif,-apple-system,'Segoe UI',Inter,Roboto,'Helvetica Neue',Arial,sans-serif;
+  font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;
+  transition:background .2s,color .2s;
+}
+button,input,textarea,select{font:inherit;color:inherit}
+button{background:none;border:0;padding:0;cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:8px}
+::selection{background:color-mix(in srgb,var(--accent) 32%,transparent)}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--text) 15%,transparent);border-radius:99px;border:3px solid transparent;background-clip:content-box}
+::-webkit-scrollbar-thumb:hover{background:color-mix(in srgb,var(--text) 26%,transparent);border:3px solid transparent;background-clip:content-box}
+.mono{font-family:ui-monospace,'SF Mono','Cascadia Mono','Segoe UI Mono',Consolas,monospace}
+.ic{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.ic-xs{width:13px;height:13px}
+kbd{font:500 10.5px ui-monospace,Consolas,monospace;border:1px solid var(--line-2);border-radius:4px;padding:1px 5px;background:var(--bg);color:var(--text-3)}
+
+/* ── Shell ─────────────────────────────────────────────────────────────── */
+.app{display:flex;height:100vh;overflow:hidden}
+.scrim{display:none}
+.sidebar{
+  width:278px;flex:none;display:flex;flex-direction:column;min-height:0;
+  padding:16px 12px 12px;background:var(--surface);border-right:1px solid var(--line);
+  transition:transform .22s ease;
+}
+.brand{display:flex;align-items:center;gap:10px;padding:2px 8px 16px;text-decoration:none;color:inherit}
+.logo{width:30px;height:30px;border-radius:9px;background:linear-gradient(160deg,var(--accent),color-mix(in srgb,var(--accent) 62%,#0a3d34));color:var(--accent-ink);display:grid;place-items:center;flex:none;box-shadow:0 4px 12px -4px color-mix(in srgb,var(--accent) 55%,transparent)}
+.logo svg{width:16px;height:16px}
+.brand-word{font-weight:720;font-size:20px;letter-spacing:-.03em;line-height:1}
+.brand-ver{margin-left:auto;font:500 10px ui-monospace,Consolas,monospace;color:var(--text-3);border:1px solid var(--line);border-radius:5px;padding:2px 5px}
+
+.btn-new{
+  display:flex;align-items:center;justify-content:center;gap:8px;width:100%;height:42px;
+  border-radius:11px;background:var(--accent);color:var(--accent-ink);
+  font-weight:650;font-size:13.5px;letter-spacing:-.01em;box-shadow:0 6px 16px -8px color-mix(in srgb,var(--accent) 70%,transparent);
+  transition:background .15s,transform .1s;
+}
+.btn-new:hover{background:var(--accent-hover)}
+.btn-new:active{transform:translateY(1px)}
+.btn-new .ic{width:16px;height:16px;stroke-width:2}
+.btn-incognito{display:flex;align-items:center;gap:9px;width:100%;height:36px;padding:0 10px;margin-top:6px;border-radius:9px;color:var(--text-2);font-size:12.5px;font-weight:520;transition:background .15s,color .15s}
+.btn-incognito:hover{background:var(--surface-2);color:var(--text)}
+.btn-incognito .ic{width:15px;height:15px;color:var(--text-3)}
+.btn-incognito .hint{margin-left:auto;font-size:10.5px;color:var(--text-3);opacity:.8}
+
+.side-nav{display:flex;flex-direction:column;gap:1px;margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+.nav-item{display:flex;align-items:center;gap:10px;width:100%;padding:8px 10px;border-radius:9px;color:var(--text-2);font-weight:530;font-size:13.5px;text-align:left;transition:background .15s,color .15s}
+.nav-item .ic{width:17px;height:17px;color:var(--text-3);transition:color .15s}
+.nav-item:hover{background:var(--surface-2);color:var(--text)}
+.nav-item.active{background:var(--nav-active);color:var(--accent)}
+.nav-item.active .ic{color:var(--accent)}
+.nav-count{margin-left:auto;font:500 10.5px ui-monospace,Consolas,monospace;color:var(--text-3)}
+.nav-item.active .nav-count{color:var(--accent);opacity:.8}
+
+.side-label{display:flex;align-items:center;justify-content:space-between;margin:20px 10px 6px;font:650 10px ui-sans-serif,system-ui,sans-serif;letter-spacing:.11em;text-transform:uppercase;color:var(--text-3)}
+.side-label button{display:grid;place-items:center;width:22px;height:22px;border-radius:6px;color:var(--text-3)}
+.side-label button:hover{background:var(--surface-2);color:var(--text)}
+.side-label .ic{width:13px;height:13px}
+.history{flex:1;min-height:0;overflow-y:auto;margin:0 -4px;padding:0 4px;display:flex;flex-direction:column;gap:1px}
+.conv{position:relative;display:flex;align-items:center;gap:8px;width:100%;padding:7px 10px;border-radius:9px;font-size:13px;color:var(--text-2);text-align:left;transition:background .15s,color .15s}
+.conv .label{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.conv .when{font:500 10.5px ui-monospace,Consolas,monospace;color:var(--text-3);opacity:0;transition:opacity .15s}
+.conv:hover{background:var(--surface-2);color:var(--text)}
+.conv:hover .when{opacity:1}
+.conv.active{background:var(--surface-2);color:var(--text);font-weight:560}
+.conv.active::before{content:"";position:absolute;left:0;top:8px;bottom:8px;width:2px;border-radius:2px;background:var(--accent)}
+.conv.active .when{opacity:1;color:var(--accent)}
+.folder-head{display:flex;align-items:center;gap:7px;width:100%;padding:8px 10px 4px;color:var(--text-3);font-size:12px;font-weight:600;text-align:left}
+.folder-head .ic{width:13px;height:13px}
+.folder-head .count{margin-left:auto;font:500 10.5px ui-monospace,Consolas,monospace}
+.conv.sub{padding-left:30px}
+
+.side-foot{flex:none;margin-top:10px;padding-top:10px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:6px}
+.conn{display:flex;align-items:center;gap:10px;width:100%;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);text-align:left;transition:border-color .15s}
+.conn:hover{border-color:var(--line-2)}
+.conn-text{display:flex;flex-direction:column;min-width:0;line-height:1.3}
+.conn-text strong{font-size:12.5px;font-weight:620}
+.conn-text span{font-size:11px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.conn .ic{margin-left:auto;width:15px;height:15px;color:var(--text-3)}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--text-3);flex:none}
+.dot.ok{background:var(--ok);box-shadow:0 0 0 3px color-mix(in srgb,var(--ok) 18%,transparent)}
+.dot.live{background:var(--accent);box-shadow:0 0 0 3px var(--accent-soft);animation:pulse 1.4s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.45}}
+.foot-row{display:flex;gap:4px}
+.foot-row .nav-item{flex:1;padding:7px 8px;font-size:12px}
+.foot-row .nav-item .ic{width:15px;height:15px}
+
+/* ── Main / views ──────────────────────────────────────────────────────── */
+.main{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;background:var(--bg);background-image:radial-gradient(900px 380px at 75% -12%, color-mix(in srgb,var(--accent) 5%,transparent), transparent 65%)}
+.view{flex:1;min-height:0;display:flex;flex-direction:column}
+.view.page{overflow-y:auto}
+.menu-btn{display:none}
+
+/* ── Page head (même rôle que l'existant, en plus compact) ─────────────── */
+.page-head{flex:none;display:flex;align-items:center;gap:12px;padding:15px 28px;border-bottom:1px solid var(--line);background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(10px);z-index:5}
+.page-head-text{flex:1;min-width:0}
+.page-head h1{margin:0 0 2px;font-size:19px;font-weight:680;letter-spacing:-.025em;line-height:1.25}
+.page-head p{margin:0;font-size:12.5px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.head-actions{display:flex;align-items:center;gap:6px;flex:none}
+.icon-btn{width:32px;height:32px;display:inline-grid;place-items:center;border-radius:9px;color:var(--text-2);transition:background .15s,color .15s;flex:none}
+.icon-btn:hover{background:var(--surface-2);color:var(--text)}
+.icon-btn .ic{width:16px;height:16px}
+.chip-btn{display:inline-flex;align-items:center;gap:7px;height:32px;padding:0 11px;border-radius:9px;border:1px solid var(--line);background:var(--surface);color:var(--text-2);font-size:12.5px;font-weight:550;white-space:nowrap;transition:border-color .15s,color .15s}
+.chip-btn:hover{border-color:var(--line-2);color:var(--text)}
+.chip-btn .ic{width:14px;height:14px;color:var(--text-3)}
+.chip-path{font:500 11px ui-monospace,Consolas,monospace;color:var(--text-3)}
+
+/* ── Chat ──────────────────────────────────────────────────────────────── */
+.agent-bar{flex:none;display:flex;justify-content:center;padding:14px 24px 0;overflow:hidden}
+.agent-scroll{display:flex;gap:6px;overflow-x:auto;min-width:0;scrollbar-width:none;padding:2px;max-width:100%}
+.agent-scroll::-webkit-scrollbar{display:none}
+.agent-pill{display:inline-flex;align-items:center;gap:8px;height:34px;padding:0 13px 0 5px;border-radius:99px;border:1px solid var(--line);background:var(--surface);color:var(--text-2);font-size:13px;font-weight:550;white-space:nowrap;transition:border-color .15s,background .15s,color .15s,box-shadow .15s}
+.agent-pill:hover{border-color:var(--line-2);color:var(--text)}
+.agent-pill.active{border-color:color-mix(in srgb,var(--accent) 60%,var(--line));background:var(--accent-soft);color:var(--text);box-shadow:0 0 0 3px var(--accent-soft)}
+.ava{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;background:color-mix(in srgb,var(--accent) 22%,var(--surface-3));color:var(--accent);font-weight:700;font-size:11px;line-height:1;flex:none;user-select:none}
+.ava-lg{width:32px;height:32px;font-size:14px}
+.agent-pill.active .ava{background:var(--accent);color:var(--accent-ink)}
+
+.project-bar{flex:none;display:flex;align-items:center;justify-content:center;gap:5px;padding:9px 24px 0;font-size:11.5px;color:var(--text-3);flex-wrap:wrap}
+.project-pill{display:inline-flex;align-items:center;gap:7px;height:28px;padding:0 4px 0 10px;border-radius:8px;border:1px solid var(--line);background:color-mix(in srgb,var(--surface) 70%,transparent);max-width:min(520px,80vw)}
+.project-pill .ic{width:13px;height:13px;color:var(--accent)}
+.project-path{font:500 11px ui-monospace,Consolas,monospace;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.project-btn{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border-radius:6px;background:var(--surface-2);color:var(--text-2);font-size:11px;font-weight:550;white-space:nowrap;transition:color .15s,background .15s}
+.project-btn:hover{color:var(--accent);background:var(--accent-soft)}
+
+.chat-scroll{flex:1;min-height:0;overflow-y:auto;scroll-behavior:smooth}
+.thread{max-width:820px;margin:0 auto;padding:20px 28px 16px}
+.day-sep{display:flex;align-items:center;gap:12px;margin:4px 0 20px;font:600 10px ui-sans-serif,system-ui,sans-serif;letter-spacing:.11em;text-transform:uppercase;color:var(--text-3)}
+.day-sep::before,.day-sep::after{content:"";height:1px;flex:1;background:var(--line)}
+.msg{display:flex;gap:12px;margin-bottom:26px;animation:rise .3s cubic-bezier(.2,.8,.2,1)}
+@keyframes rise{from{opacity:0;transform:translateY(6px)}}
+.msg.user{justify-content:flex-end}
+.bubble{max-width:76%;background:linear-gradient(180deg,color-mix(in srgb,var(--accent) 11%,var(--surface)),color-mix(in srgb,var(--accent) 7%,var(--surface)));border:1px solid color-mix(in srgb,var(--accent) 24%,var(--line));border-radius:16px 16px 5px 16px;padding:10px 15px;font-size:14.5px;line-height:1.62;color:var(--text);white-space:pre-wrap}
+.msg.user .meta{display:none}
+.msg.assistant .ava{margin-top:2px;background:var(--surface-3);color:var(--accent);border:1px solid var(--line)}
+.msg-body{min-width:0;flex:1}
+.msg-head{display:flex;align-items:baseline;gap:8px;margin-bottom:10px}
+.msg-head strong{font-size:13.5px;font-weight:650;letter-spacing:-.01em}
+.msg-head .role{font-size:12px;color:var(--text-3)}
+.msg-head .time{margin-left:auto;font:500 10.5px ui-monospace,Consolas,monospace;color:var(--text-3)}
+.typing{display:inline-flex;gap:4px;padding:9px 0}
+.typing i{width:6px;height:6px;border-radius:50%;background:var(--text-3);animation:blink 1.1s infinite}
+.typing i:nth-child(2){animation-delay:.18s}.typing i:nth-child(3){animation-delay:.36s}
+@keyframes blink{0%,70%,100%{opacity:.25;transform:translateY(0)}35%{opacity:1;transform:translateY(-2px)}}
+
+.activity{margin:0 0 14px;border:1px solid var(--line);border-radius:13px;background:var(--surface);overflow:hidden}
+.activity summary{list-style:none;display:flex;align-items:center;gap:8px;padding:9px 12px;cursor:pointer;user-select:none;font-size:12.5px;color:var(--text-2)}
+.activity summary::-webkit-details-marker{display:none}
+.activity summary .ic{width:14px;height:14px;color:var(--accent)}
+.activity summary .chev{margin-left:auto;color:var(--text-3);transition:transform .2s}
+.activity[open] summary{border-bottom:1px solid var(--line);background:color-mix(in srgb,var(--surface-2) 55%,transparent)}
+.activity[open] summary .chev{transform:rotate(180deg)}
+.act-title{font-weight:620;color:var(--text)}
+.act-meta{font:500 11px ui-monospace,Consolas,monospace;color:var(--text-3)}
+.steps{list-style:none;margin:0;padding:7px 12px}
+.step{display:flex;align-items:center;gap:9px;padding:5px 0;font-size:12.5px;color:var(--text-2);min-width:0}
+.step-ic{width:23px;height:23px;border-radius:7px;background:var(--surface-2);display:grid;place-items:center;color:var(--text-2);flex:none}
+.step-ic .ic{width:12.5px;height:12.5px}
+.step-label{font-weight:600;color:var(--text)}
+.step code{font:500 11.5px ui-monospace,Consolas,monospace;color:var(--text-2);background:var(--surface-2);padding:1px 5px;border-radius:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:250px}
+.step .step-end{margin-left:auto;flex:none;display:inline-flex;align-items:center;gap:4px;font:500 10.5px ui-monospace,Consolas,monospace;color:var(--text-3)}
+.step .step-end .ic{width:12px;height:12px;color:var(--ok)}
+
+.prose{font-size:14.5px;line-height:1.72;color:var(--text)}
+.prose p{margin:0 0 12px}
+.prose h3{margin:18px 0 8px;font-size:15px;font-weight:650;letter-spacing:-.015em}
+.prose ul{margin:0 0 14px;padding:0;list-style:none;display:flex;flex-direction:column;gap:6px}
+.prose li{position:relative;padding-left:19px;color:var(--text-2)}
+.prose li::before{content:"";position:absolute;left:4px;top:.64em;width:5px;height:5px;border-radius:50%;background:var(--accent)}
+.prose li strong{color:var(--text);font-weight:600}
+.prose code{font:500 12.5px ui-monospace,Consolas,monospace;background:var(--surface-2);border:1px solid var(--line);padding:1px 5px;border-radius:5px;color:var(--text)}
+.msg-foot{display:flex;align-items:center;gap:2px;margin-top:10px;color:var(--text-3)}
+.msg-action{display:inline-flex;align-items:center;gap:5px;padding:5px 8px;border-radius:7px;font-size:11.5px;font-weight:550;color:var(--text-3);transition:background .15s,color .15s}
+.msg-action:hover{background:var(--surface-2);color:var(--text)}
+.msg-action .ic{width:13px;height:13px}
+.msg-stat{margin-left:auto;font:500 10.5px ui-monospace,Consolas,monospace;color:var(--text-3);padding-right:5px}
+
+/* Artefact */
+.artifact{display:flex;align-items:center;gap:13px;padding:10px;margin:14px 0;border:1px solid var(--line-2);border-radius:14px;background:var(--surface);box-shadow:var(--shadow-s);transition:border-color .18s,box-shadow .18s}
+.artifact:hover{border-color:color-mix(in srgb,var(--accent) 45%,var(--line-2));box-shadow:var(--shadow-m)}
+.artifact-thumb{width:104px;height:76px;border-radius:9px;overflow:hidden;flex:none;border:1px solid var(--line)}
+.mini-site{width:100%;height:100%;background:#F6F1E7;padding:9px}
+.ms-nav{height:4px;width:28%;background:#1E1C18;border-radius:2px;margin-bottom:9px}
+.ms-title{height:9px;width:80%;background:#1E1C18;border-radius:2px}
+.ms-sub{height:4px;width:56%;background:#B9B1A2;border-radius:2px;margin:5px 0 8px}
+.ms-cols{display:flex;gap:4px}
+.ms-cols i{flex:1;height:22px;border-radius:3px;background:#FFFDF9;border:1px solid #E4DCCD}
+.ms-cols i:first-child{border-top:3px solid #4fd8bf}
+.artifact-info{min-width:0;flex:1;display:flex;flex-direction:column;gap:2px}
+.artifact-kind{font:650 9.5px ui-sans-serif,system-ui,sans-serif;letter-spacing:.1em;text-transform:uppercase;color:var(--accent)}
+.artifact-info strong{font-size:13.5px;font-weight:630;letter-spacing:-.01em}
+.artifact-meta{font:500 10.5px ui-monospace,Consolas,monospace;color:var(--text-3)}
+.artifact-actions{display:flex;gap:6px;flex:none;padding-right:2px}
+
+/* Boutons */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;height:36px;padding:0 14px;border-radius:10px;font-size:13px;font-weight:600;letter-spacing:-.005em;white-space:nowrap;transition:background .15s,border-color .15s,transform .1s,filter .15s}
+.btn:active{transform:translateY(1px)}
+.btn .ic{width:15px;height:15px}
+.btn-sm{height:32px;padding:0 11px;font-size:12.5px;border-radius:9px}
+.btn-accent{background:var(--accent);color:var(--accent-ink)}
+.btn-accent:hover{background:var(--accent-hover)}
+.btn-line{background:var(--surface);border:1px solid var(--line-2);color:var(--text)}
+.btn-line:hover{background:var(--surface-2)}
+.btn-quiet{color:var(--text-2)}
+.btn-quiet:hover{background:var(--surface-2);color:var(--text)}
+.btn:disabled{opacity:.42;cursor:not-allowed;transform:none}
+
+/* Composeur */
+.composer-wrap{flex:none;padding:6px 28px 14px;background:linear-gradient(to top,var(--bg) 72%,transparent)}
+.composer{max-width:820px;margin:0 auto;background:var(--surface);border:1px solid var(--line-2);border-radius:18px;padding:8px 10px 10px 14px;box-shadow:var(--shadow-m);transition:border-color .18s,box-shadow .18s}
+.composer:focus-within{border-color:color-mix(in srgb,var(--accent) 62%,var(--line-2));box-shadow:var(--shadow-m),0 0 0 4px var(--accent-soft)}
+.composer textarea{display:block;width:100%;border:0;outline:0;resize:none;background:transparent;font-size:14.5px;line-height:1.6;color:var(--text);padding:8px 4px 6px;max-height:170px;min-height:30px}
+.composer textarea::placeholder{color:var(--text-3)}
+.composer-bar{display:flex;align-items:center;gap:2px;margin-top:4px}
+.tool-btn{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 9px;border-radius:9px;color:var(--text-2);font-size:12.5px;font-weight:550;white-space:nowrap;transition:background .15s,color .15s}
+.tool-btn .ic{width:15px;height:15px}
+.tool-btn:hover{background:var(--surface-2);color:var(--text)}
+.tool-btn[aria-pressed="true"]{background:var(--accent-soft);color:var(--accent)}
+.model-chip{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--text-3);font-size:11.5px;font-weight:550;white-space:nowrap;min-width:0;overflow:hidden;margin-left:4px;transition:border-color .15s,color .15s}
+.model-chip b{color:var(--text-2);font-weight:600;overflow:hidden;text-overflow:ellipsis}
+.model-chip:hover{border-color:var(--line-2);color:var(--text-2)}
+.model-chip .ic{width:12px;height:12px}
+.model-chip .led{width:6px;height:6px;border-radius:50%;background:var(--accent);flex:none}
+.send-btn{margin-left:auto;width:36px;height:36px;border-radius:10px;background:var(--accent);color:var(--accent-ink);display:grid;place-items:center;flex:none;transition:background .15s,opacity .15s,transform .1s;box-shadow:0 4px 12px -6px color-mix(in srgb,var(--accent) 70%,transparent)}
+.send-btn:hover{background:var(--accent-hover)}
+.send-btn:active{transform:scale(.96)}
+.send-btn:disabled{opacity:.3;cursor:not-allowed;transform:none;box-shadow:none}
+.send-btn .ic{width:17px;height:17px;stroke-width:2}
+.composer-hint{text-align:center;font-size:11px;color:var(--text-3);margin-top:8px}
+
+/* Accueil vide */
+.empty{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:28px 28px 16px;text-align:center}
+.empty .ava-hero{width:48px;height:48px;font-size:20px;margin-bottom:14px;background:var(--accent-soft);border:1px solid color-mix(in srgb,var(--accent) 35%,var(--line))}
+.empty-eyebrow{font:600 10.5px ui-sans-serif,system-ui,sans-serif;letter-spacing:.12em;text-transform:uppercase;color:var(--accent);margin:0 0 8px}
+.empty h2{margin:0 0 8px;font-size:clamp(24px,3vw,30px);font-weight:700;letter-spacing:-.03em;line-height:1.15}
+.empty-sub{margin:0 auto 24px;max-width:470px;color:var(--text-2);font-size:14px;line-height:1.6}
+.suggest-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;width:100%;max-width:720px;text-align:left}
+.suggest{display:flex;flex-direction:column;gap:5px;padding:15px;border:1px solid var(--line);border-radius:14px;background:var(--surface);text-align:left;transition:border-color .18s,transform .18s,box-shadow .18s}
+.suggest:hover{border-color:color-mix(in srgb,var(--accent) 45%,var(--line));transform:translateY(-2px);box-shadow:var(--shadow-m)}
+.s-ic{width:30px;height:30px;border-radius:9px;background:var(--accent-soft);color:var(--accent);display:grid;place-items:center;margin-bottom:5px}
+.s-ic .ic{width:15px;height:15px}
+.suggest strong{font-size:13.5px;font-weight:630;letter-spacing:-.01em}
+.suggest .s-desc{font-size:12.5px;line-height:1.5;color:var(--text-3)}
+.empty-foot{margin-top:22px;display:flex;align-items:center;gap:7px;font-size:12px;color:var(--text-3)}
+.empty-foot .ic{width:13px;height:13px}
+.empty-foot code{font:500 11.5px ui-monospace,Consolas,monospace;color:var(--text-2)}
+
+/* ── Pages: équipe, agents, paramètres ─────────────────────────────────── */
+.icon-btn.menu-btn{display:none}
+.page-inner{max-width:1120px;margin:0 auto;width:100%;padding:20px 28px 44px}
+.select-pill{appearance:none;-webkit-appearance:none;height:34px;padding:0 32px 0 12px;border-radius:9px;border:1px solid var(--line);background:var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%237a8692' fill='none' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 11px center;color:var(--text);font-size:12.5px;font-weight:550;cursor:pointer}
+.select-pill:hover{border-color:var(--line-2)}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow-s)}
+.panel-pad{padding:18px 20px}
+.panel-top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.panel-label{font:600 10.5px ui-sans-serif,system-ui,sans-serif;letter-spacing:.11em;text-transform:uppercase;color:var(--text-3)}
+.panel-title{margin:0;font-size:15px;font-weight:660;letter-spacing:-.015em}
+.meta-mono{font:500 11px ui-monospace,Consolas,monospace;color:var(--text-3)}
+.status-chip{display:inline-flex;align-items:center;gap:7px;height:26px;padding:0 10px;border-radius:99px;border:1px solid var(--line);background:var(--bg);font-size:11.5px;font-weight:560;color:var(--text-2);white-space:nowrap}
+
+/* Équipe */
+.pipeline{display:flex;margin-top:18px;overflow-x:auto;padding-bottom:2px}
+.pipe-step{display:flex;align-items:center;gap:11px;flex:1;min-width:190px;position:relative;padding-right:14px}
+.pipe-step + .pipe-step{padding-left:18px}
+.pipe-step + .pipe-step::before{content:"";position:absolute;left:-10px;top:19px;width:22px;height:1px;background:var(--line-2)}
+.pipe-step .ava{width:38px;height:38px;font-size:14px;background:var(--surface-3);border:1px solid var(--line)}
+.pipe-num{display:block;font:600 10px ui-monospace,Consolas,monospace;color:var(--accent);margin-bottom:1px}
+.pipe-name{font-size:13px;font-weight:630;line-height:1.25}
+.pipe-role{font-size:11.5px;color:var(--text-3);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:170px}
+.team-grid{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:14px;margin-top:14px;align-items:start}
+.mission-input{width:100%;margin-top:14px;border:1px solid var(--line);border-radius:11px;background:var(--bg);padding:10px 12px;font-size:13px;line-height:1.55;color:var(--text);resize:vertical;min-height:80px;outline:0;transition:border-color .15s,box-shadow .15s}
+.mission-input:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.mission-input::placeholder{color:var(--text-3)}
+.mission-actions{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:10px}
+.tl{list-style:none;margin:18px 0 0;padding:0}
+.tl li{position:relative;padding:0 0 16px 22px;border-left:1px solid var(--line);margin-left:5px}
+.tl li:last-child{padding-bottom:2px;border-left-color:transparent}
+.tl li::before{content:"";position:absolute;left:-4px;top:4px;width:7px;height:7px;border-radius:50%;background:var(--surface);border:1.5px solid var(--line-2)}
+.tl li.latest::before{background:var(--accent);border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.tl .who{display:flex;align-items:baseline;gap:8px;font-size:12.5px;font-weight:630}
+.tl .at{font:500 10.5px ui-monospace,Consolas,monospace;color:var(--text-3);font-weight:400}
+.tl p{margin:4px 0 0;font-size:12.5px;line-height:1.6;color:var(--text-2)}
+.tl code{font:500 11.5px ui-monospace,Consolas,monospace;color:var(--text);background:var(--surface-2);padding:1px 4px;border-radius:4px}
+.cap-row{display:flex;align-items:center;gap:10px;padding:11px 0}
+.cap-row + .cap-row{border-top:1px solid var(--line)}
+.cap-ic{width:32px;height:32px;border-radius:9px;background:var(--surface-2);display:grid;place-items:center;color:var(--text-2);flex:none}
+.cap-ic .ic{width:14px;height:14px}
+.cap-text{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.35}
+.cap-text strong{font-size:12.5px;font-weight:620}
+.cap-text span{font:500 10.5px ui-monospace,Consolas,monospace;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tag{flex:none;font-size:10.5px;font-weight:620;padding:3px 8px;border-radius:6px;white-space:nowrap}
+.tag-write{background:var(--accent-soft);color:var(--accent)}
+.tag-read{background:var(--surface-2);color:var(--text-2)}
+.toggle-row{display:flex;align-items:center;gap:12px;padding:11px 0;cursor:pointer}
+.toggle-row + .toggle-row{border-top:1px solid var(--line)}
+.toggle-row div{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.toggle-row strong{font-size:12.5px;font-weight:610}
+.toggle-row span{font-size:11.5px;color:var(--text-3);line-height:1.4}
+.switch{appearance:none;-webkit-appearance:none;width:36px;height:20px;border-radius:99px;background:var(--surface-3);border:1px solid var(--line-2);position:relative;cursor:pointer;flex:none;transition:background .18s,border-color .18s;margin:0}
+.switch::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.3);transition:transform .18s}
+.switch:checked{background:var(--accent);border-color:var(--accent)}
+.switch:checked::after{transform:translateX(16px)}
+.cap-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;padding-top:12px;border-top:1px solid var(--line)}
+
+/* Agents */
+.agents-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.agent-card{display:flex;flex-direction:column;gap:10px;padding:16px;border-radius:14px;background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow-s);transition:transform .18s,border-color .18s,box-shadow .18s}
+.agent-card:hover{transform:translateY(-2px);border-color:var(--line-2);box-shadow:var(--shadow-m)}
+.agent-card header{display:flex;align-items:center;gap:10px}
+.icon-tile{width:36px;height:36px;border-radius:10px;background:var(--accent-soft);color:var(--accent);display:grid;place-items:center;flex:none}
+.icon-tile .ic{width:16px;height:16px}
+.agent-card h3{margin:0;font-size:13.5px;font-weight:640;letter-spacing:-.01em;line-height:1.25}
+.agent-role{font-size:11.5px;color:var(--text-3)}
+.agent-inst{margin:0;font-size:12.5px;line-height:1.6;color:var(--text-2);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;flex:1}
+.agent-card footer{display:flex;align-items:center;justify-content:space-between;border-top:1px solid var(--line);padding-top:10px}
+.sec-title{display:flex;align-items:baseline;gap:9px;margin:22px 0 10px}
+.sec-title h2{margin:0;font-size:14.5px;font-weight:660;letter-spacing:-.01em}
+.sec-title span{font:500 11px ui-monospace,Consolas,monospace;color:var(--text-3)}
+.builtins{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px}
+.builtin{display:flex;align-items:center;gap:10px;padding:9px 11px;border-radius:11px;border:1px solid var(--line);background:var(--surface)}
+.builtin .ava{width:28px;height:28px;font-size:11px;background:var(--surface-3);color:var(--text-2)}
+.builtin div{min-width:0;display:flex;flex-direction:column;line-height:1.3}
+.builtin strong{font-size:12.5px;font-weight:600}
+.builtin span{font-size:11px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* Paramètres */
+.settings-grid{display:grid;grid-template-columns:190px minmax(0,1fr);gap:22px;align-items:start}
+.settings-nav{position:sticky;top:12px;display:flex;flex-direction:column;gap:2px}
+.settings-nav a{padding:7px 11px;border-radius:8px;font-size:12.5px;font-weight:530;color:var(--text-2);text-decoration:none}
+.settings-nav a:hover{color:var(--text);background:var(--surface)}
+.settings-nav a.on{color:var(--accent);background:var(--accent-soft)}
+.settings-cards{display:flex;flex-direction:column;gap:12px;min-width:0}
+.card{padding:20px 22px;background:var(--surface);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow-s);scroll-margin-top:12px}
+.card h2{margin:0;font-size:14.5px;font-weight:660;letter-spacing:-.01em}
+.card-sub{margin:4px 0 16px;font-size:12px;color:var(--text-3);line-height:1.55}
+.theme-tiles{display:grid;grid-template-columns:1fr 1fr;gap:10px;max-width:440px}
+.theme-tile{display:flex;flex-direction:column;gap:8px;padding:8px 8px 10px;border:1px solid var(--line);border-radius:12px;background:var(--bg);text-align:left;transition:border-color .15s,box-shadow .15s}
+.theme-tile:hover{border-color:var(--line-2)}
+.theme-tile.active{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.theme-prev{height:70px;border-radius:8px;border:1px solid var(--line);display:flex;overflow:hidden}
+.tp-side{width:30%;padding:7px 5px;display:flex;flex-direction:column;gap:4px}
+.tp-main{flex:1;padding:7px;display:flex;flex-direction:column;gap:5px}
+.tp-bar{display:block;height:4px;border-radius:2px}
+.tp-card{display:block;flex:1;border-radius:5px}
+.tp-dark{background:#171a1f}.tp-dark .tp-side{background:#1c2026}.tp-dark .tp-bar{background:#4a535e}.tp-dark .tp-card{background:#232830;border:1px solid #2f3843}
+.tp-light{background:#eef2f3}.tp-light .tp-side{background:#ffffff}.tp-light .tp-bar{background:#b9c5c2}.tp-light .tp-card{background:#ffffff;border:1px solid #dfe7e5}
+.theme-tile .t-name{font-size:12.5px;font-weight:610;padding:0 3px;display:flex;align-items:center;justify-content:space-between}
+.theme-tile .t-check{width:16px;height:16px;border-radius:50%;border:1px solid var(--line-2);display:grid;place-items:center;color:transparent}
+.theme-tile.active .t-check{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.theme-tile .t-check .ic{width:10px;height:10px;stroke-width:2.4}
+.pref-row{display:flex;align-items:center;gap:12px;padding:11px 0;border-top:1px solid var(--line);cursor:pointer}
+.pref-row.first{border-top:0}
+.pref-row div,.toggle-row div{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.pref-row strong,.toggle-row strong{font-size:12.5px;font-weight:610}
+.pref-row span,.toggle-row span{font-size:11.5px;color:var(--text-3)}
+.conn-row{display:flex;align-items:center;gap:11px;padding:10px 12px;border:1px solid var(--line);border-radius:11px;background:var(--bg)}
+.conn-row + .conn-row{margin-top:8px}
+.conn-mark{width:32px;height:32px;border-radius:9px;background:var(--surface-2);display:grid;place-items:center;font-weight:700;font-size:12px;color:var(--text-2);flex:none}
+.conn-meta{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.35}
+.conn-meta strong{font-size:12.5px;font-weight:620}
+.conn-meta span{font:500 10.5px ui-monospace,Consolas,monospace;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pill{font-size:10px;font-weight:650;letter-spacing:.03em;padding:3px 8px;border-radius:99px;white-space:nowrap}
+.pill-ok{background:color-mix(in srgb,var(--ok) 16%,transparent);color:var(--ok)}
+.pill-mute{background:var(--surface-2);color:var(--text-3)}
+.conn-actions{display:flex;align-items:center;gap:2px;flex:none}
+.add-conn{margin-top:10px}
+
+/* Responsive */
+@media (max-width:1080px){
+  .team-grid{grid-template-columns:1fr}
+  .agents-grid{grid-template-columns:repeat(2,1fr)}
+  .chip-path{display:none}
+}
+@media (max-width:960px){
+  .sidebar{position:fixed;top:0;bottom:0;left:0;z-index:40;transform:translateX(-102%);box-shadow:var(--shadow-m)}
+  .sidebar.open{transform:none}
+  .scrim.show{display:block;position:fixed;inset:0;z-index:30;background:rgba(4,10,9,.5)}
+  .icon-btn.menu-btn{display:inline-grid}
+  .page-head{padding:12px 16px}
+  .thread{padding:18px 16px 14px}
+  .composer-wrap{padding:6px 12px 10px}
+  .page-inner{padding:16px 16px 36px}
+  .settings-grid{grid-template-columns:1fr}
+  .settings-nav{position:static;flex-direction:row;flex-wrap:wrap}
+}
+@media (max-width:720px){
+  .suggest-grid{grid-template-columns:1fr;max-width:420px}
+  .agents-grid{grid-template-columns:1fr}
+  .page-head p{display:none}
+  .artifact{flex-wrap:wrap}
+  .artifact-info{flex-basis:calc(100% - 118px)}
+  .artifact-actions{padding-left:116px}
+  .bubble{max-width:88%}
+  .compage .chip-btn span{display:none}
+}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none !important;transition:none !important;scroll-behavior:auto !important}}
+</style>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H9l-5 4V6Z"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><path d="M16 19v-1a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v1"/><circle cx="9.5" cy="7" r="3.2"/><path d="M21 19v-1a4 4 0 0 0-3-3.87"/><path d="M15.5 4.1a3.2 3.2 0 0 1 0 6.1"/></symbol>
+  <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15Z"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.1-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.55-1.1 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34h.08a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87v.08a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.55 1Z"/></symbol>
+  <symbol id="i-ghost" viewBox="0 0 24 24"><path d="M12 3a7 7 0 0 0-7 7v10l2.5-2 2.25 2L12 18l2.25 2L16.5 18l2.5 2V10a7 7 0 0 0-7-7Z"/><circle cx="9.5" cy="10.5" r=".9" fill="currentColor" stroke="none"/><circle cx="14.5" cy="10.5" r=".9" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.2h7a2 2 0 0 1 2 2v7.8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2V7.5Z"/></symbol>
+  <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+  <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M13 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9l-6-6Z"/><path d="M13 3v6h6"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.4 2.4 3.6 5.3 3.6 8.5s-1.2 6.1-3.6 8.5c-2.4-2.4-3.6-5.3-3.6-8.5S9.6 5.9 12 3.5Z"/></symbol>
+  <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="m7 9 3 3-3 3M12.5 15H17"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-paperclip" viewBox="0 0 24 24"><path d="M8.5 12.5l6.2-6.2a3.4 3.4 0 0 1 4.8 4.8l-8 8a5.4 5.4 0 0 1-7.6-7.6l7.4-7.4"/></symbol>
+  <symbol id="i-arrow-up" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+  <symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.6 4.6 6 6M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4 6 18M18 6l1.4-1.4"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20.5 14.2A8.6 8.6 0 0 1 9.8 3.5a8.5 8.5 0 1 0 10.7 10.7Z"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17v3Z"/><path d="m13.5 6.5 3 3"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V5h6v2M6.5 7l.8 12a2 2 0 0 0 2 1.8h5.4a2 2 0 0 0 2-1.8l.8-12"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 5.5v13l11-6.5-11-6.5Z"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="2"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="2.5"/><path d="M15.5 8.5V6.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2"/></symbol>
+  <symbol id="i-external" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.3" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 3.5 3.5 8 12 12.5 20.5 8 12 3.5Z"/><path d="m3.5 12.5 8.5 4.5 8.5-4.5"/><path d="m3.5 16.5 8.5 4.5 8.5-4.5"/></symbol>
+  <symbol id="i-code" viewBox="0 0 24 24"><path d="m8.5 7-5 5 5 5M15.5 7l5 5-5 5M13.5 4.5l-3 15"/></symbol>
+  <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="12" rx="2.5"/><path d="M8.5 20h7M12 16.5V20"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3.5 5 6.5v5c0 4.2 2.9 7.6 7 9 4.1-1.4 7-4.8 7-9v-5l-7-3Z"/><path d="m9 12 2.2 2.2L15.5 10"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 1 0 2.4-5.5L4.5 8.5"/><path d="M4.5 4v4.5H9"/></symbol>
+  <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 15V4M8 7.5 12 3.5l4 4M5 13v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"/></symbol>
+  <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2.5 4.5 13.5H11l-1 8 8.5-11H12l1-8Z"/></symbol>
+</svg>
+<div class="app">
+  <aside class="sidebar" id="sidebar">
+    <a class="brand" href="index.html" title="Retour aux prototypes">
+      <span class="logo"><svg viewBox="0 0 24 24" fill="none"><path d="M7 5v14M17 5v14M7 12h10" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></span>
+      <span class="brand-word">OpenHarness</span>
+    </a>
+    <button class="btn-new" data-new-chat><svg class="ic"><use href="#i-plus"/></svg> Nouvelle conversation</button>
+    <button class="btn-incognito"><svg class="ic"><use href="#i-ghost"/></svg> Incognito <span class="hint">rien n'est conservé</span></button>
+    <nav class="side-nav" aria-label="Navigation principale">
+      <button class="nav-item active" data-view="chat"><svg class="ic"><use href="#i-chat"/></svg> Discuter</button>
+      <button class="nav-item" data-view="team"><svg class="ic"><use href="#i-users"/></svg> Équipe <span class="nav-count">4</span></button>
+      <button class="nav-item" data-view="agents"><svg class="ic"><use href="#i-sparkles"/></svg> Agents <span class="nav-count">13</span></button>
+      <button class="nav-item" data-view="automations"><svg class="ic"><use href="#i-clock"/></svg> Automatisations</button>
+      <button class="nav-item" data-view="settings"><svg class="ic"><use href="#i-settings"/></svg> Paramètres</button>
+    </nav>
+    <div class="side-label">Récents <button title="Nouveau dossier"><svg class="ic"><use href="#i-plus"/></svg></button></div>
+    <div class="history">
+      <button class="conv active"><span class="label">Refonte de la page d'accueil</span><span class="when">14:32</span></button>
+      <button class="conv"><span class="label">Audit sécurité de l'API</span><span class="when">11:08</span></button>
+      <button class="conv"><span class="label">Plan de migration des données</span><span class="when">Hier</span></button>
+      <button class="folder-head"><svg class="ic"><use href="#i-chevron-down"/></svg><svg class="ic"><use href="#i-folder"/></svg> Projet Atlas <span class="count">3</span></button>
+      <button class="conv sub"><span class="label">Migration base SQLite</span></button>
+      <button class="conv sub"><span class="label">Tests E2E mission</span></button>
+      <button class="conv sub"><span class="label">Charte éditoriale</span></button>
+      <button class="folder-head"><svg class="ic"><use href="#i-chevron-right"/></svg><svg class="ic"><use href="#i-folder"/></svg> Veille <span class="count">2</span></button>
+    </div>
+    <div class="side-foot">
+      <button class="conn" data-goto="settings" title="Gérer les connexions">
+        <span class="dot ok"></span>
+        <span class="conn-text"><strong>Anthropic · connecté</strong><span>Claude Sonnet 4.5</span></span>
+        <svg class="ic"><use href="#i-settings"/></svg>
+      </button>
+      <button class="nav-item js-theme-toggle"><svg class="ic"><use href="#i-sun"/></svg><span id="theme-label">Thème clair</span></button>
+    </div>
+  </aside>
+  <div class="scrim" id="scrim"></div>
+  <main class="main">
+    <section class="view" id="view-chat">
+      <header class="page-head">
+        <button class="icon-btn menu-btn" data-menu aria-label="Ouvrir le menu"><svg class="ic"><use href="#i-menu"/></svg></button>
+        <div class="page-head-text">
+          <h1>Discuter avec un agent</h1>
+          <p>Choisissez qui répond : chaque agent a un rôle précis. Vous pouvez en changer à tout moment.</p>
+        </div>
+        <div class="head-actions">
+          <button class="chip-btn" title="Exporter la conversation"><svg class="ic"><use href="#i-share"/></svg> <span>Exporter</span></button>
+        </div>
+      </header>
+
+      <div class="agent-bar">
+        <div class="agent-scroll">
+          <button class="agent-pill active" data-agent="Developer" data-role="Développement logiciel et débogage"><span class="ava">D</span>Developer</button>
+          <button class="agent-pill" data-agent="Code Reviewer" data-role="Analyse critique et recommandations"><span class="ava">C</span>Code Reviewer</button>
+          <button class="agent-pill" data-agent="Architect" data-role="Architecture et planification"><span class="ava">A</span>Architect</button>
+          <button class="agent-pill" data-agent="Researcher" data-role="Recherche et synthèse documentaire"><span class="ava">R</span>Researcher</button>
+          <button class="agent-pill" data-agent="Tester" data-role="Stratégie de tests et analyse d'erreurs"><span class="ava">T</span>Tester</button>
+          <button class="agent-pill" data-agent="Writer" data-role="Rédaction et documentation"><span class="ava">W</span>Writer</button>
+          <button class="agent-pill" data-agent="Security" data-role="Analyse de risques et sécurité"><span class="ava">S</span>Security</button>
+        </div>
+      </div>
+
+      <div class="project-bar">
+        <div class="project-pill">
+          <svg class="ic"><use href="#i-folder"/></svg>
+          <span class="project-path">atlas-web · ~/projets/atlas-web</span>
+          <button class="project-btn">Changer de dossier</button>
+          <button class="project-btn">Restaurer</button>
+        </div>
+      </div>
+
+      <div class="chat-scroll" id="chat-scroll">
+        <div class="thread" id="thread">
+          <div class="day-sep"><span>Aujourd'hui</span></div>
+          <article class="msg user">
+            <div class="bubble">Refais la page d'accueil de mon site : plus aérée, avec une section tarifs et un mode sombre.</div>
+          </article>
+          <article class="msg assistant">
+            <span class="ava ava-lg">D</span>
+            <div class="msg-body">
+              <div class="msg-head"><strong>Developer</strong><span class="role">Développement logiciel et débogage</span><span class="time">14:30</span></div>
+              <details class="activity" open>
+                <summary>
+                  <svg class="ic"><use href="#i-sparkles"/></svg>
+                  <span class="act-title">Activité</span>
+                  <span class="act-meta">5 étapes · 12,4 s</span>
+                  <svg class="ic chev"><use href="#i-chevron-down"/></svg>
+                </summary>
+                <ol class="steps">
+                  <li class="step"><span class="step-ic"><svg class="ic"><use href="#i-file"/></svg></span><span class="step-label">Lecture</span> <code>src/pages/index.astro</code><span class="step-end">1,2 s</span></li>
+                  <li class="step"><span class="step-ic"><svg class="ic"><use href="#i-file"/></svg></span><span class="step-label">Lecture</span> <code>src/styles/tokens.css</code><span class="step-end">0,4 s</span></li>
+                  <li class="step"><span class="step-ic"><svg class="ic"><use href="#i-globe"/></svg></span><span class="step-label">Recherche web</span> <code>tendances design 2026</code><span class="step-end">3,1 s</span></li>
+                  <li class="step"><span class="step-ic"><svg class="ic"><use href="#i-edit"/></svg></span><span class="step-label">Écriture</span> <code>src/pages/index.astro</code><span class="step-end"><svg class="ic"><use href="#i-check"/></svg> +148 −96</span></li>
+                  <li class="step"><span class="step-ic"><svg class="ic"><use href="#i-terminal"/></svg></span><span class="step-label">Commande</span> <code>npm run build</code><span class="step-end"><svg class="ic"><use href="#i-check"/></svg> 2,1 s</span></li>
+                </ol>
+              </details>
+              <div class="prose">
+                <p>J'ai refondu la page d'accueil autour de trois idées : moins de blocs, plus d'air, et une lecture claire de l'offre. Le mode sombre suit automatiquement les préférences du visiteur.</p>
+                <h3>Ce qui change</h3>
+                <ul>
+                  <li><strong>Un titre et une action uniques</strong> — un seul bouton mis en avant, le reste s'efface.</li>
+                  <li><strong>Une section tarifs</strong> — trois colonnes, l'offre du milieu est marquée <code>featured</code>.</li>
+                  <li><strong>Un thème sombre</strong> — des variables de couleur partagées, aucun doublon.</li>
+                </ul>
+                <div class="artifact">
+                  <div class="artifact-thumb"><div class="mini-site"><div class="ms-nav"></div><div class="ms-title"></div><div class="ms-sub"></div><div class="ms-cols"><i></i><i></i><i></i></div></div></div>
+                  <div class="artifact-info">
+                    <span class="artifact-kind">Artefact · HTML</span>
+                    <strong>index.astro</strong>
+                    <span class="artifact-meta">248 lignes · modifié à 14:32</span>
+                  </div>
+                  <div class="artifact-actions">
+                    <button class="btn btn-accent btn-sm"><svg class="ic"><use href="#i-external"/></svg> Aperçu</button>
+                    <button class="btn btn-line btn-sm"><svg class="ic"><use href="#i-code"/></svg> Code</button>
+                  </div>
+                </div>
+                <p>Dis-moi si tu veux ajuster la palette, les textes ou l'ordre des sections : je peux reprendre l'aperçu directement.</p>
+              </div>
+              <div class="msg-foot">
+                <button class="msg-action"><svg class="ic"><use href="#i-copy"/></svg> Copier</button>
+                <button class="msg-action"><svg class="ic"><use href="#i-refresh"/></svg> Régénérer</button>
+                <span class="msg-stat">368 tokens · 12,4 s</span>
+              </div>
+            </div>
+          </article>
+        </div>
+      </div>
+
+      <div class="empty" id="empty" hidden>
+        <span class="ava ava-lg ava-hero" id="empty-ava">D</span>
+        <p class="empty-eyebrow" id="empty-eyebrow">Developer · Développement logiciel et débogage</p>
+        <h2>Que souhaitez-vous accomplir ?</h2>
+        <p class="empty-sub">Décrivez votre idée. L'agent lit votre projet, écrit le code et vérifie son travail avant de vous répondre.</p>
+        <div class="suggest-grid">
+          <button class="suggest" data-prompt="Explique-moi la structure de ce projet et montre-moi les trois fichiers les plus importants."><span class="s-ic"><svg class="ic"><use href="#i-search"/></svg></span><strong>Explorer le projet</strong><span class="s-desc">Cartographier les fichiers et repérer les points faibles.</span></button>
+          <button class="suggest" data-prompt="Crée un composant de carte produit réutilisable, accessible et responsive."><span class="s-ic"><svg class="ic"><use href="#i-layers"/></svg></span><strong>Écrire un composant</strong><span class="s-desc">Interface propre, accessible et testée.</span></button>
+          <button class="suggest" data-prompt="Un bouton de la page tarifs ne réagit pas au clic. Trouve la cause et corrige-la."><span class="s-ic"><svg class="ic"><use href="#i-shield"/></svg></span><strong>Corriger un bug</strong><span class="s-desc">Reproduire, isoler, corriger, puis vérifier.</span></button>
+        </div>
+        <div class="empty-foot"><svg class="ic"><use href="#i-folder"/></svg> Projet <code>~/projets/atlas-web</code> · <kbd>Entrée</kbd> pour envoyer</div>
+      </div>
+
+      <footer class="composer-wrap">
+        <div class="composer">
+          <textarea id="input" rows="1" placeholder="Message à Developer…" aria-label="Message"></textarea>
+          <div class="composer-bar">
+            <button class="tool-btn" title="Joindre un fichier" aria-label="Joindre un fichier"><svg class="ic"><use href="#i-paperclip"/></svg></button>
+            <button class="tool-btn" id="think-btn" aria-pressed="false" title="Le modèle réfléchit avant de répondre"><svg class="ic"><use href="#i-sparkles"/></svg> Réfléchir</button>
+            <button class="model-chip" title="Connexion API"><span class="led"></span> Anthropic · <b>Claude Sonnet 4.5</b> <svg class="ic"><use href="#i-chevron-down"/></svg></button>
+            <button class="send-btn" id="send-btn" disabled title="Envoyer"><svg class="ic"><use href="#i-arrow-up"/></svg></button>
+          </div>
+        </div>
+        <div class="composer-hint">Entrée pour envoyer · Maj + Entrée pour un retour à la ligne</div>
+      </footer>
+    </section>
+    <section class="view page" id="view-team" hidden>
+      <header class="page-head">
+        <button class="icon-btn menu-btn" data-menu aria-label="Ouvrir le menu"><svg class="ic"><use href="#i-menu"/></svg></button>
+        <div class="page-head-text"><h1>Espace équipe</h1><p>Un pipeline d'agents, une mission commune, un cadre clair.</p></div>
+        <div class="head-actions">
+          <select class="select-pill" aria-label="Équipe"><option>Studio produit</option><option>Veille &amp; recherche</option><option>Refonte API</option></select>
+          <button class="btn btn-line btn-sm" data-goto="settings"><svg class="ic"><use href="#i-sliders"/></svg> Gérer l'équipe</button>
+        </div>
+      </header>
+      <div class="page-inner">
+        <div class="panel panel-pad">
+          <div class="panel-top"><span class="panel-label">Pipeline de passation</span><span class="meta-mono">4 agents · séquentiel</span></div>
+          <div class="pipeline">
+            <div class="pipe-step"><span class="ava">A</span><div><span class="pipe-num">01</span><div class="pipe-name">Architect</div><div class="pipe-role">Architecture et plan</div></div></div>
+            <div class="pipe-step"><span class="ava">D</span><div><span class="pipe-num">02</span><div class="pipe-name">Developer</div><div class="pipe-role">Développement logiciel</div></div></div>
+            <div class="pipe-step"><span class="ava">C</span><div><span class="pipe-num">03</span><div class="pipe-name">Code Reviewer</div><div class="pipe-role">Analyse critique du code</div></div></div>
+            <div class="pipe-step"><span class="ava">T</span><div><span class="pipe-num">04</span><div class="pipe-name">Tester</div><div class="pipe-role">Tests et vérification</div></div></div>
+          </div>
+        </div>
+        <div class="team-grid">
+          <section class="panel panel-pad">
+            <div class="panel-top">
+              <h2 class="panel-title">Mission</h2>
+              <span class="status-chip" id="team-status"><span class="dot ok"></span> Terminée · 3 étapes</span>
+            </div>
+            <textarea class="mission-input" id="mission-input" rows="3" placeholder="Décrivez l'objectif : l'équipe se répartit le travail…">Refonds la page d'accueil : plus aérée, une section tarifs, un mode sombre.</textarea>
+            <div class="mission-actions">
+              <span class="meta-mono">~/projets/atlas-web · lecture-écriture</span>
+              <button class="btn btn-accent" id="start-mission"><svg class="ic"><use href="#i-play"/></svg> Lancer la mission</button>
+            </div>
+            <ol class="tl" id="timeline">
+              <li><div class="who"><span>Architect</span><span class="at">14:12</span></div><p>Découpage en trois lots : structure sémantique, section tarifs, thème sombre. Chaque lot est vérifiable seul.</p></li>
+              <li><div class="who"><span>Developer</span><span class="at">14:16</span></div><p>Lots 1 et 2 livrés dans <code>src/pages/index.astro</code>. Grille simplifiée, contrastes vérifiés, tarifs en trois colonnes.</p></li>
+              <li><div class="who"><span>Code Reviewer</span><span class="at">14:21</span></div><p>Deux retours : boutons secondaires trop pâles en mode clair, focus invisible sur les cartes tarifs. Le reste est solide.</p></li>
+            </ol>
+          </section>
+          <aside class="panel panel-pad">
+            <h2 class="panel-title" style="margin-bottom:6px">Cadre de la mission</h2>
+            <div class="cap-row"><span class="cap-ic"><svg class="ic"><use href="#i-folder"/></svg></span><div class="cap-text"><strong>atlas-web</strong><span>~/projets/atlas-web</span></div><span class="tag tag-write">Lecture-écriture</span></div>
+            <div class="cap-row"><span class="cap-ic"><svg class="ic"><use href="#i-folder"/></svg></span><div class="cap-text"><strong>design-system</strong><span>~/projets/design-system</span></div><span class="tag tag-read">Lecture</span></div>
+            <label class="toggle-row"><div><strong>Exécuter des applications</strong><span>Build et tests autorisés.</span></div><input type="checkbox" class="switch" checked></label>
+            <label class="toggle-row"><div><strong>Machine virtuelle</strong><span>PC produit · éteint</span></div><input type="checkbox" class="switch"></label>
+            <div class="cap-actions">
+              <button class="btn btn-line btn-sm"><svg class="ic"><use href="#i-monitor"/></svg> Ouvrir le PC</button>
+              <button class="btn btn-line btn-sm"><svg class="ic"><use href="#i-globe"/></svg> Page web</button>
+            </div>
+          </aside>
+        </div>
+      </div>
+    </section>
+    <section class="view page" id="view-agents" hidden>
+      <header class="page-head">
+        <button class="icon-btn menu-btn" data-menu aria-label="Ouvrir le menu"><svg class="ic"><use href="#i-menu"/></svg></button>
+        <div class="page-head-text"><h1>Agents</h1><p>Vos agents personnalisés et leurs instructions.</p></div>
+        <div class="head-actions"><button class="btn btn-accent btn-sm"><svg class="ic"><use href="#i-plus"/></svg> Nouvel agent</button></div>
+      </header>
+      <div class="page-inner">
+        <div class="sec-title"><h2>Vos agents</h2><span>3</span></div>
+        <div class="agents-grid">
+          <article class="agent-card">
+            <header><span class="icon-tile"><svg class="ic"><use href="#i-edit"/></svg></span><div><h3>Rédacteur UI</h3><span class="agent-role">Rédaction d'interface</span></div></header>
+            <p class="agent-inst">Tu écris des libellés courts, cohérents et accessibles pour les interfaces. Tu proposes toujours trois variantes, de la plus neutre à la plus affirmée.</p>
+            <footer><button class="btn btn-quiet btn-sm"><svg class="ic"><use href="#i-edit"/></svg> Modifier</button><button class="icon-btn" title="Supprimer"><svg class="ic"><use href="#i-trash"/></svg></button></footer>
+          </article>
+          <article class="agent-card">
+            <header><span class="icon-tile"><svg class="ic"><use href="#i-globe"/></svg></span><div><h3>Veille concurrentielle</h3><span class="agent-role">Recherche et synthèse</span></div></header>
+            <p class="agent-inst">Tu suis les sorties produit des acteurs du marché. Tu compares les annonces, cites tes sources et signales ce qui compte vraiment.</p>
+            <footer><button class="btn btn-quiet btn-sm"><svg class="ic"><use href="#i-edit"/></svg> Modifier</button><button class="icon-btn" title="Supprimer"><svg class="ic"><use href="#i-trash"/></svg></button></footer>
+          </article>
+          <article class="agent-card">
+            <header><span class="icon-tile"><svg class="ic"><use href="#i-layers"/></svg></span><div><h3>Mentor SQL</h3><span class="agent-role">Analyse de données</span></div></header>
+            <p class="agent-inst">Tu expliques les requêtes SQL avec des exemples concis. Tu vérifies le schéma avant de proposer une optimisation.</p>
+            <footer><button class="btn btn-quiet btn-sm"><svg class="ic"><use href="#i-edit"/></svg> Modifier</button><button class="icon-btn" title="Supprimer"><svg class="ic"><use href="#i-trash"/></svg></button></footer>
+          </article>
+        </div>
+        <div class="sec-title"><h2>Agents intégrés</h2><span>10</span></div>
+        <div class="builtins">
+          <div class="builtin"><span class="ava">A</span><div><strong>Assistant</strong><span>Assistance générale et organisation</span></div></div>
+          <div class="builtin"><span class="ava">D</span><div><strong>Developer</strong><span>Développement logiciel et débogage</span></div></div>
+          <div class="builtin"><span class="ava">C</span><div><strong>Code Reviewer</strong><span>Analyse critique et recommandations</span></div></div>
+          <div class="builtin"><span class="ava">T</span><div><strong>Tester</strong><span>Stratégie de tests et analyse d'erreurs</span></div></div>
+          <div class="builtin"><span class="ava">R</span><div><strong>Researcher</strong><span>Recherche et synthèse documentaire</span></div></div>
+          <div class="builtin"><span class="ava">W</span><div><strong>Writer</strong><span>Rédaction et documentation</span></div></div>
+          <div class="builtin"><span class="ava">S</span><div><strong>Security</strong><span>Analyse de risques et sécurité</span></div></div>
+          <div class="builtin"><span class="ava">A</span><div><strong>Architect</strong><span>Architecture et planification</span></div></div>
+          <div class="builtin"><span class="ava">A</span><div><strong>Analyst</strong><span>Analyse de données et documents</span></div></div>
+          <div class="builtin"><span class="ava">A</span><div><strong>Automation</strong><span>Scripts et workflows contrôlés</span></div></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="view page" id="view-automations" hidden>
+      <header class="page-head">
+        <button class="icon-btn menu-btn" data-menu aria-label="Ouvrir le menu"><svg class="ic"><use href="#i-menu"/></svg></button>
+        <div class="page-head-text"><h1>Automatisations</h1><p>Des agents planifiés, avec les mêmes capacités qu'un chat.</p></div>
+        <div class="head-actions"><button class="btn btn-accent btn-sm"><svg class="ic"><use href="#i-plus"/></svg> Nouvelle automatisation</button></div>
+      </header>
+      <div class="page-inner">
+        <div class="agents-grid" style="grid-template-columns:repeat(2,1fr)">
+          <article class="panel panel-pad">
+            <div class="panel-top"><span class="status-chip"><span class="dot ok"></span> Active</span><input type="checkbox" class="switch" checked aria-label="Activer Veille hebdomadaire"></div>
+            <h2 class="panel-title" style="font-size:16px;margin:14px 0 4px">Veille hebdomadaire</h2>
+            <p class="card-sub" style="margin:0 0 12px">Chaque lundi à 08:00 · Researcher. Résume les annonces produit de la semaine et cite ses sources.</p>
+            <div class="meta-mono">Dernière exécution : lundi 22 déc. à 08:02 · 14 messages</div>
+          </article>
+          <article class="panel panel-pad">
+            <div class="panel-top"><span class="status-chip"><span class="dot ok"></span> Active</span><input type="checkbox" class="switch" checked aria-label="Activer Revue de dépendances"></div>
+            <h2 class="panel-title" style="font-size:16px;margin:14px 0 4px">Revue de dépendances</h2>
+            <p class="card-sub" style="margin:0 0 12px">Chaque jour à 07:30 · Security. Vérifie les mises à jour critiques et rédige un rapport court.</p>
+            <div class="meta-mono">Dernière exécution : aujourd'hui à 07:31 · 9 messages</div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="view page" id="view-settings" hidden>
+      <header class="page-head">
+        <button class="icon-btn menu-btn" data-menu aria-label="Ouvrir le menu"><svg class="ic"><use href="#i-menu"/></svg></button>
+        <div class="page-head-text"><h1>Paramètres</h1><p>Connexions, équipes et préférences.</p></div>
+      </header>
+      <div class="page-inner">
+        <div class="settings-grid">
+          <nav class="settings-nav" aria-label="Sections des paramètres">
+            <a href="#set-appearance" class="on">Apparence</a>
+            <a href="#set-connections">Connexions</a>
+            <a href="#set-team">Équipe</a>
+          </nav>
+          <div class="settings-cards">
+            <section class="card" id="set-appearance">
+              <h2>Apparence</h2>
+              <p class="card-sub">Le thème s'applique immédiatement et reste mémorisé pour les prochaines sessions.</p>
+              <div class="theme-tiles">
+                <button class="theme-tile active" data-theme-choice="dark">
+                  <span class="theme-prev tp-dark"><span class="tp-side"><i class="tp-bar" style="width:72%"></i><i class="tp-bar" style="width:90%"></i><i class="tp-bar" style="width:58%"></i></span><span class="tp-main"><i class="tp-bar" style="width:48%"></i><i class="tp-card"></i></span></span>
+                  <span class="t-name">OpenHarness sombre <span class="t-check"><svg class="ic"><use href="#i-check"/></svg></span></span>
+                </button>
+                <button class="theme-tile" data-theme-choice="light">
+                  <span class="theme-prev tp-light"><span class="tp-side"><i class="tp-bar" style="width:72%"></i><i class="tp-bar" style="width:90%"></i><i class="tp-bar" style="width:58%"></i></span><span class="tp-main"><i class="tp-bar" style="width:48%"></i><i class="tp-card"></i></span></span>
+                  <span class="t-name">OpenHarness clair <span class="t-check"><svg class="ic"><use href="#i-check"/></svg></span></span>
+                </button>
+              </div>
+              <div style="margin-top:14px">
+                <label class="pref-row first"><div><strong>Afficher les tokens et la durée</strong><span>Un résumé discret sous chaque réponse.</span></div><input type="checkbox" class="switch" checked></label>
+              </div>
+            </section>
+            <section class="card" id="set-connections">
+              <h2>Connexions API</h2>
+              <p class="card-sub">Les clés restent chiffrées sur cette machine. Une seule connexion active suffit pour discuter.</p>
+              <div class="conn-row">
+                <span class="conn-mark">A</span>
+                <div class="conn-meta"><strong>Anthropic</strong><span>claude-sonnet-4-5 · clé enregistrée</span></div>
+                <span class="pill pill-ok">Connectée</span>
+                <div class="conn-actions"><button class="btn btn-quiet btn-sm">Tester</button><button class="icon-btn" title="Modifier"><svg class="ic"><use href="#i-edit"/></svg></button></div>
+              </div>
+              <div class="conn-row">
+                <span class="conn-mark">O</span>
+                <div class="conn-meta"><strong>OpenAI</strong><span>gpt-4.1 · clé enregistrée</span></div>
+                <span class="pill pill-ok">Connectée</span>
+                <div class="conn-actions"><button class="btn btn-quiet btn-sm">Tester</button><button class="icon-btn" title="Modifier"><svg class="ic"><use href="#i-edit"/></svg></button></div>
+              </div>
+              <div class="conn-row">
+                <span class="conn-mark">L</span>
+                <div class="conn-meta"><strong>Ollama (local)</strong><span>http://localhost:11434/v1 · llama3.3</span></div>
+                <span class="pill pill-mute">Non testée</span>
+                <div class="conn-actions"><button class="btn btn-quiet btn-sm">Tester</button><button class="icon-btn" title="Modifier"><svg class="ic"><use href="#i-edit"/></svg></button></div>
+              </div>
+              <button class="btn btn-line btn-sm add-conn"><svg class="ic"><use href="#i-plus"/></svg> Ajouter une connexion</button>
+            </section>
+            <section class="card" id="set-team">
+              <h2>Équipe</h2>
+              <p class="card-sub">Ce que l'équipe « Studio produit » peut lire, modifier et lancer.</p>
+              <div class="cap-row"><span class="cap-ic"><svg class="ic"><use href="#i-folder"/></svg></span><div class="cap-text"><strong>atlas-web</strong><span>~/projets/atlas-web</span></div><span class="tag tag-write">Lecture-écriture</span></div>
+              <div class="cap-row"><span class="cap-ic"><svg class="ic"><use href="#i-users"/></svg></span><div class="cap-text"><strong>Membres</strong><span>Architect · Developer · Code Reviewer · Tester</span></div><button class="btn btn-quiet btn-sm">Modifier</button></div>
+              <label class="toggle-row"><div><strong>Exécuter des applications</strong><span>Build et tests autorisés.</span></div><input type="checkbox" class="switch" checked></label>
+              <label class="toggle-row"><div><strong>Machine virtuelle</strong><span>PC produit · éteint</span></div><input type="checkbox" class="switch"></label>
+            </section>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+<script>
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const root = document.documentElement;
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+/* ── Thème ─────────────────────────────────────────────────────────────── */
+function setTheme(t) {
+  root.dataset.theme = t;
+  try { localStorage.setItem('oh-atelier2-theme', t); } catch (e) {}
+  $$('.js-theme-toggle use').forEach((u) => u.setAttribute('href', t === 'dark' ? '#i-sun' : '#i-moon'));
+  const label = $('#theme-label');
+  if (label) label.textContent = t === 'dark' ? 'Thème clair' : 'Thème sombre';
+  $$('[data-theme-choice]').forEach((b) => b.classList.toggle('active', b.dataset.themeChoice === t));
+}
+let savedTheme = 'dark';
+try { savedTheme = localStorage.getItem('oh-atelier2-theme') || 'dark'; } catch (e) {}
+setTheme(savedTheme);
+$$('.js-theme-toggle').forEach((b) => b.addEventListener('click', () => setTheme(root.dataset.theme === 'dark' ? 'light' : 'dark')));
+$$('[data-theme-choice]').forEach((b) => b.addEventListener('click', () => setTheme(b.dataset.themeChoice)));
+
+/* ── Sidebar mobile ────────────────────────────────────────────────────── */
+const sidebar = $('#sidebar');
+const scrim = $('#scrim');
+function closeSidebar() { sidebar.classList.remove('open'); scrim.classList.remove('show'); }
+$$('[data-menu]').forEach((b) => b.addEventListener('click', () => { sidebar.classList.add('open'); scrim.classList.add('show'); }));
+scrim.addEventListener('click', closeSidebar);
+
+/* ── Vues ──────────────────────────────────────────────────────────────── */
+function showView(name) {
+  $$('.view').forEach((v) => { v.hidden = v.id !== 'view-' + name; });
+  $$('[data-view]').forEach((b) => b.classList.toggle('active', b.dataset.view === name && !b.classList.contains('conv')));
+  closeSidebar();
+  const target = $('#view-' + name);
+  if (target) target.scrollTop = 0;
+}
+$$('[data-view]').forEach((b) => b.addEventListener('click', () => showView(b.dataset.view)));
+$$('[data-goto]').forEach((b) => b.addEventListener('click', () => showView(b.dataset.goto)));
+$$('.settings-nav a').forEach((a) => a.addEventListener('click', () => {
+  $$('.settings-nav a').forEach((x) => x.classList.toggle('on', x === a));
+}));
+
+/* ── Chat ──────────────────────────────────────────────────────────────── */
+const thread = $('#thread');
+const scroller = $('#chat-scroll');
+const empty = $('#empty');
+const input = $('#input');
+const sendBtn = $('#send-btn');
+let currentAgent = 'Developer';
+let currentRole = 'Développement logiciel et débogage';
+let busy = false;
+
+function scrollBottom() { scroller.scrollTop = scroller.scrollHeight; }
+function autosize() { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, 170) + 'px'; }
+function updateSend() { sendBtn.disabled = !input.value.trim(); }
+input.addEventListener('input', () => { autosize(); updateSend(); });
+input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } });
+sendBtn.addEventListener('click', send);
+
+function newChat() {
+  showView('chat');
+  empty.hidden = false; scroller.hidden = true;
+  thread.innerHTML = '';
+  input.value = ''; autosize(); updateSend(); input.focus();
+}
+$$('[data-new-chat]').forEach((b) => b.addEventListener('click', newChat));
+
+$$('.conv').forEach((c) => c.addEventListener('click', () => {
+  $$('.conv').forEach((x) => x.classList.toggle('active', x === c));
+  showView('chat');
+  empty.hidden = true; scroller.hidden = false;
+}));
+
+$$('.agent-pill').forEach((chip) => chip.addEventListener('click', () => {
+  $$('.agent-pill').forEach((c) => c.classList.toggle('active', c === chip));
+  currentAgent = chip.dataset.agent;
+  currentRole = chip.dataset.role || '';
+  input.placeholder = 'Message à ' + currentAgent + '…';
+  $('#empty-ava').textContent = currentAgent[0];
+  $('#empty-eyebrow').textContent = currentAgent + ' · ' + currentRole;
+}));
+
+$$('[data-prompt]').forEach((b) => b.addEventListener('click', () => {
+  input.value = b.dataset.prompt; autosize(); updateSend(); input.focus();
+}));
+$('#think-btn').addEventListener('click', (e) => {
+  const b = e.currentTarget;
+  b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') === 'true' ? 'false' : 'true');
+});
+
+function send() {
+  const text = input.value.trim();
+  if (!text || busy) return;
+  empty.hidden = true; scroller.hidden = false;
+  input.value = ''; autosize(); updateSend();
+  const now = new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+  const user = document.createElement('article');
+  user.className = 'msg user';
+  const bubble = document.createElement('div'); bubble.className = 'bubble'; bubble.textContent = text;
+  user.append(bubble);
+  thread.append(user);
+  const head = '<span class="ava ava-lg">' + esc(currentAgent[0]) + '</span><div class="msg-body"><div class="msg-head"><strong>' + esc(currentAgent) + '</strong><span class="role">' + esc(currentRole) + '</span><span class="time">' + now + '</span></div>';
+  const typing = document.createElement('article');
+  typing.className = 'msg assistant';
+  typing.innerHTML = head + '<div class="typing"><i></i><i></i><i></i></div></div>';
+  thread.append(typing);
+  scrollBottom();
+  busy = true;
+  setTimeout(() => {
+    typing.remove();
+    const reply = document.createElement('article');
+    reply.className = 'msg assistant';
+    reply.innerHTML = head +
+      '<details class="activity" open><summary><svg class="ic"><use href="#i-sparkles"/></svg><span class="act-title">Activité</span><span class="act-meta">3 étapes · 4,8 s</span><svg class="ic chev"><use href="#i-chevron-down"/></svg></summary><ol class="steps">' +
+      '<li class="step"><span class="step-ic"><svg class="ic"><use href="#i-search"/></svg></span><span class="step-label">Recherche</span> <code>projet atlas-web</code><span class="step-end">0,9 s</span></li>' +
+      '<li class="step"><span class="step-ic"><svg class="ic"><use href="#i-file"/></svg></span><span class="step-label">Lecture</span> <code>src/pages/index.astro</code><span class="step-end">0,4 s</span></li>' +
+      '<li class="step"><span class="step-ic"><svg class="ic"><use href="#i-terminal"/></svg></span><span class="step-label">Commande</span> <code>npm run build</code><span class="step-end"><svg class="ic"><use href="#i-check"/></svg> 2,1 s</span></li>' +
+      '</ol></details>' +
+      '<div class="prose"><p>C’est noté. Je m’en occupe : j’ai relu les fichiers concernés et je te propose une modification ciblée.</p><p>Dans l’application réelle, cette réponse vient du modèle et de ses outils. Ici, c’est un prototype statique.</p></div>' +
+      '<div class="msg-foot"><button class="msg-action"><svg class="ic"><use href="#i-copy"/></svg> Copier</button><button class="msg-action"><svg class="ic"><use href="#i-refresh"/></svg> Régénérer</button><span class="msg-stat">214 tokens · 4,8 s</span></div></div>';
+    thread.append(reply);
+    busy = false;
+    scrollBottom();
+    input.focus();
+  }, 1100);
+}
+
+/* ── Équipe : lancer une mission ─────────────────────────────────────── */
+const missionInput = $('#mission-input');
+const startBtn = $('#start-mission');
+const tl = $('#timeline');
+const teamStatus = $('#team-status');
+if (missionInput) {
+  missionInput.addEventListener('input', () => { startBtn.disabled = !missionInput.value.trim(); });
+  startBtn.addEventListener('click', () => {
+    const v = missionInput.value.trim();
+    if (!v) return;
+    const time = new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+    tl.querySelectorAll('li').forEach((x) => x.classList.remove('latest'));
+    const li = document.createElement('li');
+    li.className = 'latest';
+    li.innerHTML = '<div class="who"><span>' + esc(currentAgent) + '</span><span class="at">' + time + '</span></div><p></p>';
+    li.querySelector('p').textContent = 'Mission lancée : « ' + v + ' ». L’équipe se répartit le travail.';
+    tl.append(li);
+    missionInput.value = '';
+    startBtn.disabled = true;
+    teamStatus.innerHTML = '<span class="dot live"></span> En cours';
+    li.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  });
+}
+
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSidebar(); });
+</script>
+</body>
+</html>

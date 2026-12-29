@@ -8,7 +8,7 @@ import java.io.File
 import java.util.UUID
 
 /** Local SQLite store. Same schema as the desktop build (minus better-sqlite3). */
-class HarnessDb(private val appContext: Context) : SQLiteOpenHelper(appContext, "openharness.sqlite", null, 6) {
+class HarnessDb(private val appContext: Context) : SQLiteOpenHelper(appContext, "openharness.sqlite", null, 7) {
 
     /**
      * Attachment payloads (base64 images/PDFs) live here, not in the database:
@@ -22,9 +22,9 @@ class HarnessDb(private val appContext: Context) : SQLiteOpenHelper(appContext, 
     }
 
     override fun onCreate(db: SQLiteDatabase) {
-        db.execSQL("CREATE TABLE IF NOT EXISTS connections(id TEXT PRIMARY KEY,name TEXT,type TEXT,base_url TEXT,model TEXT,secret TEXT,created_at TEXT)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS connections(id TEXT PRIMARY KEY,name TEXT,type TEXT,base_url TEXT,model TEXT,secret TEXT,created_at TEXT,models TEXT)")
         db.execSQL("CREATE TABLE IF NOT EXISTS agents(id TEXT PRIMARY KEY,name TEXT,description TEXT,instructions TEXT,icon TEXT,tools TEXT,custom INTEGER DEFAULT 0)")
-        db.execSQL("CREATE TABLE IF NOT EXISTS conversations(id TEXT PRIMARY KEY,title TEXT,agent_id TEXT,connection_id TEXT,created_at TEXT)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS conversations(id TEXT PRIMARY KEY,title TEXT,agent_id TEXT,connection_id TEXT,created_at TEXT,model TEXT)")
         db.execSQL("CREATE TABLE IF NOT EXISTS messages(id TEXT PRIMARY KEY,conversation_id TEXT,role TEXT,content TEXT,created_at TEXT,attachments TEXT)")
         db.execSQL("CREATE TABLE IF NOT EXISTS teams(id TEXT PRIMARY KEY,name TEXT,agent_ids TEXT,folders TEXT,created_at TEXT)")
         db.execSQL("CREATE TABLE IF NOT EXISTS missions(id TEXT PRIMARY KEY,team_id TEXT,title TEXT,status TEXT,result TEXT,created_at TEXT)")
@@ -57,6 +57,11 @@ class HarnessDb(private val appContext: Context) : SQLiteOpenHelper(appContext, 
             db.execSQL("UPDATE messages SET attachments=NULL WHERE attachments IS NOT NULL AND length(attachments)>500000")
         }
         if (oldVersion < 6) createCodeTables(db)
+        if (oldVersion < 7) {
+            // One provider, several models; one conversation, one chosen model.
+            if (!hasColumn(db, "connections", "models")) db.execSQL("ALTER TABLE connections ADD COLUMN models TEXT")
+            if (!hasColumn(db, "conversations", "model")) db.execSQL("ALTER TABLE conversations ADD COLUMN model TEXT")
+        }
         seedAgents(db)
     }
 
@@ -74,6 +79,35 @@ class HarnessDb(private val appContext: Context) : SQLiteOpenHelper(appContext, 
         db.execSQL(
             "CREATE TABLE IF NOT EXISTS automations(id TEXT PRIMARY KEY,name TEXT,agent_id TEXT,prompt TEXT,interval_minutes INTEGER,enabled INTEGER DEFAULT 1,last_run TEXT,last_result TEXT,created_at TEXT)"
         )
+    }
+
+    private fun hasColumn(db: SQLiteDatabase, table: String, column: String): Boolean {
+        var found = false
+        db.rawQuery("pragma table_info($table)", null).use { c ->
+            while (c.moveToNext()) {
+                if (c.getString(c.getColumnIndexOrThrow("name")) == column) found = true
+            }
+        }
+        return found
+    }
+
+    private fun parseModels(raw: String?, fallback: String): List<String> {
+        val list = ArrayList<String>()
+        if (!raw.isNullOrBlank()) {
+            runCatching {
+                val arr = org.json.JSONArray(raw)
+                for (i in 0 until arr.length()) {
+                    val value = arr.optString(i).trim()
+                    if (value.isNotEmpty() && value !in list) list.add(value)
+                }
+            }
+        }
+        val def = fallback.trim()
+        if (def.isNotEmpty()) {
+            list.remove(def)
+            list.add(0, def)
+        }
+        return list
     }
 
     private fun seedAgents(db: SQLiteDatabase) {
@@ -114,14 +148,16 @@ class HarnessDb(private val appContext: Context) : SQLiteOpenHelper(appContext, 
                     c.getInt(c.getColumnIndexOrThrow("custom"))
                 )
             },
-            connections = query(db, "SELECT id,name,type,base_url,model,created_at FROM connections ORDER BY created_at") { c ->
+            connections = query(db, "SELECT id,name,type,base_url,model,created_at,models FROM connections ORDER BY created_at") { c ->
+                val model = c.getString(4) ?: ""
                 Connection(
                     c.getString(0), c.getString(1), c.getString(2),
-                    c.getString(3) ?: "", c.getString(4) ?: "", c.getString(5) ?: ""
+                    c.getString(3) ?: "", model, c.getString(5) ?: "",
+                    parseModels(c.getString(6), model)
                 )
             },
-            conversations = query(db, "SELECT id,title,agent_id,connection_id,created_at FROM conversations ORDER BY created_at DESC") { c ->
-                Conversation(c.getString(0), c.getString(1) ?: "", c.getString(2), c.getString(3), c.getString(4) ?: "")
+            conversations = query(db, "SELECT id,title,agent_id,connection_id,created_at,model FROM conversations ORDER BY created_at DESC") { c ->
+                Conversation(c.getString(0), c.getString(1) ?: "", c.getString(2), c.getString(3), c.getString(4) ?: "", c.getString(5) ?: "")
             },
             teams = query(db, "SELECT id,name,agent_ids,folders,created_at FROM teams ORDER BY created_at DESC") { c ->
                 Team(c.getString(0), c.getString(1) ?: "", c.getString(2) ?: "[]", c.getString(3), c.getString(4) ?: "")
@@ -267,21 +303,35 @@ class HarnessDb(private val appContext: Context) : SQLiteOpenHelper(appContext, 
         query(readableDatabase, "SELECT secret FROM connections WHERE id='${id.replace("'", "''")}'") { it.getString(0) }.firstOrNull()
 
     fun connection(id: String): Connection? =
-        query(readableDatabase, "SELECT id,name,type,base_url,model,created_at FROM connections WHERE id='${id.replace("'", "''")}'") { c ->
-            Connection(c.getString(0), c.getString(1), c.getString(2), c.getString(3) ?: "", c.getString(4) ?: "", c.getString(5) ?: "")
+        query(readableDatabase, "SELECT id,name,type,base_url,model,created_at,models FROM connections WHERE id='${id.replace("'", "''")}'") { c ->
+            val model = c.getString(4) ?: ""
+            Connection(c.getString(0), c.getString(1), c.getString(2), c.getString(3) ?: "", model, c.getString(5) ?: "", parseModels(c.getString(6), model))
         }.firstOrNull()
 
     fun firstConnectionId(): String? =
         query(readableDatabase, "SELECT id FROM connections ORDER BY created_at LIMIT 1") { it.getString(0) }.firstOrNull()
 
-    fun saveConnection(name: String, type: String, baseUrl: String, model: String, secret: String, id: String? = null): String {
+    fun saveConnection(
+        name: String,
+        type: String,
+        baseUrl: String,
+        model: String,
+        secret: String,
+        id: String? = null,
+        models: List<String> = emptyList()
+    ): String {
         val key = id ?: UUID.randomUUID().toString()
         val db = writableDatabase
+        val cleanModels = ArrayList<String>()
+        val primary = model.trim()
+        if (primary.isNotEmpty()) cleanModels.add(primary)
+        models.forEach { raw -> val m = raw.trim(); if (m.isNotEmpty() && m !in cleanModels) cleanModels.add(m) }
         val values = ContentValues().apply {
             put("name", name)
             put("type", type)
             put("base_url", baseUrl)
-            put("model", model)
+            put("model", primary)
+            put("models", jsonArrayOf(cleanModels))
         }
         val existing = query(db, "SELECT secret FROM connections WHERE id='${key.replace("'", "''")}'") { it.getString(0) }
             .firstOrNull()
@@ -304,13 +354,27 @@ class HarnessDb(private val appContext: Context) : SQLiteOpenHelper(appContext, 
         writableDatabase.delete("connections", "id=?", arrayOf(id))
     }
 
-    fun createConversation(agentId: String, connectionId: String?, title: String): String {
+    fun createConversation(agentId: String, connectionId: String?, title: String, model: String? = null): String {
         val id = UUID.randomUUID().toString()
         writableDatabase.execSQL(
-            "INSERT INTO conversations(id,title,agent_id,connection_id,created_at) VALUES(?,?,?,?,?)",
-            arrayOf(id, title, agentId, connectionId, now())
+            "INSERT INTO conversations(id,title,agent_id,connection_id,created_at,model) VALUES(?,?,?,?,?,?)",
+            arrayOf(id, title, agentId, connectionId, now(), model?.takeIf { it.isNotBlank() })
         )
         return id
+    }
+
+    /** Provider and model chosen in the chat composer for this conversation. */
+    fun setConversationModel(id: String, connectionId: String?, model: String?) {
+        val cleanModel = model?.trim()?.takeIf { it.isNotEmpty() }
+        writableDatabase.execSQL(
+            "UPDATE conversations SET connection_id=?, model=? WHERE id=?",
+            arrayOf(connectionId, cleanModel, id)
+        )
+    }
+
+    /** Code mode always drives its project conversation with the Developer agent. */
+    fun setConversationAgent(id: String, agentId: String) {
+        writableDatabase.execSQL("UPDATE conversations SET agent_id=? WHERE id=?", arrayOf(agentId, id))
     }
 
     fun renameConversation(id: String, title: String) {

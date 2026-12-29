@@ -37,7 +37,7 @@
              lets the user pick which agent-generated widget it shows. -->
         <receiver
             android:name=".widget.HarnessWidgetProvider"
-            android:exported="true"
+            android:exported="false"
             android:label="@string/widget_provider_label">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />

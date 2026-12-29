@@ -4,11 +4,27 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <!-- Le Pont monochrome · 108 × 108 dp · marque 512 → 108 : translate(13.55 13.55) scale(0.158) -->
+    <!-- Montants : 8,848 dp · arche : 7,584 dp · une seule couleur blanche. -->
     <path
+        android:pathData="M41.990,31.246 L41.990,76.750"
         android:fillColor="#00000000"
-        android:pathData="M40,30 h14 a17,17 0 0 1 17,17 v0 a17,17 0 0 1 -17,17 h-6 v14"
-        android:strokeColor="#FFFFFF"
-        android:strokeWidth="8"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="8.848"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M66.006,31.246 L66.006,76.750"
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="8.848"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M41.990,59.054 Q53.998,44.518 66.006,59.054"
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="7.584"
         android:strokeLineCap="round"
         android:strokeLineJoin="round" />
 </vector>

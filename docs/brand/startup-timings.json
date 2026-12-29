@@ -1,0 +1,75 @@
+{
+  "name": "Le Pont",
+  "version": "1.0",
+  "splash": {
+    "native": {
+      "background": "#0C0D11",
+      "icon": "none",
+      "note": "Splash natif sans logo (icône transparente sur Android 12+, windowBackground uni avant). La première image de la surcouche est identique."
+    },
+    "coreMs": 1500,
+    "fadeMs": 300,
+    "totalMs": 1800,
+    "holdAfterFinalMs": "Si l’app n’est pas prête à 1500 ms, la surcouche tient l’état final jusqu’à ce qu’elle le soit, puis s’efface en 300 ms."
+  },
+  "reducedMotion": {
+    "finalStateMs": 250,
+    "fadeMs": 150,
+    "totalMs": 400,
+    "note": "Aucun tracé, aucune translation. État final 250 ms, puis fondu de 150 ms. Web : prefers-reduced-motion: reduce. Android : Settings.Global.ANIMATOR_DURATION_SCALE == 0."
+  },
+  "easings": {
+    "enter": { "css": "cubic-bezier(0.22, 1, 0.36, 1)", "bezier": [0.22, 1, 0.36, 1], "use": "Tuile, halo, mots, slogan" },
+    "trace": { "css": "cubic-bezier(0.65, 0, 0.35, 1)", "bezier": [0.65, 0, 0.35, 1], "use": "Montants et arche" },
+    "exit": { "css": "cubic-bezier(0.4, 0, 0.2, 1)", "bezier": [0.4, 0, 0.2, 1], "use": "Fondu de sortie de la surcouche" }
+  },
+  "phases": [
+    { "id": "rest", "label": "Repos", "startMs": 0, "endMs": 80, "easing": null, "detail": "Rien ne bouge. Fond Encre #0C0D11, identique au splash natif." },
+    { "id": "tile", "label": "Éveil", "startMs": 80, "endMs": 300, "easing": "enter", "detail": "La tuile entre : opacité 0 → 1, échelle 0,94 → 1. 220 ms." },
+    { "id": "stems", "label": "Montants", "startMs": 160, "endMs": 480, "easing": "trace", "detail": "Les deux montants montent de haut en bas, en parallèle (left et right). stroke-dashoffset 1 → 0. 320 ms." },
+    { "id": "arch", "label": "Arche", "startMs": 480, "endMs": 820, "easing": "trace", "detail": "L’arche relie les deux montants, de gauche à droite. stroke-dashoffset 1 → 0. 340 ms." },
+    { "id": "halo", "label": "Halo", "startMs": 800, "endMs": 1120, "easing": "enter", "detail": "Halo blanc au sommet de l’arche (256, 242) ; rayon 26 : échelle 0,5 → 1,4, opacité 0 → 0,85 → 0. 320 ms." },
+    { "id": "word.open", "label": "Mot · Open", "startMs": 930, "endMs": 1200, "easing": "enter", "detail": "« Open » : opacité 0 → 1, translation Y 10 px → 0. 270 ms." },
+    { "id": "word.harness", "label": "Mot · Harness", "startMs": 1000, "endMs": 1270, "easing": "enter", "detail": "« Harness » en italique : opacité 0 → 1, translation Y 10 px → 0. 270 ms, décalage 70 ms." },
+    { "id": "tagline", "label": "Slogan", "startMs": 1230, "endMs": 1450, "easing": "enter", "detail": "« One Platform. Multiple AI Agents. » : opacité 0 → 0,62, translation Y 8 px → 0. 220 ms." },
+    { "id": "hold", "label": "Tenu", "startMs": 1450, "endMs": 1500, "easing": null, "detail": "État final complet. Aucun rebond. On attend appReady." },
+    { "id": "exit", "label": "Sortie", "startMs": 1500, "endMs": 1800, "easing": "exit", "detail": "La surcouche entière : opacité 1 → 0. 300 ms, puis démontage." }
+  ],
+  "colors": {
+    "overlayBackground": "#0C0D11",
+    "tileGradient": ["#F6F3FF", "#E6EBFF"],
+    "stems": "#FFFFFF",
+    "archGradient": ["#5A4BDB", "#E45873"],
+    "halo": "#FFFFFF",
+    "wordOpen": "#FFFFFF",
+    "wordHarnessGradientOnDark": ["#9A8BFF", "#FF8298"],
+    "wordOpenOnLight": "#0C0D11",
+    "wordHarnessGradientOnLight": ["#5A4BDB", "#E45873"],
+    "tagline": "rgba(255, 255, 255, 0.62)"
+  },
+  "geometry": {
+    "viewBox": [0, 0, 512, 512],
+    "tile": { "x": 0, "y": 0, "width": 512, "height": 512, "rx": 116 },
+    "stems": [
+      { "id": "left", "path": "M180 112 V400", "strokeWidth": 56, "start": [180, 112], "end": [180, 400] },
+      { "id": "right", "path": "M332 112 V400", "strokeWidth": 56, "start": [332, 112], "end": [332, 400] }
+    ],
+    "arch": { "path": "M180 288 Q256 196 332 288", "strokeWidth": 48, "move": [180, 288], "control": [256, 196], "end": [332, 288], "apex": [256, 242] },
+    "halo": { "cx": 256, "cy": 242, "r": 26, "scaleFrom": 0.5, "scaleTo": 1.4, "opacityPeak": 0.85 },
+    "lineCap": "round",
+    "lineJoin": "round"
+  },
+  "layout": {
+    "background": "#0C0D11",
+    "desktop": { "iconPx": 146, "wordFontPx": 42, "wordMarginTopPx": 26, "taglineFontPx": 12.5, "taglineMarginTopPx": 13 },
+    "phone": { "iconPx": 112, "wordFontPx": 31, "wordMarginTopPx": 24, "taglineFontPx": 10.5, "taglineMarginTopPx": 11 },
+    "wordmark": {
+      "fontFamily": "OpenHarness Display",
+      "fontFiles": ["NewsreaderDisplay-Regular.woff2", "NewsreaderDisplay-Italic.woff2"],
+      "openTrackingEm": -0.018,
+      "harnessTrackingEm": -0.012,
+      "gapEm": 0.033,
+      "gradientAngleDeg": 102
+    }
+  }
+}

@@ -63,6 +63,21 @@ jobs:
         if: steps.version.outputs.released == 'false'
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Check release keystore
+        if: steps.version.outputs.released == 'false'
+        run: |
+          test -f mobile/keystore/openharness-release.jks || {
+            echo "::error::Keystore de release manquant (mobile/keystore/openharness-release.jks)."
+            exit 1
+          }
+
+      - name: Run Android unit tests
+        if: steps.version.outputs.released == 'false'
+        working-directory: mobile
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon --stacktrace testDebugUnitTest
+
       # Only the release APK is published: the debug build has another package
       # name (.debug), so users who installed it received the release APK
       # alongside it on update instead of replacing their app.

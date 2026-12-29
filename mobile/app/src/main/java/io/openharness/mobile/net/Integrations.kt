@@ -52,7 +52,10 @@ object Integrations {
     private val jsonType = "application/json; charset=utf-8".toMediaType()
 
     fun slug(name: String): String {
-        val cleaned = name.lowercase().map { if (it.isLetterOrDigit()) it else '_' }.joinToString("")
+        val folded = java.text.Normalizer.normalize(name, java.text.Normalizer.Form.NFD)
+            .replace(Regex("\\p{M}+"), "")
+            .lowercase()
+        val cleaned = folded.map { if (it in 'a'..'z' || it in '0'..'9') it else '_' }.joinToString("")
         return cleaned.trim('_').ifEmpty { "integration" }
     }
 
@@ -142,16 +145,7 @@ Si aucun outil ne convient, réponds normalement sans MTOOL.
         return when (tool) {
             "notifications" -> {
                 val all = if (args.optBoolean("all", false)) "true" else "false"
-                val body = httpGet("$api/notifications?all=$all&per_page=10", headers)
-                val items = JSONObject(body).optJSONArray("notifications") ?: return "Aucune notification."
-                if (items.length() == 0) return "Aucune notification GitHub non lue."
-                (0 until items.length()).joinToString("\n") { index ->
-                    val item = items.optJSONObject(index) ?: return@joinToString ""
-                    val subject = item.optJSONObject("subject")
-                    val repository = item.optJSONObject("repository")
-                    "• [${subject?.optString("type") ?: "?"}] ${subject?.optString("title") ?: "(sans titre)"}" +
-                        " — ${repository?.optString("full_name") ?: ""} — ${item.optString("reason")}"
-                }
+                formatNotifications(httpGet("$api/notifications?all=$all&per_page=10", headers))
             }
             "issues" -> {
                 require(repo.contains("/")) { "Renseignez « dépôt » (owner/name) dans l’intégration" }
@@ -175,6 +169,25 @@ Si aucun outil ne convient, réponds normalement sans MTOOL.
                 formatIssues(body, key = "items")
             }
             else -> "Outil GitHub inconnu : $tool"
+        }
+    }
+
+    /** GitHub /notifications answers with a bare array; tolerate a wrapped object too. */
+    fun formatNotifications(body: String): String {
+        val trimmed = body.trim()
+        val items = try {
+            if (trimmed.startsWith("[")) org.json.JSONArray(trimmed)
+            else JSONObject(trimmed).optJSONArray("notifications")
+        } catch (_: Throwable) {
+            null
+        }
+        if (items == null || items.length() == 0) return "Aucune notification GitHub non lue."
+        return (0 until items.length()).joinToString("\n") { index ->
+            val item = items.optJSONObject(index) ?: return@joinToString ""
+            val subject = item.optJSONObject("subject")
+            val repository = item.optJSONObject("repository")
+            "• [${subject?.optString("type") ?: "?"}] ${subject?.optString("title") ?: "(sans titre)"}" +
+                " — ${repository?.optString("full_name") ?: ""} — ${item.optString("reason")}"
         }
     }
 
@@ -460,20 +473,62 @@ Si aucun outil ne convient, réponds normalement sans MTOOL.
 /** Parses the single `MTOOL: <slug>.<tool> | {json}` line an agent may emit. */
 object ToolCall {
 
-    private val marker = Regex("""(?m)^[ \t]*MTOOL:[ \t]*([A-Za-z0-9_.\-]+)[ \t]*\|[ \t]*(\{.*\})[ \t]*$""")
+    private val marker = Regex("""^[ \t]*MTOOL:[ \t]*([A-Za-z0-9_.\-]+)[ \t]*\|[ \t]*(\{.*\})[ \t]*$""")
+    private val fenceLine = Regex("^\\s*```")
+    private val blankRuns = Regex("\\n{3,}")
+
+    /**
+     * Blank out fenced code blocks (``` … ```). Action markers inside a code
+     * block are code the user asked for, never a tool call.
+     */
+    fun maskFencedCode(text: String): String {
+        if (!text.contains("```")) return text
+        var fenced = false
+        return text.split("\n").joinToString("\n") { line ->
+            if (fenceLine.containsMatchIn(line)) {
+                fenced = !fenced
+                line
+            } else if (fenced) "" else line
+        }
+    }
 
     fun parse(text: String): Pair<String, JSONObject>? {
-        val match = marker.find(text) ?: return null
-        val target = match.groupValues[1]
-        val args = runCatching { JSONObject(match.groupValues[2]) }.getOrNull() ?: JSONObject()
+        val masked = maskFencedCode(text)
+        val line = masked.split("\n").firstNotNullOfOrNull { marker.find(it) } ?: return null
+        val target = line.groupValues[1]
+        val args = runCatching { JSONObject(line.groupValues[2]) }.getOrNull() ?: JSONObject()
         return target to args
     }
 
-    /** What the user should see while tokens arrive (drops a half-written call). */
+    /** What the user should see while tokens arrive (drops a half-written call outside code). */
     fun visible(text: String): String {
-        val index = text.indexOf("MTOOL:")
-        return if (index < 0) text else text.substring(0, index).trimEnd()
+        if (!text.contains("MTOOL:")) return text
+        val masked = maskFencedCode(text)
+        val lines = text.split("\n")
+        val maskedLines = masked.split("\n")
+        var fenced = false
+        for (i in lines.indices) {
+            val line = maskedLines.getOrElse(i) { "" }
+            if (fenceLine.containsMatchIn(lines[i])) { fenced = !fenced; continue }
+            if (fenced) continue
+            if (line.contains("MTOOL:")) {
+                // Keep lines before the call; a partially written marker on this line is hidden.
+                val prefix = lines.subList(0, i).joinToString("\n")
+                val before = line.substringBefore("MTOOL:").trimEnd()
+                return listOf(prefix, before).filter { it.isNotBlank() }.joinToString("\n").trimEnd()
+            }
+        }
+        return text
     }
 
-    fun strip(text: String): String = text.replace(marker, "").trim()
+    fun strip(text: String): String {
+        if (!text.contains("MTOOL:")) return text.trim()
+        var fenced = false
+        val kept = text.split("\n").filter { line ->
+            if (fenceLine.containsMatchIn(line)) { fenced = !fenced; true }
+            else if (fenced) true
+            else !marker.containsMatchIn(line)
+        }
+        return kept.joinToString("\n").replace(blankRuns, "\n\n").trim()
+    }
 }

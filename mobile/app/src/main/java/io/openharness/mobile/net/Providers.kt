@@ -286,8 +286,13 @@ object Providers {
      * Streams assistant text deltas as they arrive. Cancelling the collecting
      * coroutine aborts the HTTP call, which is how Stop is implemented.
      */
-    fun stream(provider: ProviderInput, messages: List<WireMessage>): Flow<String> = callbackFlow {
-        val call = client.newCall(build(provider, messages, true))
+    fun stream(
+        provider: ProviderInput,
+        messages: List<WireMessage>,
+        maxTokens: Int = 8192,
+        onFinish: ((String) -> Unit)? = null
+    ): Flow<String> = callbackFlow {
+        val call = client.newCall(build(provider, messages, true, maxTokens))
         val isClaude = provider.type == "claude"
         try {
             call.execute().use { response ->
@@ -303,26 +308,48 @@ object Providers {
                 }
                 val reader: BufferedReader = stream.bufferedReader()
                 val pending = StringBuilder()
-                while (!call.isCanceled()) {
+                var done = false
+                // Never use trySend here: its bounded buffer drops tokens when the
+                // UI is busy and cuts words/lines. send() applies backpressure so
+                // every delta is delivered in order and exactly once.
+                suspend fun emit(payload: String): Boolean {
+                    val clean = payload.trim()
+                    if (clean.isEmpty()) return true
+                    if (clean == "[DONE]") return false
+                    finishOf(clean, isClaude)?.let { reason -> onFinish?.invoke(reason) }
+                    textOf(clean, isClaude)?.let { delta -> send(delta) }
+                    return true
+                }
+                fun isJsonObject(raw: String): Boolean = runCatching { JSONObject(raw) }.isSuccess
+                while (!call.isCanceled() && !done) {
                     val line = reader.readLine() ?: break
                     if (line.isEmpty()) {
                         if (pending.isNotEmpty()) {
                             val payload = pending.toString()
                             pending.setLength(0)
-                            if (payload == "[DONE]") break
-                            textOf(payload, isClaude)?.let { trySend(it) }
+                            if (!emit(payload)) done = true
                         }
                         continue
                     }
                     if (line.startsWith("data:")) {
                         val chunk = line.substring(5).trim()
-                        if (pending.isNotEmpty()) pending.append('\n')
-                        pending.append(chunk)
+                        if (chunk.isEmpty()) continue
+                        // Most providers send one JSON object per `data:` line;
+                        // emit it even when the blank event separator is missing.
+                        if (pending.isEmpty() && (chunk == "[DONE]" || isJsonObject(chunk))) {
+                            if (!emit(chunk)) done = true
+                        } else {
+                            if (pending.isNotEmpty()) pending.append('\n')
+                            pending.append(chunk)
+                            val joined = pending.toString()
+                            if (joined == "[DONE]" || isJsonObject(joined)) {
+                                pending.setLength(0)
+                                if (!emit(joined)) done = true
+                            }
+                        }
                     }
                 }
-                if (pending.isNotEmpty() && pending.toString() != "[DONE]") {
-                    textOf(pending.toString(), isClaude)?.let { trySend(it) }
-                }
+                if (!done && pending.isNotEmpty()) emit(pending.toString())
             }
             close()
         } catch (e: Throwable) {
@@ -330,6 +357,19 @@ object Providers {
         }
         awaitClose { call.cancel() }
     }.flowOn(Dispatchers.IO)
+
+    /** Provider stop reason (`length` / `max_tokens` = the answer was cut). */
+    private fun finishOf(payload: String, isClaude: Boolean): String? = try {
+        val parsed = JSONObject(payload)
+        val reason = if (isClaude) {
+            if (parsed.optString("type") == "message_delta") parsed.optJSONObject("delta")?.optString("stop_reason") else null
+        } else {
+            parsed.optJSONArray("choices")?.optJSONObject(0)?.optString("finish_reason")
+        }
+        reason?.takeIf { it.isNotBlank() && it != "null" }
+    } catch (_: Exception) {
+        null
+    }
 
     private fun textOf(payload: String, isClaude: Boolean): String? = try {
         val parsed = JSONObject(payload)

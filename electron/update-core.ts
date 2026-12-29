@@ -1,3 +1,6 @@
+/** GitHub repository that publishes the desktop and Android releases. */
+export const UPDATE_REPOSITORY = 'lucas76-max/OpenHarness';
+
 /**
  * Pure update metadata for the desktop edition, mirroring the Android updater:
  * the latest GitHub release of this repository is compared with the running
@@ -25,6 +28,10 @@ export interface DesktopUpdateInfo {
 }
 
 /** Numeric dotted comparison: "0.10.0" > "0.9.4" > "0.9.0". */
+export function releasesApiUrl(repository = UPDATE_REPOSITORY): string {
+  return `https://api.github.com/repos/${repository}/releases/latest`;
+}
+
 export function compareVersions(left: string, right: string): number {
   const parts = (value: string) => value
     .replace(/^v/i, '')

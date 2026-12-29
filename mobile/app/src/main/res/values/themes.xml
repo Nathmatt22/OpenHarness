@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Material 3 light fallback before Compose draws (dynamic colours replace it at runtime). -->
+    <!-- Material 3 light fallback before Compose draws. Le fond Encre est le
+         premier écran de la surcouche de démarrage (aucun flash). -->
     <style name="Theme.OpenHarness" parent="android:Theme.Material.Light.NoActionBar">
-        <item name="android:statusBarColor">#FEF7FF</item>
-        <item name="android:navigationBarColor">#FEF7FF</item>
-        <item name="android:windowBackground">#FEF7FF</item>
-        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:statusBarColor">#0C0D11</item>
+        <item name="android:navigationBarColor">#0C0D11</item>
+        <item name="android:windowBackground">#0C0D11</item>
     </style>
 </resources>

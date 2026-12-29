@@ -68,6 +68,36 @@ export interface StudyPlan {
 
 export type StudyMaterial = StudySheet | StudyQuiz | StudyFlashcards | StudyPlan;
 
+/** Structural check for saved study material coming from localStorage. */
+export function isStudyMaterial(value: unknown): value is StudyMaterial {
+  const material = objectRecord(value);
+  if (!material) return false;
+  const strings = (candidate: unknown) => Array.isArray(candidate) && candidate.every((item) => typeof item === 'string');
+  const records = (candidate: unknown) => Array.isArray(candidate) && candidate.every((item) => !!objectRecord(item));
+  switch (material.kind) {
+    case 'sheet':
+      return typeof material.title === 'string' && typeof material.subject === 'string' && typeof material.summary === 'string'
+        && records(material.sections) && (material.sections as any[]).every((section) => typeof section.heading === 'string' && strings(section.points))
+        && records(material.keyTerms) && (material.keyTerms as any[]).every((term) => typeof term.term === 'string' && typeof term.definition === 'string')
+        && strings(material.remember);
+    case 'quiz':
+      return typeof material.title === 'string' && typeof material.subject === 'string'
+        && records(material.questions) && (material.questions as any[]).every((question) =>
+          typeof question.question === 'string' && strings(question.options) && typeof question.answer === 'number'
+          && typeof question.explanation === 'string');
+    case 'flashcards':
+      return typeof material.title === 'string' && typeof material.subject === 'string'
+        && records(material.cards) && (material.cards as any[]).every((card) => typeof card.front === 'string' && typeof card.back === 'string');
+    case 'plan':
+      return typeof material.title === 'string' && typeof material.subject === 'string'
+        && records(material.days) && (material.days as any[]).every((day) =>
+          typeof day.day === 'number' && typeof day.title === 'string' && typeof day.duration === 'string'
+          && typeof day.goal === 'string' && strings(day.tasks));
+    default:
+      return false;
+  }
+}
+
 export interface StudyRequest {
   kind: StudyKind;
   topic: string;
@@ -255,26 +285,31 @@ function objectRecord(value: unknown): Record<string, unknown> | null {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
 }
 
-/** Find the JSON payload in a model answer (fenced block, prefixed prose or plain). */
+/** Find the JSON payload in a model answer (fenced blocks, prefixed prose or plain). */
 export function extractStudyJson(raw: string): unknown {
-  let text = String(raw ?? '').replace(/^\uFEFF/, '').trim();
-  const fenced = /```(?:json)?\s*([\s\S]*?)```/i.exec(text);
-  if (fenced) text = fenced[1].trim();
+  const original = String(raw ?? '').replace(/^\uFEFF/, '').trim();
   const tryParse = (candidate: string): unknown => {
     try { return JSON.parse(candidate); } catch { return undefined; }
   };
-  const direct = tryParse(text);
-  if (direct !== undefined) return direct;
-  const open = text.indexOf('{');
-  const close = text.lastIndexOf('}');
-  if (open >= 0 && close > open) {
-    const parsed = tryParse(text.slice(open, close + 1));
+  const blocks = [...original.matchAll(/```([a-zA-Z0-9_-]*)[ \t]*\r?\n?([\s\S]*?)```/g)];
+  // Prefer an explicitly labelled JSON block, then any block that parses.
+  blocks.sort((left, right) => Number(right[1].toLowerCase() === 'json') - Number(left[1].toLowerCase() === 'json'));
+  for (const block of blocks) {
+    const parsed = tryParse(block[2].trim());
     if (parsed !== undefined) return parsed;
   }
-  const arrayOpen = text.indexOf('[');
-  const arrayClose = text.lastIndexOf(']');
+  const direct = tryParse(original);
+  if (direct !== undefined) return direct;
+  const open = original.indexOf('{');
+  const close = original.lastIndexOf('}');
+  if (open >= 0 && close > open) {
+    const parsed = tryParse(original.slice(open, close + 1));
+    if (parsed !== undefined) return parsed;
+  }
+  const arrayOpen = original.indexOf('[');
+  const arrayClose = original.lastIndexOf(']');
   if (arrayOpen >= 0 && arrayClose > arrayOpen) {
-    const parsed = tryParse(text.slice(arrayOpen, arrayClose + 1));
+    const parsed = tryParse(original.slice(arrayOpen, arrayClose + 1));
     if (parsed !== undefined) return parsed;
   }
   throw new Error('La réponse du modèle n’est pas un JSON valide. Réessayez.');

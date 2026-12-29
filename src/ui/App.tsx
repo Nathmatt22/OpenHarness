@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Sidebar, PageHead, ChatView, type Nav } from './components';
+import { Sidebar, ChatView, type Nav } from './components';
 import { GlobalContextMenu } from './ContextMenu';
 import { SettingsPage } from './Settings';
-import { AgentsPage } from './AgentsPage';
 import { AutomationsPage } from './Automations';
 import { StudyPage } from './StudyPage';
 import { CodePage } from './CodePage';
 import { PapIcon } from './icons';
 import { TeamView } from './TeamView';
 import { TeamChatView } from './TeamChatView';
+import { createLatestGuard } from './latest';
+import { StartupOverlay } from './StartupOverlay';
 import { useAmoled, useAppData, useLang, useRealtime, useTheme, type Page } from './hooks';
 import { api, type Agent, type ApprovalRequest, type Attachment, type BrowserHandoff, type ChatMessage, type Connection } from './types';
 
@@ -17,6 +18,13 @@ export default function App() {
   const { amoled, setAmoled } = useAmoled(data);
   const { theme, setTheme, light, materialColor, setMaterialColor } = useTheme(data, amoled);
   const { lang, setLang, t } = useLang(data);
+  // Le Pont startup overlay: mounted once, never replayed on theme/route changes.
+  const [appReady, setAppReady] = useState(false);
+  const [startupDone, setStartupDone] = useState(false);
+  useEffect(() => {
+    const raf = requestAnimationFrame(() => setAppReady(true));
+    return () => cancelAnimationFrame(raf);
+  }, []);
   // Optional readout: tokens and generation time per answer and per thread.
   const [showUsage, setShowUsage] = useState(false);
   useEffect(() => {
@@ -80,13 +88,20 @@ export default function App() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [connectionId, setConnectionId] = useState('');
+  // Model picked in the composer (belongs to the selected provider).
+  const [model, setModel] = useState('');
   // Project folder the current solo conversation works in (coding agent).
   const [projectPath, setProjectPath] = useState('');
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  // Desktop: the sidebar can be folded away behind the floating hamburger.
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  // Where the user was before opening Settings (the back button returns there).
+  const settingsReturn = useRef<{ page: Page; mode: 'solo' | 'team' | 'teamchat'; conversationId: string; teamConvId: string } | null>(null);
   // Incremented on every send: the view pins the user's message at the top.
   const [sentTick, setSentTick] = useState(0);
   // Latest active ids in refs so event handlers never read stale closures.
   const activeConversation = useRef('');
+  const turnGuard = useRef(createLatestGuard()).current;
   const streamingRef = useRef('');
   activeConversation.current = mode === 'teamchat' ? teamConvId : conversationId;
   const appendStream = (delta: string, agentId?: string) => {
@@ -131,7 +146,10 @@ export default function App() {
   const liveSteps = realtime.steps[mode === 'teamchat' ? teamConvId : conversationId] || [];
 
   useEffect(() => {
-    if (!agentId && data.agents.length) setAgentId(data.agents[0].id);
+    if (!agentId && data.agents.length) {
+      const preferred = data.agents.find((a: Agent) => a.id === 'assistant') ?? data.agents[0];
+      setAgentId(preferred.id);
+    }
   }, [data.agents, agentId]);
 
   useEffect(() => {
@@ -141,12 +159,16 @@ export default function App() {
   }, [page, mode, conversationId, messages.length]);
 
   const activateTeamConv = (id: string) => {
+    turnGuard.begin();
+    setTeamBusy(false);
     activeConversation.current = id;
     setTeamConvId(id);
     resetStream();
   };
 
   const openConversation = async (id: string) => {
+    turnGuard.begin();
+    setBusy(false);
     await leaveIncognito();
     const conv = data.conversations.find((c: any) => c.id === id);
     if (conv?.team_id) { setMode('teamchat'); setPage('chat'); activateTeamConv(id); return; }
@@ -154,16 +176,23 @@ export default function App() {
     setPage(project ? 'code' : 'chat'); setMode('solo');
     setConversationId(id); resetStream(); setError('');
     setProjectPath(project);
-    if (conv) setAgentId(conv.agent_id);
+    if (conv) {
+      setConnectionId(conv.connection_id || '');
+      setModel((conv as any).model || '');
+      // Code mode always runs on the Developer agent.
+      setAgentId(project ? 'developer' : conv.agent_id);
+    }
     setMessages(await api()('conversation:messages', { id }));
   };
 
   const newChat = async () => {
     if (!currentAgent) return;
+    turnGuard.begin();
+    setBusy(false);
     await leaveIncognito();
     setMode('solo'); setPage('chat');
     setConversationId(''); setMessages([]); resetStream(); setError('');
-    setProjectPath('');
+    setProjectPath(''); setModel('');
     setAgentId(currentAgent.id);
   };
 
@@ -172,8 +201,11 @@ export default function App() {
     try {
       const chosen = await api()('project:pick');
       if (!chosen) return;
-      if (conversationId) await api()('conversation:setProject', { id: conversationId, projectPath: chosen });
+      // Code mode always runs on the Developer agent, never on the previous one.
+      const codeAgent = data.agents.some((a: Agent) => a.id === 'developer') ? 'developer' : currentAgent?.id;
+      if (conversationId) await api()('conversation:setProject', { id: conversationId, projectPath: chosen, agentId: codeAgent });
       setProjectPath(chosen);
+      if (codeAgent) setAgentId(codeAgent);
       await refresh();
     } catch (e) { setError(String(e instanceof Error ? e.message : e)); }
   };
@@ -182,13 +214,16 @@ export default function App() {
   const createCodeProject = async (name: string, path: string) => {
     if (!currentAgent) throw new Error(t('code.noAgent'));
     if (!path || !name.trim()) throw new Error(t('code.nameMissing'));
+    const codeAgentId = data.agents.some((a: Agent) => a.id === 'developer') ? 'developer' : currentAgent.id;
     const r = await api()('conversation:create', {
-      agentId: currentAgent.id, connectionId: currentConnection?.id ?? null, title: name.trim(), projectPath: path
+      agentId: codeAgentId, connectionId: currentConnection?.id ?? null, model: model || null, title: name.trim(), projectPath: path
     });
+    turnGuard.begin();
+    setBusy(false);
     await leaveIncognito();
     setPage('code'); setMode('solo');
     setConversationId(r.id); setMessages([]); resetStream(); setError('');
-    setProjectPath(path); setAgentId(currentAgent.id);
+    setProjectPath(path); setAgentId(codeAgentId);
     activeConversation.current = r.id;
     await refresh();
   };
@@ -196,11 +231,13 @@ export default function App() {
   /** One solo turn: used by the composer and by an artifact revision request. */
   const runTurn = async (content: string, files: Attachment[]) => {
     if ((!content && !files.length) || busy || !currentAgent) return;
+    const token = turnGuard.begin();
     setError(''); setHandoff(null);
     let convId = conversationId;
     if (!convId) {
       try {
-        const r = await api()('conversation:create', { agentId: currentAgent.id, connectionId: currentConnection?.id ?? null, incognito, projectPath: projectPath || null });
+        const r = await api()('conversation:create', { agentId: currentAgent.id, connectionId: currentConnection?.id ?? null, model: model || null, incognito, projectPath: projectPath || null });
+        if (!turnGuard.isCurrent(token)) return;
         convId = r.id;
         setConversationId(convId);
         activeConversation.current = convId;
@@ -210,15 +247,19 @@ export default function App() {
     setSentTick((value) => value + 1);
     resetStream(); setBusy(true); realtime.clearSteps(convId);
     try {
-      await api()('chat:send', { conversationId: convId, agentId: currentAgent.id, content: content || t('chat.attachmentOnly'), attachments: files, think });
+      await api()('chat:send', { conversationId: convId, agentId: currentAgent.id, content: content || t('chat.attachmentOnly'), attachments: files, think, connectionId: currentConnection?.id ?? null, model: model || null });
+      if (!turnGuard.isCurrent(token) || activeConversation.current !== convId) return;
       // The reloaded history carries the persisted steps; drop the live copy.
       setMessages(await api()('conversation:messages', { id: convId }));
       resetStream();
     } catch (e) {
+      if (!turnGuard.isCurrent(token) || activeConversation.current !== convId) return;
       setError(String(e instanceof Error ? e.message : e));
       resetStream();
     } finally {
-      setBusy(false); realtime.clearSteps(convId);
+      if (turnGuard.isCurrent(token) && activeConversation.current === convId) {
+        setBusy(false); realtime.clearSteps(convId);
+      }
       // A new conversation only reaches the sidebar once the list is reloaded.
       void refresh();
     }
@@ -245,6 +286,7 @@ export default function App() {
 
   /** Team chat: the thread view creates the conversation, App runs the turn. */
   const sendTeam = async (convId: string, content: string, mention: string | null, files: Attachment[] = []) => {
+    const token = turnGuard.begin();
     setError('');
     activeConversation.current = convId;
     setSentTick((value) => value + 1);
@@ -252,9 +294,11 @@ export default function App() {
     try {
       await api()('teamchat:send', { conversationId: convId, content: content || t('chat.attachmentOnly'), mention, attachments: files });
     } catch (e) {
-      setError(String(e instanceof Error ? e.message : e));
+      if (turnGuard.isCurrent(token) && activeConversation.current === convId) setError(String(e instanceof Error ? e.message : e));
     } finally {
-      setTeamBusy(false); resetStream(); realtime.clearSteps(convId);
+      if (turnGuard.isCurrent(token) && activeConversation.current === convId) {
+        setTeamBusy(false); resetStream(); realtime.clearSteps(convId);
+      }
     }
   };
 
@@ -275,6 +319,8 @@ export default function App() {
   };
 
   const startIncognito = async () => {
+    turnGuard.begin();
+    setBusy(false);
     // Starting again from an incognito thread discards the previous one.
     if (incognito && conversationId) {
       try { await api()('conversation:delete', { id: conversationId }); } catch { /* already gone */ }
@@ -328,43 +374,60 @@ export default function App() {
     ? 'code'
     : page === 'study'
     ? 'study'
-    : page === 'agents'
-    ? 'agents'
     : page === 'settings'
       ? 'connections'
       : page === 'team' || (page === 'chat' && mode === 'teamchat')
         ? 'team'
         : 'chat';
-  const head: [string, string] = incognito
-    ? [t('incognito.title'), t('incognito.sub')]
-    : page === 'settings'
-    ? [t('set.title'), t('set.lede')]
-    : page === 'code'
-    ? [t('code.pageTitle'), t('code.pageSub')]
-    : page === 'agents'
-      ? [t('agents.title'), t('agents.sub')]
-    : page === 'study'
-      ? [t('study.pageTitle'), t('study.pageSub')]
-    : page === 'automations'
-      ? [t('auto.pageTitle'), t('auto.pageSub')]
-      : page === 'team'
-      ? [t('team.pageTitle'), t('team.pageSub')]
-      : mode === 'teamchat'
-        ? [t('tchat.pageTitle'), t('tchat.pageSub')]
-        : [t('chat.pageTitle'), t('chat.pageSub')];
   const selectAgent = (id: string) => {
     void leaveIncognito();
     setAgentId(id); setMode('solo'); setPage('chat'); setConversationId('');
     setMessages([]); resetStream(); setError(''); setSidebarOpen(false); setProjectPath('');
   };
   const goSettings = (anchor: string) => {
+    settingsReturn.current = { page, mode, conversationId, teamConvId };
     void leaveIncognito();
     setPage('settings'); setSettingsAnchor(anchor); setSidebarOpen(false);
+  };
+  /** Back from Settings: reopen exactly the view the user left. */
+  const backFromSettings = async () => {
+    const back = settingsReturn.current;
+    settingsReturn.current = null;
+    if (!back || back.page === 'settings') {
+      setPage('chat');
+      return;
+    }
+    if ((back.page === 'chat' || back.page === 'code') && back.mode === 'solo' && back.conversationId) {
+      setMode('solo');
+      await openConversation(back.conversationId);
+      return;
+    }
+    setPage(back.page);
+    setMode(back.mode);
+    if (back.mode === 'teamchat' && back.teamConvId) activateTeamConv(back.teamConvId);
+  };
+  /** Floating hamburger: opens the drawer on small screens, folds the column on desktop. */
+  const toggleSidebar = () => {
+    if (typeof window !== 'undefined' && window.matchMedia('(max-width: 900px)').matches) {
+      setSidebarOpen((open) => !open);
+    } else {
+      setSidebarCollapsed((collapsed) => !collapsed);
+      setSidebarOpen(false);
+    }
+  };
+  /** Model change from the composer: applies to the open conversation right away. */
+  const changeModel = (nextConnectionId: string, nextModel: string) => {
+    setConnectionId(nextConnectionId);
+    setModel(nextModel);
+    if (conversationId) {
+      void api()('conversation:setModel', { id: conversationId, connectionId: nextConnectionId, model: nextModel || null });
+    }
   };
 
   const soloChat = (
     <div className="chat-outer" style={{ display: 'contents' }}>
       <ChatView
+        key={currentAgent?.id || 'none'}
         agent={currentAgent}
         agents={data.agents}
         onAgent={(id) => { if (!projectPath) selectAgent(id); }}
@@ -389,7 +452,8 @@ export default function App() {
         onReviseArtifact={(instruction, lang) => { void reviseArtifact(instruction, lang); }}
         connections={data.connections}
         connectionId={currentConnection?.id ?? ''}
-        onConnectionChange={setConnectionId}
+        model={model}
+        onModelChange={changeModel}
         hasConnections={data.connections.length > 0}
         attachments={attachments}
         think={think}
@@ -410,7 +474,8 @@ export default function App() {
   );
 
   return (
-    <div className={`app ${light ? 'light' : ''} ${theme.startsWith('claude') ? 'claude' : ''} ${theme.startsWith('gpt') ? 'gpt' : ''} ${theme.startsWith('material') ? 'material' : ''} ${amoled ? 'amoled' : ''}`}>
+    <div className="app-root">
+    <div className={`app ${light ? 'light' : ''} ${theme.startsWith('claude') ? 'claude' : ''} ${theme.startsWith('gpt') ? 'gpt' : ''} ${theme.startsWith('material') ? 'material' : ''} ${amoled ? 'amoled' : ''} ${sidebarCollapsed ? 'side-collapsed' : ''}`}>
       <GlobalContextMenu t={t} />
       <Sidebar
         data={data}
@@ -424,10 +489,9 @@ export default function App() {
         onChat={() => { void leaveIncognito(); setMode('solo'); setPage('chat'); setConversationId(''); setMessages([]); resetStream(); setProjectPath(''); setSidebarOpen(false); }}
         onCode={() => { void leaveIncognito(); setMode('solo'); setConversationId(''); setMessages([]); resetStream(); setProjectPath(''); setPage('code'); setSidebarOpen(false); }}
         onTeams={() => { void leaveIncognito(); setMode('team'); setPage('team'); setSidebarOpen(false); }}
-        onAgents={() => { void leaveIncognito(); setPage('agents'); setSidebarOpen(false); }}
         onAutomations={() => { void leaveIncognito(); setPage('automations'); setSidebarOpen(false); }}
         onStudy={() => { void leaveIncognito(); setPage('study'); setSidebarOpen(false); }}
-        onSettings={() => goSettings('set-connections')}
+        onSettings={() => goSettings('connections')}
         incognito={incognito}
         onIncognito={() => { void startIncognito(); }}
         onNewChat={() => { void newChat(); setSidebarOpen(false); }}
@@ -441,13 +505,17 @@ export default function App() {
         onThemeToggle={() => setTheme(light ? 'dark' : 'light')}
       />
       <div className={`sidebar-scrim ${sidebarOpen ? 'show' : ''}`} onClick={() => setSidebarOpen(false)} />
+      <button
+        type="button"
+        className={`menu-fab ${sidebarOpen ? 'pressed' : ''}`}
+        title={t('side.menu')}
+        aria-label={t('side.menu')}
+        aria-expanded={sidebarOpen || !sidebarCollapsed}
+        onClick={toggleSidebar}
+      >
+        <span className="menu-fab-lines" aria-hidden="true"><span /><span /><span /></span>
+      </button>
       <main className="main">
-        <PageHead
-          title={head[0]}
-          subtitle={head[1]}
-          menuLabel={t('side.menu')}
-          onMenu={() => setSidebarOpen(true)}
-        />
 
         {incognito && (
           <div className="incognito-banner">
@@ -463,11 +531,7 @@ export default function App() {
         )}
 
         {page === 'settings' && (
-          <SettingsPage data={data} refresh={refresh} notice={notice} setNotice={setNotice} lang={lang} onLangChange={setLang} t={t} theme={theme} onThemeChange={setTheme} showUsage={showUsage} onShowUsageChange={(next) => { void toggleUsage(next); }} amoled={amoled} onAmoledChange={(next) => { void setAmoled(next); }} materialColor={materialColor} onMaterialColorChange={(next) => { void setMaterialColor(next); }} anchor={settingsAnchor} />
-        )}
-
-        {page === 'agents' && (
-          <AgentsPage agents={data.agents} refresh={refresh} t={t} />
+          <SettingsPage data={data} refresh={refresh} notice={notice} setNotice={setNotice} lang={lang} onLangChange={setLang} t={t} theme={theme} onThemeChange={setTheme} showUsage={showUsage} onShowUsageChange={(next) => { void toggleUsage(next); }} amoled={amoled} onAmoledChange={(next) => { void setAmoled(next); }} materialColor={materialColor} onMaterialColorChange={(next) => { void setMaterialColor(next); }} anchor={settingsAnchor} onBack={() => { void backFromSettings(); }} />
         )}
 
         {page === 'automations' && (
@@ -534,6 +598,10 @@ export default function App() {
           </CodePage>
         )}
       </main>
+    </div>
+    {!startupDone && (
+      <StartupOverlay appReady={appReady} onFinished={() => setStartupDone(true)} />
+    )}
     </div>
   );
 }
