@@ -17,8 +17,8 @@ android {
         applicationId = "io.openharness.mobile"
         minSdk = 24 // Android 7.0 (Nougat); 7.1 is API 25 and is covered too.
         targetSdk = 34
-        versionCode = 74
-        versionName = "0.9.58"
+        versionCode = 75
+        versionName = "0.9.59"
     }
 
     signingConfigs {
