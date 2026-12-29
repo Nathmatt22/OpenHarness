@@ -178,12 +178,14 @@ const TOOL_SPECS = [
 function resolveInside(root, target = '.') {
   const raw = String(target ?? '.').trim() || '.';
   if (raw.includes('\0')) throw new Error('chemin invalide.');
+  const lexicalRoot = path.resolve(root);
   const absolute = path.resolve(root, raw);
-  if (absolute !== root && !absolute.startsWith(root + path.sep)) throw new Error('chemin hors du projet.');
+  if (absolute !== lexicalRoot && !absolute.startsWith(lexicalRoot + path.sep)) throw new Error('chemin hors du projet.');
   let probe = absolute;
-  while (!fs.existsSync(probe) && probe !== root) probe = path.dirname(probe);
+  while (!fs.existsSync(probe) && probe !== lexicalRoot) probe = path.dirname(probe);
   const real = fs.realpathSync.native(probe);
-  if (real !== root && !real.startsWith(root + path.sep)) throw new Error('chemin hors du projet (lien symbolique).');
+  const realRoot = fs.realpathSync.native(root);
+  if (real !== realRoot && !real.startsWith(realRoot + path.sep)) throw new Error('chemin hors du projet (lien symbolique).');
   return absolute;
 }
 

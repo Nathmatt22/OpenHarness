@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const root = process.cwd();
-const workflow = (name: string) => fs.readFileSync(path.join(root, '.github/workflows', name), 'utf8');
+const workflow = (name: string) => fs.readFileSync(path.join(root, '.github/workflows', name), 'utf8').replace(/\r\n/g, '\n');
 
 describe('release and build workflows', () => {
   it('release.yml runs the Android unit tests before building the APK', () => {
