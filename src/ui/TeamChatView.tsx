@@ -7,7 +7,7 @@ import { parseFolderFlags } from '../../shared/workspace-flags';
 import { isToolResultsMessage, stripActionLines } from '../../shared/tool-results';
 import { useSmoothStream } from './useSmoothStream';
 import { stripHarnessIntro } from '../../shared/harness-intro';
-import { ActivityBadge, ActivitySteps, stepsFromToolMessage } from './ActivitySteps';
+import { ActivitySteps, TurnStatus, stepsFromToolMessage } from './ActivitySteps';
 import { ConversationUsage, UsageNote } from './Usage';
 import type { Activity } from './hooks';
 import type { TFunction } from './i18n';
@@ -280,13 +280,17 @@ export function TeamChatView({ teams, agents, vmes, teamConversations, activeId,
                 ))}
                 {showStream && (
                   <>
-                    {live.length > 0 && <ActivitySteps steps={live} live t={t} />}
+                    <TurnStatus
+                      activity={activity}
+                      agent={agentBy(activity?.agentId ?? streamingAgent)}
+                      steps={live}
+                      t={t}
+                    />
                     <article className="message assistant streaming">
                       <div className="avatar"><PapIcon name={agentBy(streamingAgent)?.icon || 'sparkles'} size={14} /></div>
                       <div className="message-body">
                         <div className="message-author">
                           {agentBy(streamingAgent)?.name || t('team.orchestrator')}
-                          {activity && <ActivityBadge activity={activity.activity} agent={agentBy(activity.agentId)} t={t} />}
                         </div>
                         <MessageContent
                           content={smoothStream}
@@ -299,13 +303,10 @@ export function TeamChatView({ teams, agents, vmes, teamConversations, activeId,
                     </article>
                   </>
                 )}
-                {busy && !showStream && live.length > 0 && <ActivitySteps steps={live} live t={t} />}
-                {busy && !showStream && activity && (
-                  <div className="activity-strip">
-                    <ActivityBadge activity={activity.activity} agent={agentBy(activity.agentId)} t={t} />
-                  </div>
+                {busy && !showStream && (activity || live.length > 0) && (
+                  <TurnStatus activity={activity} agent={agentBy(activity?.agentId)} steps={live} t={t} />
                 )}
-                {busy && !showStream && !activity && (
+                {busy && !showStream && !activity && live.length === 0 && (
                   <div className="activity-strip"><span className="activity-badge queued"><span className="pulse" /><span className="label">{t('act.waiting')}</span></span></div>
                 )}
               </>

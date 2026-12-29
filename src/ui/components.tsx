@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { PapIcon } from './icons';
 import { ArtifactPanel, MessageContent, type OpenArtifact } from './ArtifactPanel';
 import { Agent, ChatMessage, Connection, Conversation, Folder, api, type AgentStep, type Attachment, type CheckpointInfo, type CheckpointDiff, type BrowserHandoff, type ApprovalRequest } from './types';
-import { ActivityBadge, ActivitySteps, stepsFromToolMessage } from './ActivitySteps';
+import { ActivitySteps, TurnStatus, stepsFromToolMessage } from './ActivitySteps';
 import { isToolResultsMessage, stripActionLines } from '../../shared/tool-results';
 import { stripHarnessIntro } from '../../shared/harness-intro';
 import { ConversationUsage, UsageNote } from './Usage';
@@ -644,7 +644,7 @@ export function ChatView({ agent, agents, onAgent, messages, streaming, busy, er
               const streamingBubble = m.id === 'streaming';
               return (
                 <Fragment key={m.id || `msg-${i}`}>
-                  {streamingBubble && live.length > 0 && <ActivitySteps steps={live} live t={t} />}
+                  {streamingBubble && <TurnStatus activity={activity} agent={agent} steps={live} t={t} />}
                   <article
                     className={`message ${m.role === 'user' ? 'user' : 'assistant'} ${streamingBubble ? 'streaming' : ''}`}
                     ref={m.role === 'user' && m.id === lastUserId ? lastUserRef : undefined}
@@ -657,7 +657,6 @@ export function ChatView({ agent, agents, onAgent, messages, streaming, busy, er
                     <div className="message-body">
                       <div className="message-author">
                         {m.role === 'user' ? t('chat.you') : agent?.name}
-                        {streamingBubble && activity && <ActivityBadge activity={activity.activity} agent={agent} t={t} />}
                       </div>
                       <AttachmentList files={m.attachments} />
                       {m.content ? (
@@ -679,7 +678,9 @@ export function ChatView({ agent, agents, onAgent, messages, streaming, busy, er
                 </Fragment>
               );
             })}
-            {busy && !streaming && live.length > 0 && <ActivitySteps steps={live} live t={t} />}
+            {busy && !streaming && (activity || live.length > 0) && (
+              <TurnStatus activity={activity} agent={agent} steps={live} t={t} />
+            )}
           </div>
         )}
       </div>

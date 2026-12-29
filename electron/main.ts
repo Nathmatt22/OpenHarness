@@ -624,7 +624,8 @@ function recordUsage(messageId: string, usage: TokenUsage | undefined, durationM
 
 /** Live agent activity states surfaced to the renderer. */
 export type AgentActivity =
-  | 'thinking' | 'reading' | 'writing' | 'creating' | 'deleting' | 'running'
+  | 'context' | 'sending' | 'thinking' | 'streaming'
+  | 'reading' | 'writing' | 'creating' | 'deleting' | 'running'
   | 'vm' | 'web' | 'mcp' | 'skill' | 'queued' | 'idle';
 
 /** Database rows for every virtual machine environment. */
@@ -747,7 +748,14 @@ function emitStep(
   step: { id: string; kind: StepKind; detail?: string; text?: string; status: 'running' | 'done' | 'failed' },
   opts?: { agentId?: string; missionId?: string }
 ) {
-  emit('agent:step', { conversationId, missionId: opts?.missionId, agentId: opts?.agentId, ...step });
+  // `at` lets the renderer compute honest start/end timestamps and durations.
+  emit('agent:step', { conversationId, missionId: opts?.missionId, agentId: opts?.agentId, at: Date.now(), ...step });
+}
+
+/** Bound the payload carried by one expandable step. */
+function capStepText(raw: string, limit = 12000): string {
+  const text = String(raw ?? '').trim();
+  return text.length > limit ? `${text.slice(0, limit)}…` : text;
 }
 
 /** Action marker → timeline step kind. */
@@ -1319,6 +1327,10 @@ async function runAgentTurn(
   });
   try {
     for (let round = 1; round <= maxRounds; round += 1) {
+      // Real context preparation: history compaction, tools and system additions.
+      const contextStepId = randomUUID();
+      emitStep(conversationId, { id: contextStepId, kind: 'context', status: 'running' }, opts);
+      setActivity(conversationId, 'context', opts?.agentId, opts?.missionId);
       const conversation = database().prepare('SELECT * FROM conversations WHERE id=?').get(conversationId) as any;
       const provider = providerFor(conversation?.connection_id || firstConnectionId(), conversation?.model || '');
       const compacted = compactHistory(loadAgentHistory(conversationId), contextBudgetSetting());
@@ -1327,9 +1339,10 @@ async function runAgentTurn(
         system += `\n\n[${compacted.omitted} messages antérieurs ont été omis pour tenir dans le budget de contexte.]`;
       }
       const tools = native && nativeToolsSetting() ? nativeToolSpecs(projectRoot, opts?.allowDelegate !== false) : null;
-      const thinkingId = randomUUID();
-      emitStep(conversationId, { id: thinkingId, kind: 'thinking', status: 'running' }, opts);
-      setActivity(conversationId, 'thinking', opts?.agentId, opts?.missionId);
+      emitStep(conversationId, {
+        id: contextStepId, kind: 'context', status: 'done',
+        detail: `${provider.model || provider.type} · ${history.length} msg`
+      }, opts);
       content = '';
       let usage: TokenUsage | undefined;
       const toolCalls: ToolCall[] = [];
@@ -1341,8 +1354,52 @@ async function runAgentTurn(
         maxTokens: maxTokensSetting() || undefined, cache: provider.type === 'claude', think: !!opts?.think,
         onFinish: (reason: string) => { finishReason = reason; }
       };
+      // One provider call: wait, then reasoning and/or text as they really stream.
       const pump = async (active: ProviderInput, extra: ChatMessage[] = []) => {
         finishReason = '';
+        const waitId = randomUUID();
+        let reasoningId = '';
+        let writingId = '';
+        let phase: 'waiting' | 'thinking' | 'writing' = 'waiting';
+        emitStep(conversationId, {
+          id: waitId, kind: 'waiting', status: 'running', detail: active.model || active.type
+        }, opts);
+        setActivity(conversationId, 'sending', opts?.agentId, opts?.missionId);
+        const beginWriting = () => {
+          if (phase === 'waiting') emitStep(conversationId, { id: waitId, kind: 'waiting', status: 'done' }, opts);
+          if (phase === 'thinking' && reasoningId) {
+            emitStep(conversationId, { id: reasoningId, kind: 'thinking', status: 'done', text: capStepText(thinkingText) }, opts);
+          }
+          if (phase === 'writing') return;
+          writingId = randomUUID();
+          emitStep(conversationId, { id: writingId, kind: 'writing', status: 'running' }, opts);
+          setActivity(conversationId, 'streaming', opts?.agentId, opts?.missionId);
+          phase = 'writing';
+        };
+        const beginReasoning = () => {
+          if (phase === 'waiting') emitStep(conversationId, { id: waitId, kind: 'waiting', status: 'done' }, opts);
+          if (phase === 'writing' && writingId) {
+            emitStep(conversationId, {
+              id: writingId, kind: 'writing', status: 'done', text: capStepText(stripActionLines(content))
+            }, opts);
+          }
+          if (phase === 'thinking') return;
+          reasoningId = randomUUID();
+          emitStep(conversationId, { id: reasoningId, kind: 'thinking', status: 'running' }, opts);
+          setActivity(conversationId, 'thinking', opts?.agentId, opts?.missionId);
+          phase = 'thinking';
+        };
+        const closeSteps = () => {
+          if (phase === 'waiting') emitStep(conversationId, { id: waitId, kind: 'waiting', status: 'done' }, opts);
+          if (phase === 'thinking' && reasoningId) {
+            emitStep(conversationId, { id: reasoningId, kind: 'thinking', status: 'done', text: capStepText(thinkingText) }, opts);
+          }
+          if (phase === 'writing' && writingId) {
+            emitStep(conversationId, {
+              id: writingId, kind: 'writing', status: 'done', text: capStepText(stripActionLines(content))
+            }, opts);
+          }
+        };
         const request: ChatMessage[] = [{ role: 'system', content: system }, ...history, ...extra];
         const events: AsyncIterable<ChatEvent | string> = tools?.specs.length
           ? streamChatEvents(active, request, signal, streamOptions, (reported) => { usage = reported; })
@@ -1350,20 +1407,27 @@ async function runAgentTurn(
             maxTokens: maxTokensSetting() || undefined, cache: active.type === 'claude',
             onFinish: (reason: string) => { finishReason = reason; }
           });
-        for await (const event of events) {
-          if (typeof event === 'string') {
-            content += event;
-            emit('chat:delta', { id: conversationId, streamId: conversationId, delta: event, agentId: opts?.agentId });
-            continue;
+        try {
+          for await (const event of events) {
+            if (typeof event === 'string') {
+              beginWriting();
+              content += event;
+              emit('chat:delta', { id: conversationId, streamId: conversationId, delta: event, agentId: opts?.agentId });
+              continue;
+            }
+            if (event.type === 'text') {
+              beginWriting();
+              content += event.text;
+              emit('chat:delta', { id: conversationId, streamId: conversationId, delta: event.text, agentId: opts?.agentId });
+            } else if (event.type === 'thinking') {
+              beginReasoning();
+              thinkingText += event.text;
+            } else {
+              toolCalls.push({ id: event.id, name: event.name, input: event.input });
+            }
           }
-          if (event.type === 'text') {
-            content += event.text;
-            emit('chat:delta', { id: conversationId, streamId: conversationId, delta: event.text, agentId: opts?.agentId });
-          } else if (event.type === 'thinking') {
-            thinkingText += event.text;
-          } else {
-            toolCalls.push({ id: event.id, name: event.name, input: event.input });
-          }
+        } finally {
+          closeSteps();
         }
       };
       const primaryId = conversation?.connection_id || firstConnectionId();
@@ -1392,16 +1456,8 @@ async function runAgentTurn(
         toolCalls.length ? toolCalls : undefined);
       recordUsage(messageId, usage, Date.now() - startedAt);
       const requests = toolCalls.length ? [] : parseWorkspaceRequests(content);
-      // The model's own words in this round, without the action markers: that is
-      // the "reflection" a user can expand on the thinking step.
+      // The model's own words in this round, without the action markers.
       const draft = stripActionLines(content);
-      emitStep(conversationId, {
-        id: thinkingId, kind: 'thinking', status: 'done',
-        detail: thinkingText ? 'Réflexion' : undefined,
-        text: thinkingText
-          ? (thinkingText.length > 12000 ? `${thinkingText.slice(0, 12000)}…` : thinkingText)
-          : (draft.length > 4000 ? `${draft.slice(0, 4000)}…` : draft)
-      }, opts);
       logEvent('agent', 'round', {
         conversationId, agentId: opts?.agentId, missionId: opts?.missionId, round,
         content, draft, toolCalls, actions: requests.map((r) => ({ action: r.action, path: r.path, tag: r.tag || null })),
@@ -1442,6 +1498,7 @@ async function runAgentTurn(
         }
         saveTeamMessage(conversationId, 'user', '', opts?.agentId, undefined, undefined, results);
         invalidateProjectContext(projectRoot || undefined);
+        // Next round starts again with fresh context preparation.
         if (round >= maxRounds) {
           const note = content.trim() || `Limite de ${maxRounds} tours atteinte. Dis à l’utilisateur où tu en es et ce qu’il reste à faire.`;
           logEvent('agent', 'turn.end', { conversationId, agentId: opts?.agentId, durationMs: Date.now() - turnStartedAt, content: note, reason: 'max-rounds' });

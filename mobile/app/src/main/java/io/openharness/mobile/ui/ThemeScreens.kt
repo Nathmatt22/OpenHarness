@@ -74,9 +74,6 @@ private fun chatMessages(state: UiState): List<ChatMessage> = when {
     else -> state.messages.filter { !(it.role == "assistant" && it.content.isEmpty()) }
 }
 
-private fun AppViewModel.phrases(): List<String> =
-    listOf(t("think.1"), t("think.2"), t("think.3"), t("think.4"))
-
 // ── Claude ────────────────────────────────────────────────────────────────
 @Composable
 fun ClaudeChat(
@@ -209,7 +206,7 @@ private fun ClaudeMessage(
             Text(agentName, color = tokens.text3, fontSize = 11.sp, fontWeight = FontWeight.Medium)
             Spacer(Modifier.height(4.dp))
             when {
-                message.id == "thinking" -> ThinkingStatus(tokens, vm.phrases())
+                message.id == "thinking" -> ThinkingStatus(tokens, vm)
                 message.content.isEmpty() -> Text("…", color = tokens.text3, fontSize = 14.5.sp)
                 else -> {
                     MessageContent(
@@ -222,7 +219,7 @@ private fun ClaudeMessage(
                     )
                     if (message.id == "streaming") {
                         Spacer(Modifier.height(8.dp))
-                        StreamingDots(tokens)
+                        ThinkingStatus(tokens, vm, fontSize = 11)
                     }
                 }
             }
@@ -403,7 +400,7 @@ private fun GptMessage(
     }
     Column(Modifier.fillMaxWidth(0.96f)) {
         when {
-            message.id == "thinking" -> ThinkingStatus(tokens, vm.phrases(), fontSize = 13)
+            message.id == "thinking" -> ThinkingStatus(tokens, vm, fontSize = 13)
             message.content.isEmpty() -> Text("…", color = tokens.text3, fontSize = 15.sp)
             else -> {
                 MessageContent(
@@ -416,7 +413,7 @@ private fun GptMessage(
                 )
                 if (message.id == "streaming") {
                     Spacer(Modifier.height(8.dp))
-                    StreamingDots(tokens)
+                    ThinkingStatus(tokens, vm, fontSize = 11)
                 }
             }
         }

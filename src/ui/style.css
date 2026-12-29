@@ -962,6 +962,14 @@ textarea.field { resize: vertical; min-height: 84px; line-height: 1.55; }
 .activity-badge.queued .pulse { background: var(--text-3); animation-duration: 2s; }
 .activity-badge.web .pulse { background: var(--accent); }
 .activity-strip { display: flex; padding: 6px 22px 2px; animation: rise .18s ease-out; }
+/* Clickable live status: unfolds the real timeline of the turn. */
+.turn-status { display: flex; flex-direction: column; align-items: flex-start; padding: 4px 0 2px; animation: rise .18s ease-out; }
+.turn-status .activity-badge { margin-left: 0; }
+.turn-status-toggle { cursor: pointer; font: 500 10.5px var(--font-mono); transition: color .12s, border-color .12s; }
+.turn-status-toggle:hover { color: var(--text); border-color: var(--line-strong); }
+.turn-status-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.turn-status-caret { font-size: 9px; opacity: .8; margin-left: 1px; line-height: 1; }
+.turn-status .activity-inline { width: 100%; padding-bottom: 2px; }
 
 /* Turn timeline: one compact row per step (thinking, web page, tool call…),
    expandable to exactly what the agent received — never dumped in the chat. */
@@ -999,6 +1007,10 @@ textarea.field { resize: vertical; min-height: 84px; line-height: 1.55; }
 }
 .activity-step-detail.step-link:hover { color: var(--text); }
 .activity-step-toggle { margin-left: auto; color: var(--text-3); font-size: 10.5px; white-space: nowrap; }
+.activity-step-time {
+  margin-left: auto; color: var(--text-3); font: 400 10px var(--font-mono); white-space: nowrap;
+}
+.activity-step-time ~ .activity-step-toggle { margin-left: 4px; }
 .activity-step-failed { color: var(--danger); font-size: 10px; text-transform: uppercase; letter-spacing: .05em; }
 .activity-step.failed .activity-step-label { color: var(--danger); }
 .activity-step-body {

@@ -44,6 +44,10 @@ import io.openharness.mobile.util.Continuation
 import io.openharness.mobile.util.Design
 import io.openharness.mobile.util.StreamPreview
 import io.openharness.mobile.util.StreamThrottle
+import io.openharness.mobile.util.TurnPhase
+import io.openharness.mobile.util.TurnStep
+import io.openharness.mobile.util.TurnTimeline
+import io.openharness.mobile.util.TurnTimelineState
 import io.openharness.mobile.util.I18n
 import io.openharness.mobile.util.Lang
 import io.openharness.mobile.ui.theme.ThemeStyle
@@ -158,6 +162,8 @@ data class UiState(
     val attachments: List<Attachment> = emptyList(),
     val streaming: String = "",
     val busy: Boolean = false,
+    /** Real chronology of the in-flight turn (cleared when the turn ends). */
+    val timeline: TurnTimelineState = TurnTimelineState(),
     val error: String = "",
     val notice: String = "",
     val light: Boolean = false,
@@ -307,6 +313,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun refresh() = viewModelScope.launch { load() }
 
     fun t(key: String, vars: Map<String, String> = emptyMap()): String = I18n.t(_state.value.lang, key, vars)
+
+    /** Live label and timeline row text for a real turn step. */
+    fun turnStepLabel(step: TurnStep?): String {
+        if (step == null) return t("think.waiting")
+        return when (step.phase) {
+            TurnPhase.TOOL, TurnPhase.READING ->
+                t(step.phase.labelKey, mapOf("name" to step.detail.ifBlank { "…" }))
+            else -> if (step.detail.isBlank()) t(step.phase.labelKey) else t(step.phase.labelKey) + " · " + step.detail
+        }
+    }
 
     fun setNotice(message: String) = _state.update { it.copy(notice = message) }
     fun clearNotice() = _state.update { it.copy(notice = "") }
@@ -1188,6 +1204,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         db.saveMessage(convId, "user", content, attachments)
         val firstMessage = created || current.messages.isEmpty()
+        val timeline = TurnTimeline()
+        fun syncTimeline() {
+            _state.update { it.copy(timeline = timeline.snapshot()) }
+        }
         _state.update {
             it.copy(
                 conversationId = convId,
@@ -1198,6 +1218,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 messages = it.messages + io.openharness.mobile.data.ChatMessage("u", "user", content, attachments)
             )
         }
+        timeline.enter(TurnPhase.CONTEXT)
+        syncTimeline()
 
         val streamed = StringBuilder()
         // Code mode: the project linked to this conversation and its read-only folder.
@@ -1278,12 +1300,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val reply = StringBuilder()
                 finishReason = ""
                 throttle.reset()
+                if (base == null) {
+                    if (timeline.enter(TurnPhase.WAITING, provider.model)) syncTimeline()
+                } else if (timeline.enter(TurnPhase.CONTINUING)) {
+                    syncTimeline()
+                }
                 Providers.stream(
                     provider, messages + extra, maxTokens = 8192,
-                    onFinish = { reason -> finishReason = reason }
+                    onFinish = { reason -> finishReason = reason },
+                    onReasoning = { chunk ->
+                        if (chunk.isNotEmpty() && timeline.enter(TurnPhase.REASONING)) syncTimeline()
+                    }
                 ).collect { delta ->
                     reply.append(delta)
                     if (base == null) streamed.append(delta)
+                    if (delta.isNotEmpty() && timeline.enter(TurnPhase.WRITING)) syncTimeline()
                     // Coalesce tokens: the UI relayouts at most every 60 ms instead
                     // of on every token, which kept the main thread busy on long code.
                     if (throttle.shouldEmit(System.nanoTime())) {
@@ -1338,6 +1369,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val call = ToolCall.parse(lastReply)
                 if (call != null && toolRounds < 2) {
                     toolRounds += 1
+                    if (timeline.enter(TurnPhase.TOOL, call.first)) syncTimeline()
                     messages += WireMessage("assistant", lastReply)
                     messages += WireMessage(
                         "user",
@@ -1364,6 +1396,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     val matches = Workspace.parseReadRequests(answer)
                     if (matches.isEmpty()) break
                     readRound += 1
+                    if (timeline.enter(TurnPhase.READING, matches.joinToString(", "))) syncTimeline()
                     val results = matches.map { name ->
                         try {
                             "Contenu de $name :\n" + Workspace.read(context, codeFolders, name)
@@ -1399,9 +1432,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         } catch (e: Throwable) {
             _state.update { it.copy(error = e.message ?: "Erreur inconnue") }
         } finally {
+            timeline.close()
             // A storage read must never take the app down: keep what is shown.
             val finished = runCatching { db.messages(convId) }.getOrDefault(_state.value.messages)
-            _state.update { it.copy(busy = false, streaming = "", messages = finished) }
+            _state.update { it.copy(busy = false, streaming = "", timeline = TurnTimelineState(), messages = finished) }
             load()
         }
         return streamed.toString()
@@ -1409,7 +1443,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun stopChat() {
         chatJob?.cancel()
-        _state.update { it.copy(busy = false, streaming = "") }
+        _state.update { it.copy(busy = false, streaming = "", timeline = TurnTimelineState()) }
     }
 
     // ── remote control (another device drives this conversation) ────────────

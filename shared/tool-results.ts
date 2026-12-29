@@ -12,8 +12,12 @@ export const TOOL_RESULTS_PREFIX = 'Résultats des actions demandées';
 
 export type ToolKind = 'web' | 'mcp' | 'skill' | 'file' | 'write' | 'create' | 'delete' | 'run' | 'vm' | 'other';
 
-/** One step of an agent turn (a thinking phase or one executed action). */
-export type StepKind = 'thinking' | ToolKind;
+/**
+ * One step of an agent turn: real phases of the model exchange (context
+ * preparation, waiting for the response, optional reasoning, writing) and each
+ * executed action. `thinking` is only emitted when the model really reasons.
+ */
+export type StepKind = 'context' | 'waiting' | 'thinking' | 'writing' | ToolKind;
 
 export type StepStatus = 'running' | 'done' | 'failed';
 
