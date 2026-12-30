@@ -46,6 +46,7 @@ import io.openharness.mobile.data.Connection
 import io.openharness.mobile.data.SupabaseConfig
 import io.openharness.mobile.net.Feedback
 import io.openharness.mobile.net.Integrations
+import io.openharness.mobile.net.NativeIntegrations
 import io.openharness.mobile.util.I18n
 import io.openharness.mobile.ui.theme.LocalTokens
 import io.openharness.mobile.ui.theme.MaterialSeeds
@@ -821,16 +822,144 @@ private fun IntegrationsCard(state: UiState, vm: AppViewModel) {
     var name by remember { mutableStateOf("") }
     var primary by remember { mutableStateOf("") }
     var secret by remember { mutableStateOf("") }
+    var clientId by remember { mutableStateOf(BuildConfig.GOOGLE_OAUTH_CLIENT_ID) }
+    var clientSecret by remember { mutableStateOf(BuildConfig.GOOGLE_OAUTH_CLIENT_SECRET) }
+    val nativeItems = state.data.integrations.filter { NativeIntegrations.isNative(it.kind) }
+    val connecting = state.oauth.connectingKind.isNotEmpty()
 
     HarnessCard(tokens) {
         SectionHeader(vm.t("set.integrations"), tokens)
         Caption(vm.t("set.integrationsSub"), tokens)
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(12.dp))
+
+        // ── direct Google OAuth connections (no MCP, no terminal) ──────────
+        Text(vm.t("oauth.title"), color = tokens.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(4.dp))
+        Caption(vm.t("oauth.sub"), tokens)
+        Spacer(Modifier.height(8.dp))
+        Field(
+            clientId,
+            { clientId = it; vm.clearOAuthError() },
+            vm.t("oauth.clientId"), vm, "1234-abc.apps.googleusercontent.com"
+        )
+        Spacer(Modifier.height(8.dp))
+        Field(
+            clientSecret,
+            { clientSecret = it; vm.clearOAuthError() },
+            vm.t("oauth.clientSecret"), vm, password = true
+        )
+        Spacer(Modifier.height(6.dp))
+        Caption(vm.t("oauth.hint"), tokens)
+
+        NativeIntegrations.providers.forEach { provider ->
+            val item = nativeItems.firstOrNull { it.kind == provider.kind }
+            val label = when (provider.kind) {
+                NativeIntegrations.GOOGLE_CALENDAR -> vm.t("oauth.calendar")
+                NativeIntegrations.GOOGLE_GMAIL -> vm.t("oauth.gmail")
+                else -> provider.titleFr
+            }
+            val toolsLabel = when (provider.kind) {
+                NativeIntegrations.GOOGLE_CALENDAR -> vm.t("oauth.calendarTools")
+                NativeIntegrations.GOOGLE_GMAIL -> vm.t("oauth.gmailTools")
+                else -> ""
+            }
+            Spacer(Modifier.height(10.dp))
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(tokens.shape(12.dp))
+                    .background(tokens.surface2)
+                    .padding(12.dp)
+            ) {
+                Column(Modifier.fillMaxWidth()) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            label, color = tokens.text, fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f)
+                        )
+                        Pill(
+                            if (item != null) vm.t("oauth.connectedPill") else vm.t("oauth.disconnectedPill"),
+                            tokens, ok = item != null
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Caption(toolsLabel, tokens)
+                    if (item != null) {
+                        val account = configSummary(item.config, item.kind)
+                        if (account.isNotBlank()) {
+                            Spacer(Modifier.height(4.dp))
+                            Text(account, color = tokens.text2, fontSize = 11.5.sp, maxLines = 1)
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (item != null) {
+                            HarnessButton(
+                                vm.t("oauth.disconnect"), tokens,
+                                onClick = { vm.disconnectNative(item.id) },
+                                modifier = Modifier.weight(1f)
+                            )
+                            HarnessButton(
+                                if (state.integrationTesting == item.id) "…" else vm.t("set.test"),
+                                tokens,
+                                enabled = state.integrationTesting != item.id,
+                                onClick = { vm.testIntegration(item.id) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        } else {
+                            HarnessButton(
+                                if (connecting && state.oauth.connectingKind == provider.kind) "…"
+                                else vm.t("oauth.connect"),
+                                tokens, primary = true,
+                                enabled = !connecting,
+                                onClick = { vm.connectNative(provider.kind, clientId, clientSecret) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (connecting) {
+            Spacer(Modifier.height(10.dp))
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(tokens.shape(10.dp))
+                    .background(tokens.accentSoft)
+                    .padding(11.dp)
+            ) {
+                Column {
+                    Text(state.oauth.status, color = tokens.accent, fontSize = 11.5.sp)
+                    Spacer(Modifier.height(8.dp))
+                    HarnessButton(vm.t("oauth.cancel"), tokens, onClick = { vm.cancelOAuth() })
+                }
+            }
+        }
+        if (state.oauth.error.isNotEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(tokens.shape(10.dp))
+                    .background(tokens.danger.copy(alpha = 0.12f))
+                    .padding(11.dp)
+            ) {
+                Text(state.oauth.error, color = tokens.danger, fontSize = 11.5.sp)
+            }
+        }
+
+        Spacer(Modifier.height(16.dp))
+        Divider(tokens)
+        Spacer(Modifier.height(12.dp))
+        Text(vm.t("oauth.other"), color = tokens.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(8.dp))
 
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf(
                 Integrations.GITHUB to "GitHub",
-                Integrations.GMAIL to "Gmail",
+                Integrations.GMAIL to "Gmail IMAP",
                 Integrations.STACK to "Stack",
                 Integrations.MCP to "MCP"
             ).forEach { (value, label) ->
@@ -878,12 +1007,13 @@ private fun IntegrationsCard(state: UiState, vm: AppViewModel) {
             }
         )
 
-        if (state.data.integrations.isNotEmpty()) {
+        val others = state.data.integrations.filter { !NativeIntegrations.isNative(it.kind) }
+        if (others.isNotEmpty()) {
             Spacer(Modifier.height(14.dp))
             Divider(tokens)
             Spacer(Modifier.height(6.dp))
         }
-        state.data.integrations.forEach { item ->
+        others.forEach { item ->
             Row(
                 Modifier.fillMaxWidth().padding(vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -1037,6 +1167,7 @@ private fun configSummary(config: String, kind: String): String = try {
     when (kind) {
         Integrations.GITHUB -> json.optString("repo")
         Integrations.GMAIL -> json.optString("email")
+        Integrations.GOOGLE_CALENDAR, Integrations.GOOGLE_GMAIL -> json.optString("email")
         Integrations.MCP -> json.optString("url")
         else -> ""
     }

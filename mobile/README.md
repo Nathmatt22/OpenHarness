@@ -32,8 +32,14 @@ repository root.
   status lines while a model is working — the same theme set as the desktop edition.
 - **Editable connections and teams**: reopen an existing API connection or team in its form and
   update it in place; a blank API key keeps the stored one.
-- **Integrations**: GitHub (personal access token), Stack Overflow, Gmail (IMAP/SMTP app password),
-  and any **MCP** server over HTTP. Enabled tools are advertised to the agents, which call them with
+- **Native mobile integrations (no MCP)**: Google Calendar and Gmail connect directly with OAuth 2.0
+  + PKCE from Settings, with a loopback redirect handled on the phone and tokens sealed by Android
+  Keystore. The agent gets dedicated tools (`list_events`, `search_events`, `create_event` for the
+  calendar; `inbox`, `search`, `read`, `send` for Gmail), and sending mail requires an explicit
+  confirmation. The provider registry (`net/NativeIntegrations.kt`) makes new services easy to add;
+  see [docs/ANDROID-INTEGRATIONS.md](../docs/ANDROID-INTEGRATIONS.md) for the Google Cloud setup.
+  GitHub (personal access token), Stack Overflow, legacy Gmail (IMAP/SMTP app password) and HTTP
+  **MCP** servers remain available. Enabled tools are advertised to the agents, which call them with
   `MTOOL: <integration>.<tool> | {json}` and get the real result back (up to three rounds per message).
 - **24/7 agents**: recurring tasks run in the background through WorkManager (even with the app
   closed), store their last result and notify when allowed. Android gives no permanent process: the
@@ -104,9 +110,11 @@ Remote mode (port 8787) listens on local addresses only, requires the 6-digit pa
 API call, never ships the code inside the served page, and never exposes provider keys to the
 browser. It stops with the app and can be stopped or re-keyed from the Remote screen at any time.
 
-Integration credentials (GitHub token, Gmail app password, MCP token) use the same Keystore
-encryption and never enter the prompt or the UI state. Sending mail is the only destructive tool and
-requires an explicit `confirm: true` after the user agreed in the conversation. Background agents
+Integration credentials (Google OAuth client secret and tokens, GitHub token, Gmail app password,
+MCP token) use the same Keystore encryption and never enter the prompt or the UI state. Google OAuth
+uses a loopback server bound to 127.0.0.1 with PKCE and a random state value; no secret is hard-coded
+in the app. Sending mail is the only destructive tool and requires an explicit `confirm: true` after
+the user agreed in the conversation. Background agents
 run under WorkManager with the `POST_NOTIFICATIONS` permission, which the user can refuse — results
 are still stored in the app.
 

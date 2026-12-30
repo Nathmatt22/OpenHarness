@@ -9,6 +9,16 @@ plugins {
 // instead of silently falling back to a debug signature.
 val releaseStore = rootProject.file("keystore/openharness-release.jks")
 
+// Optional build-time defaults for the Google OAuth desktop client. They can
+// also be left empty and entered once inside Settings > Integrations; nothing
+// secret is hard-coded in the repository.
+fun kotlinString(value: String): String =
+    "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+val googleOAuthClientId: String =
+    (providers.gradleProperty("googleOAuthClientId").orNull ?: System.getenv("GOOGLE_OAUTH_CLIENT_ID") ?: "").trim()
+val googleOAuthClientSecret: String =
+    (providers.gradleProperty("googleOAuthClientSecret").orNull ?: System.getenv("GOOGLE_OAUTH_CLIENT_SECRET") ?: "").trim()
+
 android {
     namespace = "io.openharness.mobile"
     compileSdk = 34
@@ -17,8 +27,10 @@ android {
         applicationId = "io.openharness.mobile"
         minSdk = 24 // Android 7.0 (Nougat); 7.1 is API 25 and is covered too.
         targetSdk = 34
-        versionCode = 76
-        versionName = "0.9.60"
+        versionCode = 77
+        versionName = "0.9.61"
+        buildConfigField("String", "GOOGLE_OAUTH_CLIENT_ID", kotlinString(googleOAuthClientId))
+        buildConfigField("String", "GOOGLE_OAUTH_CLIENT_SECRET", kotlinString(googleOAuthClientSecret))
     }
 
     signingConfigs {

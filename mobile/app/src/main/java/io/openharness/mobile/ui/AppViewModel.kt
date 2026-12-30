@@ -2,6 +2,7 @@ package io.openharness.mobile.ui
 
 import android.app.Application
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import androidx.lifecycle.AndroidViewModel
@@ -27,6 +28,9 @@ import io.openharness.mobile.data.Team
 import io.openharness.mobile.data.VeilleScheduler
 import io.openharness.mobile.net.IntegrationTarget
 import io.openharness.mobile.net.Integrations
+import io.openharness.mobile.net.LoopbackServer
+import io.openharness.mobile.net.NativeIntegrations
+import io.openharness.mobile.net.OAuth
 import io.openharness.mobile.net.ProviderError
 import io.openharness.mobile.net.Providers
 import io.openharness.mobile.net.ToolCall
@@ -60,6 +64,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -91,6 +96,13 @@ data class UpdateState(
     val progress: Int = 0,
     val ready: Boolean = false,
     val needsPermission: Boolean = false,
+    val error: String = ""
+)
+
+/** State of a direct OAuth connection started from Settings. */
+data class OAuthState(
+    val connectingKind: String = "",
+    val status: String = "",
     val error: String = ""
 )
 
@@ -212,6 +224,7 @@ data class UiState(
     val testingId: String = "",
     val testResults: Map<String, Boolean> = emptyMap(),
     val integrationTesting: String = "",
+    val oauth: OAuthState = OAuthState(),
     val ready: Boolean = false
 )
 
@@ -238,6 +251,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var chatJob: Job? = null
     private val turnGate = io.openharness.mobile.util.TurnGate()
     private var missionJob: Job? = null
+    private var oauthJob: Job? = null
     private var remoteServer: RemoteServer? = null
     private var peerClient: RemoteClient? = null
     private var peerJob: Job? = null
@@ -961,7 +975,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun targetOf(item: Integration): IntegrationTarget {
         val stored = db.integrationSecret(item.id).orEmpty()
         val secret = if (stored.isEmpty()) "" else runCatching { secrets.decrypt(stored) }.getOrDefault("")
-        return IntegrationTarget(item, secret)
+        return IntegrationTarget(item, secret) { fresh ->
+            runCatching { db.updateIntegrationSecret(item.id, secrets.encrypt(fresh)) }
+        }
     }
 
     private fun integrationTargets(): List<IntegrationTarget> =
@@ -1021,6 +1037,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 Integrations.GMAIL -> Integrations.call(
                     listOf(target), "$ref.inbox", JSONObject().put("count", 1)
                 )
+                Integrations.GOOGLE_CALENDAR -> Integrations.call(
+                    listOf(target), "$ref.list_events", JSONObject().put("days", 1).put("count", 1)
+                )
+                Integrations.GOOGLE_GMAIL -> Integrations.call(
+                    listOf(target), "$ref.inbox", JSONObject().put("count", 1)
+                )
                 Integrations.MCP -> Integrations.catalogue(listOf(target))
                     .joinToString { it.name }
                     .ifBlank { error("Aucun outil MCP exposé.") }
@@ -1032,6 +1054,123 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             setNotice(e.message?.take(300) ?: "Échec")
         } finally {
             _state.update { it.copy(integrationTesting = "") }
+        }
+    }
+
+    // ── native OAuth integrations (Google Calendar, Gmail) ──────────────────
+    private fun defaultNativeName(kind: String): String {
+        val fr = _state.value.lang == Lang.FR
+        return when (kind) {
+            NativeIntegrations.GOOGLE_CALENDAR -> if (fr) "Google Agenda" else "Google Calendar"
+            NativeIntegrations.GOOGLE_GMAIL -> "Gmail Google"
+            else -> kind
+        }
+    }
+
+    /**
+     * Starts the browser OAuth flow with PKCE, waits for the loopback callback,
+     * exchanges the code and stores the sealed tokens on this device.
+     */
+    fun connectNative(kind: String, clientId: String, clientSecret: String) {
+        val provider = NativeIntegrations.provider(kind) ?: return
+        oauthJob?.cancel()
+        oauthJob = viewModelScope.launch {
+            _state.update { it.copy(oauth = OAuthState(connectingKind = kind, status = t("oauth.waiting")), notice = "") }
+            var server: LoopbackServer? = null
+            try {
+                val id = clientId.trim()
+                val secretIn = clientSecret.trim()
+                require(id.isNotEmpty()) { t("oauth.clientIdRequired") }
+                if (provider.requiresClientSecret) require(secretIn.isNotEmpty()) { t("oauth.clientSecretRequired") }
+                require(secrets.isAvailable()) { t("oauth.deviceKey") }
+                val loopback = LoopbackServer.start()
+                server = loopback
+                val verifier = OAuth.newVerifier()
+                val state = OAuth.newState()
+                val redirect = OAuth.redirectUri(loopback.port)
+                val url = OAuth.buildAuthUrl(
+                    provider.authorizeEndpoint, id, redirect, provider.scopes, state, OAuth.challenge(verifier)
+                )
+                withContext(Dispatchers.Main) {
+                    try {
+                        context.startActivity(
+                            Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    } catch (_: Throwable) {
+                        error(t("oauth.noBrowser"))
+                    }
+                }
+                val callback = loopback.await(300_000L, t("oauth.timeout"))
+                if (callback.error.isNotBlank()) {
+                    error(t("oauth.errorPrefix") + " " + OAuth.describeOAuthError(callback.error, callback.errorDescription))
+                }
+                if (callback.state != state) error(t("oauth.invalidState"))
+                val code = callback.code.ifBlank { error(t("oauth.invalidState")) }
+                val tokens = OAuth.exchangeCode(
+                    provider.tokenEndpoint, id, secretIn, code, redirect, verifier
+                )
+                val email = OAuth.fetchEmail(tokens.accessToken, provider.userInfoEndpoint)
+                val stored = OAuth.encodeStoredOAuth(
+                    io.openharness.mobile.net.StoredOAuth(
+                        clientSecret = secretIn,
+                        accessToken = tokens.accessToken,
+                        refreshToken = tokens.refreshToken,
+                        expiresAt = tokens.expiresAt,
+                        scope = tokens.scope,
+                        tokenType = tokens.tokenType
+                    )
+                )
+                val sealed = secrets.encrypt(stored)
+                val config = JSONObject().put("clientId", id).put("email", email)
+                val existing = _state.value.data.integrations.firstOrNull { it.kind == kind }
+                val name = existing?.name?.ifBlank { null } ?: defaultNativeName(kind)
+                if (existing != null) {
+                    db.saveIntegration(name, kind, config.toString(), sealed, existing.id)
+                } else {
+                    db.saveIntegration(name, kind, config.toString(), sealed)
+                }
+                load()
+                _state.update { it.copy(oauth = OAuthState()) }
+                val account = email.ifBlank { t("oauth.accountFallback") }
+                setNotice("✓ " + t("oauth.connected", mapOf("account" to account)))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                val message = e.message?.take(400) ?: t("oauth.failed")
+                _state.update { it.copy(oauth = OAuthState(error = message)) }
+                setNotice(message)
+            } finally {
+                server?.close()
+            }
+        }
+    }
+
+    fun cancelOAuth() {
+        oauthJob?.cancel()
+        oauthJob = null
+        _state.update { it.copy(oauth = OAuthState(), notice = t("oauth.cancelled")) }
+    }
+
+    fun clearOAuthError() = _state.update { it.copy(oauth = it.oauth.copy(error = "")) }
+
+    fun disconnectNative(id: String) = viewModelScope.launch {
+        try {
+            val item = _state.value.data.integrations.firstOrNull { it.id == id }
+            if (item != null) {
+                val target = targetOf(item)
+                val stored = runCatching { OAuth.parseStoredOAuth(target.secret) }.getOrNull()
+                if (stored != null) {
+                    listOf(stored.refreshToken, stored.accessToken)
+                        .filter { it.isNotBlank() }
+                        .forEach { token -> runCatching { OAuth.revoke(token) } }
+                }
+                db.deleteIntegration(id)
+                load()
+            }
+            _state.update { it.copy(oauth = OAuthState()) }
+            setNotice(t("oauth.disconnected"))
+        } catch (e: Throwable) {
+            setNotice(e.message?.take(300) ?: t("oauth.failed"))
         }
     }
 

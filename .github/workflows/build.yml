@@ -43,6 +43,9 @@ jobs:
               mobile/app/build/outputs/apk/debug/*.apk
               mobile/app/build/outputs/apk/release/*.apk
     runs-on: ${{ matrix.os }}
+    env:
+      GOOGLE_OAUTH_CLIENT_ID: ${{ secrets.GOOGLE_OAUTH_CLIENT_ID }}
+      GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

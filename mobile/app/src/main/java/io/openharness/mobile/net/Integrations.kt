@@ -19,7 +19,12 @@ import javax.mail.internet.InternetAddress
 import javax.mail.internet.MimeMessage
 
 /** An integration plus its decrypted credential, kept out of the UI state. */
-data class IntegrationTarget(val integration: Integration, val secret: String = "")
+data class IntegrationTarget(
+    val integration: Integration,
+    val secret: String = "",
+    /** Persists a refreshed OAuth secret (already sealed by the caller). */
+    val persistSecret: (String) -> Unit = {}
+)
 
 data class IntegrationTool(
     val slug: String,
@@ -41,8 +46,10 @@ object Integrations {
     const val STACK = "stackoverflow"
     const val GMAIL = "gmail"
     const val MCP = "mcp"
+    const val GOOGLE_CALENDAR = NativeIntegrations.GOOGLE_CALENDAR
+    const val GOOGLE_GMAIL = NativeIntegrations.GOOGLE_GMAIL
 
-    val kinds = listOf(GITHUB, STACK, GMAIL, MCP)
+    val kinds = listOf(GITHUB, STACK, GMAIL, GOOGLE_CALENDAR, GOOGLE_GMAIL, MCP)
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
@@ -79,8 +86,9 @@ object Integrations {
                 GMAIL -> out += listOf(
                     IntegrationTool(ref, "inbox", "Derniers e-mails", """{"count":5}"""),
                     IntegrationTool(ref, "search", "Recherche d’e-mails", """{"q":"facture","count":5}"""),
-                    IntegrationTool(ref, "send", "Envoie un e-mail", """{"to":"…","subject":"…","body":"…"}""")
+                    IntegrationTool(ref, "send", "Envoie un e-mail", """{"to":"…","subject":"…","body":"…","confirm":true}""")
                 )
+                GOOGLE_CALENDAR, GOOGLE_GMAIL -> out += NativeIntegrations.tools(ref, target.integration.kind)
                 MCP -> out += try {
                     mcpTools(target)
                 } catch (_: Throwable) {
@@ -99,13 +107,16 @@ object Integrations {
         }
         return """
 
-Outils d’intégration disponibles (GitHub, messagerie, MCP…) :
+Outils d’intégration disponibles (agenda Google, Gmail, GitHub, Stack Overflow, MCP…) :
 $lines
 
 Pour utiliser un outil, écris une ligne complète et rien d’autre dessus :
 MTOOL: <intégration>.<outil> | {arguments JSON}
 Une seule ligne MTOOL par tour. Le résultat te sera renvoyé dans le message suivant (MTOOL_RESULT), puis tu répondras à l’utilisateur.
 Si aucun outil ne convient, réponds normalement sans MTOOL.
+
+Règles pour Gmail : avant d’envoyer un e-mail (outil « send »), affiche clairement dans ta réponse le destinataire, l’objet et le corps du message, puis demande à l’utilisateur de confirmer. N’appelle jamais « send » avec "confirm": true sans son accord explicite dans le message précédent. Pour lire un e-mail précis, utilise d’abord inbox ou search pour obtenir son id, puis read.
+Règles pour l’agenda : utilise des dates ISO 8601 (ex. 2026-01-15T14:00:00+01:00, ou 2026-01-15 pour une journée entière) pour create_event. Tu peux lister ou chercher les événements avant de créer.
 """.trimIndent()
     }
 
@@ -123,6 +134,7 @@ Si aucun outil ne convient, réponds normalement sans MTOOL.
                     GITHUB -> github(item, tool, args)
                     STACK -> stack(item, tool, args)
                     GMAIL -> gmail(item, tool, args)
+                    GOOGLE_CALENDAR, GOOGLE_GMAIL -> NativeIntegrations.call(item, tool, args)
                     MCP -> mcpCall(item, tool, args)
                     else -> "Type d’intégration inconnu : ${item.integration.kind}"
                 }

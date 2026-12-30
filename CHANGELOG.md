@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.61 - Intégrations natives Android : Google Agenda et Gmail
+
+- **Android** : nouvelles intégrations directes sans MCP. Google Agenda et Gmail se connectent en OAuth 2.0 + PKCE depuis Paramètres → Intégrations (client Google de type « Application de bureau », retour loopback sur 127.0.0.1). Le Client secret et les jetons sont chiffrés par Android Keystore, rafraîchis automatiquement et révoqués à la déconnexion.
+- **Outils agent** : `list_events`, `search_events`, `create_event` pour l’agenda ; `inbox`, `search`, `read`, `send` pour Gmail. L’envoi d’e-mail exige `confirm: true` et l’agent doit d’abord montrer le destinataire, l’objet et le corps. La base `NativeIntegrations` permet d’ajouter d’autres services.
+- **Interface** : cartes Connecté/Déconnecté, bouton Connecter/Annuler, messages d’erreur clairs, champs Client ID / Client secret préremplissables par secrets GitHub Actions (`GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`). Les intégrations GitHub, Stack Overflow, Gmail IMAP et MCP restent disponibles. Guide : `docs/ANDROID-INTEGRATIONS.md`.
+- **Android** : `versionCode` 77 et `versionName` 0.9.61.
+
 ## 0.9.57 - Audit : sécurité, flux et releases
 
 - **Bureau** : confinement des liens symboliques (VM, cwd, grep), courses des contrôleurs de streaming, erreurs SSE et JSON, compaction, checkpoints pris avant écriture et nettoyage des conversations, dépôt de mise à jour, SSRF IPv4 mappée, réassignation des VM et remplacement littéral dans `edit_file`.

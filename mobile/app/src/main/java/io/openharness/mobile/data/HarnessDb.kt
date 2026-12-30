@@ -207,6 +207,14 @@ class HarnessDb(private val appContext: Context) : SQLiteOpenHelper(appContext, 
         query(readableDatabase, "SELECT secret FROM integrations WHERE id='${id.replace("'", "''")}'") { it.getString(0) }
             .firstOrNull()
 
+    /** Replaces only the sealed secret, e.g. after an OAuth token refresh. */
+    fun updateIntegrationSecret(id: String, secret: String) {
+        writableDatabase.execSQL(
+            "UPDATE integrations SET secret=? WHERE id=?",
+            arrayOf(secret, id)
+        )
+    }
+
     fun setIntegrationEnabled(id: String, enabled: Boolean) {
         writableDatabase.execSQL(
             "UPDATE integrations SET enabled=? WHERE id=?",
